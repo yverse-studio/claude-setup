@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync as ls, readFileSync as rf, writeFileSync as wf } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync as ls, readFileSync as rf, writeFileSync as wf } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 export const passMark = (r) => (/^(reviewer|tester|story-editor|playtester)$/.test(r) ? 3 : 2)
@@ -12,27 +12,36 @@ export function modelId(cell, models) {
   return id
 }
 export const modelsOf = (cell, t, id = modelId(cell, t)) => ({ id, model: id.slice(7), judge: modelId('Opus', t) })
-export const buildArgs = ({ dir, model, judge, out, json }) => [
-  'plugin', 'eval', dir, '--runs', '3', '--ablation', 'with-without', '--max-cost-usd', '3', '--no-publish', '--trust-plugin', '--model', model,
+export const buildArgs = ({ dir, model, judge, out, json, maxUsd = 3 }) => [
+  'plugin', 'eval', dir, '--runs', '3', '--ablation', 'none', '--keep-temp', '--max-cost-usd', `${maxUsd}`, '--no-publish', '--trust-plugin', '--model', model,
   '--judge-model', judge, '--output-dir', out, '--json', json]
+export const withRole = (text, task) => task.replace(/^(---\n[\s\S]*?\n---\n)?\s*/, (_, fm = '') => `${fm}<role>\n${text}\n</role>\n\n`)
 export function pluginFiles(role, text, cases) {
-  const f = {
-    '.claude-plugin/plugin.json': '{"name":"roleeval"}',
-    [`skills/${role}/SKILL.md`]: `---\nname: ${role}\ndescription: ${role} role.\n---\n${text}`,
-  }
+  const f = { '.claude-plugin/plugin.json': '{"name":"roleeval"}' }
   for (const [c, { task, graders }] of Object.entries(cases)) {
-    const d = `evals/${c}/`
-    f[d + 'prompt.md'] = task
-    for (const [n, g] of Object.entries({ 'fired.md': '---\ntype: tool_used\ntool: Skill\n---\n', ...graders })) f[`${d}graders/${n}`] = g
+    for (const [d, t] of [[c, withRole(text, task)], [`${c}.baseline`, task]]) {
+      f[`evals/${d}/prompt.md`] = t
+      for (const [n, g] of Object.entries(graders)) f[`evals/${d}/graders/${n}`] = g
+    }
   }
   return f
 }
+export const parseArgs = (av) => ({ opt: (k) => (av.includes(k) ? av[av.indexOf(k) + 1] : undefined), pos: av.filter((a, i) => !a.startsWith('--') && !av[i - 1]?.startsWith('--')) })
+export function saveRun({ out, json, save }) {
+  if (!save) return
+  cpSync(out, join(save, 'out'), { recursive: true })
+  cpSync(json, join(save, 'r.json'))
+  for (const c of JSON.parse(rf(json)).cases ?? []) for (const [arm, runs] of Object.entries(c.arms ?? {})) runs.forEach((r, i) => {
+    try { mkdirSync(join(save, 'traces'), { recursive: true }); cpSync(r.tracePath, join(save, 'traces', `${c.name}-${arm}-${i + 1}.jsonl`)) } catch {}
+  })
+}
 export function buildRow({ role, hash, model, date, open, result, prev }) {
   const cases = {}
-  for (const c of result.cases) {
-    const w = c.arms.with, b = c.arms.without, n = (a) => a.filter((r) => r.passed).length
+  const run = (n) => result.cases.find((c) => c.name === n)?.arms?.with
+  for (const { name } of result.cases.filter((c) => !c.name.endsWith('.baseline'))) {
+    const w = run(name), b = run(`${name}.baseline`), n = (a) => a.filter((r) => r.passed).length
     if (result.partial || !w?.length || !b?.length || [...w, ...b].some((r) => r.error)) throw new Error('no row: partial, errored or empty arm')
-    cases[c.name] = { role: n(w), baseline: n(b), runs: w.length, fired: w.filter((r) => r.graders.some((g) => g.withOnly && g.passed)).length }
+    cases[name] = { role: n(w), baseline: n(b), runs: w.length }
   }
   const v = Object.values(cases)
   if (!v.length) throw new Error('no row: no cases')
@@ -40,7 +49,7 @@ export function buildRow({ role, hash, model, date, open, result, prev }) {
   return { hash, model, claude: result.claudeVersion, date, pass: passMark(role), cases, needsRole, open, costUsd: result.costUsd, before: prev && (prev.before ?? prev) }
 }
 if (process.argv[1].endsWith('eval.mjs')) {
-  const [role, open = '-'] = process.argv.slice(2), root = join(import.meta.dirname, '..')
+  const { opt, pos: [role, open = '-'] } = parseArgs(process.argv.slice(2)), root = join(import.meta.dirname, '..')
   const rd = (...p) => rf(join(root, ...p)) + '', teams = rd('docs/TEAMS.md')
   const line = teams.split('\n').find((l) => l.includes(`[\`${role}.md\`]`))
   const { id, model, judge } = modelsOf(line.split('|').at(-2), teams)
@@ -55,7 +64,8 @@ if (process.argv[1].endsWith('eval.mjs')) {
     mkdirSync(dirname(join(tmp, p)), { recursive: true })
     wf(join(tmp, p), c)
   }
-  spawnSync('claude', buildArgs({ dir: tmp, model: id, judge, out: join(tmp, 'out'), json }), { stdio: ['ignore', 'ignore', 'inherit'] })
+  spawnSync('claude', buildArgs({ dir: tmp, model: id, judge, out: join(tmp, 'out'), json, maxUsd: opt('--max-usd') }), { stdio: ['ignore', 'ignore', 'inherit'] })
+  saveRun({ out: join(tmp, 'out'), json, save: opt('--save') })
   const file = join(root, 'config/role-evals.json')
   const ledger = JSON.parse(rf(file)), date = new Date().toJSON().slice(0, 10)
   const r = (ledger[role] = buildRow({ role, hash: roleHash(text), model, date, open, result: JSON.parse(rf(json)), prev: ledger[role] }))

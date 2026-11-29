@@ -17,5 +17,59 @@
     "open": "open: the baseline finds the seeded bug 3/3 on Opus and fails only the Not judged grader; the Fable answers were not kept",
     "costUsd": 1.3744994,
     "before": null
+  },
+  "researcher": {
+    "hash": "8f21b8fca68bb61f0fdf602ffd7c0d5cf850a60d72064c06d810f4703b9a7777",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 2,
+    "cases": {
+      "judge-a-pr": {
+        "role": 0,
+        "baseline": 0,
+        "runs": 3
+      },
+      "line-as-read": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "ours-first": {
+        "role": 2,
+        "baseline": 2,
+        "runs": 3
+      }
+    },
+    "needsRole": "no",
+    "open": "v2 run",
+    "costUsd": 1.7034603999999998,
+    "before": {
+      "hash": "8f21b8fca68bb61f0fdf602ffd7c0d5cf850a60d72064c06d810f4703b9a7777",
+      "model": "opus-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "judge-a-pr": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "line-as-read": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        },
+        "ours-first": {
+          "role": 3,
+          "baseline": 2,
+          "runs": 3
+        }
+      },
+      "needsRole": "unclear",
+      "open": "v2 run",
+      "costUsd": 1.4304219999999999
+    }
   }
 }
