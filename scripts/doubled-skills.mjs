@@ -21,7 +21,7 @@ export function doubledSkills(root) {
   return out
 }
 
-// The block in cloud/setup.sh: one `<PLUGIN>_SKILLS="a b c"` line per plugin between the markers.
+// The block in cloud/setup.sh: one `SKILLS_NAMES="a b c"` / `DOMAINS_NAMES="..."` line per plugin between the markers.
 export const varName = (plugin) => `${plugin.replace(/^setup-/, '').toUpperCase()}_NAMES`
 
 export function renderBlock(d) {

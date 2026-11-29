@@ -2,7 +2,7 @@
 // user-level skillOverrides map. Run: node --test scripts/skill-overrides.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -16,6 +16,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'skov-'))
 const run = (home, names) => spawnSync('node', [script, ...names], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' })
 const settings = (home) => join(home, '.claude', 'settings.json')
 const put = (home, text) => { mkdirSync(join(home, '.claude'), { recursive: true }); writeFileSync(settings(home), text) }
+const owned = (home) => JSON.parse(readFileSync(join(home, '.claude', 'claude-setup', 'skill-overrides.json'), 'utf8'))
 const get = (home) => JSON.parse(readFileSync(settings(home), 'utf8'))
 
 test('the merge keeps every other key and entries it does not own, and adds its names as off', () => {
@@ -99,4 +100,73 @@ test('setup.sh hides only the names of the plugin that installed', () => {
   assert.equal(o.ponytail, 'off')
   assert.equal(o.roblox, undefined)
   rmSync(home, { recursive: true })
+})
+
+test('the script takes back what it wrote: names no longer given go, hand-set entries and hand-changed ones stay', () => {
+  const home = tmp()
+  put(home, JSON.stringify({ skillOverrides: { mine: 'name-only' } }))
+  assert.equal(run(home, ['a', 'b']).status, 0)
+  assert.deepEqual(owned(home).sort(), ['a', 'b'])
+  const s = get(home); s.skillOverrides.b = 'name-only'; s.skillOverrides.a = 'name-only'; put(home, JSON.stringify(s))
+  assert.equal(run(home, ['a']).status, 0)
+  // b: owned, no longer given, but changed by hand: stays. a: still given, so it is set to off again.
+  assert.deepEqual(get(home).skillOverrides, { mine: 'name-only', a: 'off', b: 'name-only' })
+  assert.deepEqual(owned(home), ['a'])
+  rmSync(home, { recursive: true })
+})
+
+test('a run with no names after a b removes both and is idempotent', () => {
+  const home = tmp()
+  put(home, JSON.stringify({ skillOverrides: { mine: 'on' } }))
+  run(home, ['a', 'b'])
+  assert.equal(run(home, []).status, 0)
+  assert.deepEqual(get(home).skillOverrides, { mine: 'on' })
+  assert.deepEqual(owned(home), [])
+  const before = readFileSync(settings(home), 'utf8')
+  assert.equal(run(home, []).status, 0)
+  assert.equal(readFileSync(settings(home), 'utf8'), before)
+  rmSync(home, { recursive: true })
+})
+
+test('an unparseable owned file leaves the settings file untouched and exits 0', () => {
+  const home = tmp()
+  put(home, JSON.stringify({ skillOverrides: { a: 'off' } }))
+  mkdirSync(join(home, '.claude', 'claude-setup'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'claude-setup', 'skill-overrides.json'), '{ nope')
+  const before = readFileSync(settings(home), 'utf8')
+  const r = run(home, ['x'])
+  assert.equal(r.status, 0)
+  assert.equal(readFileSync(settings(home), 'utf8'), before)
+  assert.match(r.stderr, /claude-setup: /)
+  rmSync(home, { recursive: true })
+})
+
+test('check.mjs fails on a drifted doubled-skills list and on an edited embedded override script', (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'skov-check-'))
+  t.after(() => rmSync(d, { recursive: true, force: true }))
+  cpSync(root, d, { recursive: true, verbatimSymlinks: true, filter: (s) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(s) })
+  const f = join(d, 'cloud/setup.sh')
+  let sh = readFileSync(f, 'utf8')
+  assert.ok(sh.includes(' ponytail'))
+  sh = sh.replace(' ponytail', '').replace("// It sets each given name to", "// It sets every given name to")
+  writeFileSync(f, sh)
+  const r = spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' })
+  assert.notEqual(r.status, 0)
+  assert.match(r.stdout + r.stderr, /doubled-skills list for setup-skills differs/)
+  assert.match(r.stdout + r.stderr, /skill overrides script differs from global\/skill-overrides\.mjs/)
+})
+
+test('setup.sh calls the script whenever the marketplace step worked: a failed plugin gets its entries taken back', () => {
+  const ok = setup(false)
+  assert.equal(Object.keys(get(ok.home).skillOverrides).length, 29)
+  // second run on the same HOME with setup-domains failing: its 15 names go, the 13 of setup-skills and `mine` stay
+  const bin = join(ok.home, 'bin')
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in\n*"install setup-domains"*) exit 1;;\nesac\nexit 0\n')
+  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: ok.home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const o = get(ok.home).skillOverrides
+  assert.equal(o.ponytail, 'off')
+  assert.equal(o.roblox, undefined)
+  assert.equal(o.mine, 'on')
+  rmSync(ok.home, { recursive: true })
 })
