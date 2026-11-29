@@ -192,3 +192,30 @@ test('a name it owned that a person changed meanwhile is theirs from then on: ke
   assert.deepEqual(owned(home), ['b'])
   rmSync(home, { recursive: true })
 })
+
+// #810 (gate of PR 808, point 3): each guard around the override step in cloud/setup.sh has a test that goes red without it.
+const rerun = (home, fake) => {
+  writeFileSync(join(home, 'bin', 'claude'), `#!/bin/sh\ncase "$*" in\n${fake}\nesac\nexit 0\n`)
+  return spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
+}
+
+test('MARKET_OK: a rerun whose marketplace step fails keeps the 28 off entries of the run before (#810)', () => {
+  const { home } = setup(false)
+  assert.equal(rerun(home, '*"marketplace add yverse-studio"*) exit 1;;').status, 0)
+  const o = get(home).skillOverrides
+  assert.equal(Object.values(o).filter((v) => v === 'off').length, 28)
+  assert.equal(o.mine, 'on')
+  rmSync(home, { recursive: true })
+})
+
+test('SKILLS_OK: a failed setup-skills install hides only the setup-domains names, fresh and on a rerun (#810)', () => {
+  const fresh = setup(false)
+  const o0 = get(fresh.home).skillOverrides
+  assert.equal(o0.ponytail, 'off')
+  assert.equal(rerun(fresh.home, '*"install setup-skills"*) exit 1;;').status, 0)
+  const o = get(fresh.home).skillOverrides
+  assert.equal(o.ponytail, undefined)
+  assert.equal(o.roblox, 'off')
+  assert.equal(Object.values(o).filter((v) => v === 'off').length, 15)
+  rmSync(fresh.home, { recursive: true })
+})

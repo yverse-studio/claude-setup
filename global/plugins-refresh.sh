@@ -10,7 +10,27 @@ FILE="$HOME/.claude/plugins/installed_plugins.json"
 # until the next cache build: ~5 s when main moved, at most 3 + 8 + 4 + 4 = 19 s on a hung network (hook timeout 25 s).
 CLONE="${CLAUDE_SETUP_PLUGIN_CLONE_TIMEOUT:-8}" STEP="${CLAUDE_SETUP_PLUGIN_STEP_TIMEOUT:-4}"
 # #750: copy the repo's named agents to ~/.claude/agents once the plugins are in place (cheap, so also when current); a missing script does nothing.
-agents() { [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"; }
+# #810: then set the project copy of every skill the installed plugins ship to "off" (skill-overrides.mjs, written by cloud/setup.sh),
+# so the overrides follow the plugin at every start; a skill no longer shipped gets its entry taken back. Names come from the
+# installPath of each of our two plugins as recorded now (after an update), a dir with a SKILL.md under its skills/.
+after() {
+  [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"
+  [ -f "$HOME/.claude/claude-setup/skill-overrides.mjs" ] || return 0
+  local names
+  names="$(node -e '
+const fs = require("fs"), path = require("path")
+let j = {}; try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch {}
+const out = new Set()
+for (const n of ["setup-skills", "setup-domains"]) for (const e of j.plugins?.[n + "@claude-setup-mods"] || []) {
+  const d = path.join(String(e.installPath || ""), "skills")
+  let ls = []; try { ls = fs.readdirSync(d) } catch {}
+  for (const s of ls) if (/^[\w-]+$/.test(s) && fs.existsSync(path.join(d, s, "SKILL.md"))) out.add(s)
+}
+console.log([...out].sort().join(" "))
+' "$FILE" 2>/dev/null)" || return 0
+  # shellcheck disable=SC2086
+  node "$HOME/.claude/claude-setup/skill-overrides.mjs" $names || echo "claude-setup: could not write skillOverrides"
+}
 # The commit each of our two plugins is at, or "missing"; any other entry in the file does not count.
 state="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
@@ -22,14 +42,14 @@ if [ -z "$state" ] || [ "$state" = "missing" ]; then
   echo "claude-setup: setup-skills / setup-domains are not installed in this environment (cloud/setup.sh installs them at the cache build); no refresh"; exit 0
 fi
 head="$(timeout -k 1 3 git ls-remote "$REPO" refs/heads/main 2>/dev/null | cut -c1-40)"
-if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; agents; exit 0; fi
+if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; after; exit 0; fi
 # Up to date already (every recorded copy of both plugins at main's commit): nothing to do.
-if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then agents; exit 0; fi
+if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then after; exit 0; fi
 fail=""
 timeout -k 1 "$CLONE" claude plugin marketplace update claude-setup-mods >/dev/null 2>&1 || fail="marketplace update"
 for p in setup-skills setup-domains; do
   timeout -k 1 "$STEP" claude plugin update "$p@claude-setup-mods" >/dev/null 2>&1 || fail="${fail:+$fail, }update $p"
 done
 [ -n "$fail" ] && echo "claude-setup: plugin refresh failed ($fail); setup skills may be up to a week old"
-agents
+after
 exit 0

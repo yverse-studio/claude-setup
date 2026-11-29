@@ -2217,7 +2217,7 @@ async function receiptBlock(tool, input, session, cwd, agentId, transcript) {
   // No checkout (only the boot copy): nothing can be checked, so the receipt says that instead of a false `none`.
   const checkout = existsSync(join(root, 'config', 'plugins.json')), names = checkout ? wanted(root, path ? read(join(root, path)) : '', brief) : []
   const status = checkout ? skillStatus(names, { root, cwd }) : { loaded: [], missing: [], unknown: true }
-  return receiptMissing(tool, input, threadReceipt(role, brief, t, rules, status, cardOnDisk()), t) ?? (receiptSent(t) ? null : fallbackUnread(status, t) ?? playbookUnread(checkout && found, path ? read(join(root, path)) : '', t) ?? skillsUnloaded(tool, input, names.filter((n) => !status.missing.some((m) => m.name === n && !m.path)), t))
+  return receiptMissing(tool, input, threadReceipt(role, brief, t, rules, status, cardOnDisk()), t) ?? (receiptSent(t) ? null : fallbackUnread(status, t) ?? playbookUnread(checkout && found, path ? read(join(root, path)) : '', t) ?? skillsUnloaded(tool, input, names.filter((n) => !status.missing.some((m) => m.name === n && !m.path)), t, status.listed))
 }
 
 // M48: a Reviewer brief with a valid `Topic:` is given that topic's checklist plus the Scored gates section of gate.md instead of the code playbook.
@@ -2918,25 +2918,30 @@ export function wanted(root, playbook, brief) {
 }
 
 // A first reply comes after each wanted skill was loaded (a Skill call, or a Read of its file where it cannot load) or skipped with a reason.
-export function skillsUnloaded(tool, input, names, transcript) {
+// #810: a Skill call counts only when its result is no error (a project copy set "off" in skillOverrides refuses the bare name);
+// the refusal names the copy a plugin lists (`listed`, from skillStatus), which is the one to call.
+export function skillsUnloaded(tool, input, names, transcript, listed = {}) {
   if (tool !== 'mcp__hearthbot__post_message' || !names.length) return null
-  const calls = toolCalls(transcript)
+  const calls = toolCalls(transcript).filter((c) => !(c.name === 'Skill' && c.error))
   const skipped = String(input.text ?? '').match(/skills skipped:([^\n]*?)\bbecause\s+\S/i)?.[1] ?? ''
   const todo = names.filter((n) => !skipped.split(/[^a-z0-9-]+/).includes(n) && !calls.some((c) => (c.name === 'Skill' && /^(?:[\w-]+:)?([\w-]+)$/.exec(String(c.input.skill ?? ''))?.[1] === n) || (c.name === 'Read' && new RegExp(`(?:skills/${n}/SKILL|agents/${n})\\.md$`).test(String(c.input.file_path ?? '')))))
-  return todo.length ? `rule-guard: load your role's skills before your first reply (Skill tool): ${todo.join(', ')}. A skill you will not need: say "skills skipped: <name>, because <why>" in the reply.` : null
+  return todo.length ? `rule-guard: load your role's skills before your first reply (Skill tool): ${todo.map((n) => listed[n] ? `${n} (call it as ${listed[n]})` : n).join(', ')}. A call that came back as an error does not count. A skill you will not need: say "skills skipped: <name>, because <why>" in the reply.` : null
 }
 
 // Whether each name can really load in this thread (design skills were absent in project threads and nothing said so: the plugin cache
 // kept an old copy). A skill or agent loads from the user's skills, an installed plugin or the checkout the thread runs in.
 // `missing` names the claude-setup file to read instead. Pure fs, so a test can point it at a fake home.
 export function skillStatus(names, { root, home = process.env.CLAUDE_SETUP_HOME || homedir(), cwd = process.cwd() } = {}) {
-  let plugins = []
-  try { plugins = Object.values(JSON.parse(read(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}).flat().map((p) => p.installPath) } catch { /* no plugins installed */ }
+  let entries = []
+  try { entries = Object.entries(JSON.parse(read(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}).flatMap(([k, v]) => (Array.isArray(v) ? v : []).map((p) => [k.split('@')[0], p?.installPath])) } catch { /* no plugins installed */ }
+  const plugins = entries.map(([, p]) => p)
   const bases = [join(home, '.claude'), join(cwd, '.claude'), ...plugins].filter(Boolean)
   const found = (n) => bases.some((b) => existsSync(join(b, 'skills', n, 'SKILL.md')) || existsSync(join(b, 'agents', `${n}.md`)) || existsSync(join(b, n, 'skills', n, 'SKILL.md')))
   const fallback = (n) => [`.claude/skills/${n}/SKILL.md`, `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
   const loaded = names.filter(found)
-  return { loaded, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
+  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`); the bare name can be switched off for the project copy.
+  const listed = Object.fromEntries(names.map((n) => [n, entries.find(([, p]) => p && existsSync(join(p, 'skills', n, 'SKILL.md')))?.[0]]).filter(([, k]) => k).map(([n, k]) => [n, `${k}:${n}`]))
+  return { loaded, listed, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
 }
 export function missingNote({ missing, unknown }) {
   if (unknown) return 'missing: unknown (no claude-setup checkout here; add_repo yverse-studio/claude-setup and read your role skills from it)'
@@ -2960,7 +2965,7 @@ export function playbookUnread(role, playbook, transcript) {
 export function threadReceipt(role, brief, transcript, rules, status = { loaded: [], missing: [] }, card = '') {
   const lines = brief.replace(/[*_`]/g, '').split('\n').map((l) => l.replace(/^[ \t>-]*/, ''))
   const tag = (k) => lines.map((l) => l.match(new RegExp(`^(?:Role:.*?\\b)?${k}:[ \\t]*([A-Za-z0-9-]+)`))?.[1]).find(Boolean) ?? '?' // #621: a Kit or Size that opens a line or sits on the Role line, newest first
-  const skills = [...new Set(toolCalls(transcript).filter((c) => c.name === 'Skill').map((c) => String(c.input.skill ?? '')).filter(Boolean))]
+  const skills = [...new Set(toolCalls(transcript).filter((c) => c.name === 'Skill' && !c.error).map((c) => String(c.input.skill ?? '')).filter(Boolean))]
   const hash = rules.includes(MARK) ? createHash('sha256').update(rules.replace(/\r/g, '')).digest('hex').slice(0, 7) : 'none'
   const item = itemToken(brief) ?? '?' // the Item line's first token (ITEM_REF): `M<n>` of PLAN.json, `new` or `#n` of its issue
   return `Thread · ${role} · ${tag('Kit')} · ${tag('Size')} · item ${item} · skills: ${skills.join(', ') || 'none'} · rules #${hash} · ${missingNote(status)}${card ? ` · card #${card}` : ''}`
@@ -2984,8 +2989,12 @@ export function toolCalls(transcript) {
     try {
       const row = JSON.parse(line)
       for (const c of row.message?.content ?? []) {
-        if (c?.type === 'tool_use') { const call = { name: c.name, input: c.input ?? {}, result: '', at: Date.parse(row.timestamp ?? '') || 0 }; calls.push(call); byId.set(c.id, call) }
-        if (c?.type === 'tool_result' && byId.has(c.tool_use_id)) byId.get(c.tool_use_id).result = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x?.text ?? '').join('\n')
+        if (c?.type === 'tool_use') { const call = { name: c.name, input: c.input ?? {}, result: '', error: false, at: Date.parse(row.timestamp ?? '') || 0 }; calls.push(call); byId.set(c.id, call) }
+        if (c?.type === 'tool_result' && byId.has(c.tool_use_id)) {
+          const call = byId.get(c.tool_use_id)
+          call.result = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x?.text ?? '').join('\n')
+          call.error = c.is_error === true || call.result.trimStart().startsWith('<tool_use_error>') // #810: a refused call (measured: is_error and this tag)
+        }
       }
     } catch { continue } // a line that is not JSON
   }
@@ -3726,7 +3735,27 @@ FILE="$HOME/.claude/plugins/installed_plugins.json"
 # until the next cache build: ~5 s when main moved, at most 3 + 8 + 4 + 4 = 19 s on a hung network (hook timeout 25 s).
 CLONE="${CLAUDE_SETUP_PLUGIN_CLONE_TIMEOUT:-8}" STEP="${CLAUDE_SETUP_PLUGIN_STEP_TIMEOUT:-4}"
 # #750: copy the repo's named agents to ~/.claude/agents once the plugins are in place (cheap, so also when current); a missing script does nothing.
-agents() { [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"; }
+# #810: then set the project copy of every skill the installed plugins ship to "off" (skill-overrides.mjs, written by cloud/setup.sh),
+# so the overrides follow the plugin at every start; a skill no longer shipped gets its entry taken back. Names come from the
+# installPath of each of our two plugins as recorded now (after an update), a dir with a SKILL.md under its skills/.
+after() {
+  [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"
+  [ -f "$HOME/.claude/claude-setup/skill-overrides.mjs" ] || return 0
+  local names
+  names="$(node -e '
+const fs = require("fs"), path = require("path")
+let j = {}; try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch {}
+const out = new Set()
+for (const n of ["setup-skills", "setup-domains"]) for (const e of j.plugins?.[n + "@claude-setup-mods"] || []) {
+  const d = path.join(String(e.installPath || ""), "skills")
+  let ls = []; try { ls = fs.readdirSync(d) } catch {}
+  for (const s of ls) if (/^[\w-]+$/.test(s) && fs.existsSync(path.join(d, s, "SKILL.md"))) out.add(s)
+}
+console.log([...out].sort().join(" "))
+' "$FILE" 2>/dev/null)" || return 0
+  # shellcheck disable=SC2086
+  node "$HOME/.claude/claude-setup/skill-overrides.mjs" $names || echo "claude-setup: could not write skillOverrides"
+}
 # The commit each of our two plugins is at, or "missing"; any other entry in the file does not count.
 state="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
@@ -3738,16 +3767,16 @@ if [ -z "$state" ] || [ "$state" = "missing" ]; then
   echo "claude-setup: setup-skills / setup-domains are not installed in this environment (cloud/setup.sh installs them at the cache build); no refresh"; exit 0
 fi
 head="$(timeout -k 1 3 git ls-remote "$REPO" refs/heads/main 2>/dev/null | cut -c1-40)"
-if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; agents; exit 0; fi
+if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; after; exit 0; fi
 # Up to date already (every recorded copy of both plugins at main's commit): nothing to do.
-if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then agents; exit 0; fi
+if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then after; exit 0; fi
 fail=""
 timeout -k 1 "$CLONE" claude plugin marketplace update claude-setup-mods >/dev/null 2>&1 || fail="marketplace update"
 for p in setup-skills setup-domains; do
   timeout -k 1 "$STEP" claude plugin update "$p@claude-setup-mods" >/dev/null 2>&1 || fail="${fail:+$fail, }update $p"
 done
 [ -n "$fail" ] && echo "claude-setup: plugin refresh failed ($fail); setup skills may be up to a week old"
-agents
+after
 exit 0
 PLUGREF
 
