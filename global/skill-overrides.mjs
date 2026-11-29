@@ -4,29 +4,39 @@
 // (the plugin copy `setup-skills:<name>`; plugin skills are not affected by skillOverrides) instead of twice.
 // Known limit: the setting matches skill names only, so a product repo with its own project skill of the same name loses that
 // copy too; the plugin copy with the same content stays listed.
-// Keeps every other key and every skillOverrides entry that is not in the given names. Idempotent. A missing file is created;
-// a file that does not parse to an object is left untouched. Always exits 0 so the rest of the setup script runs.
+// The names it wrote are kept in ~/.claude/claude-setup/skill-overrides.json. A run sets the given names to "off" (also one a person
+// changed meanwhile) and takes back every earlier name that is no longer given, if its value is still "off"; an entry it never wrote,
+// or one a person changed to another value, stays. No names at all takes everything back. Every other key stays. Idempotent.
+// A missing settings file is created; a settings or owned file that does not parse is left untouched. Always exits 0.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-const names = process.argv.slice(2).filter(Boolean)
+const names = [...new Set(process.argv.slice(2).filter(Boolean))]
 const file = join(homedir(), '.claude', 'settings.json')
+const ownedFile = join(homedir(), '.claude', 'claude-setup', 'skill-overrides.json')
+const plain = (v) => v && typeof v === 'object' && !Array.isArray(v)
+const save = (f, text) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
 try {
-  if (names.length) {
-    let s = {}
-    if (existsSync(file)) {
-      s = JSON.parse(readFileSync(file, 'utf8'))
-      if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('not a JSON object')
-    }
-    const o = s.skillOverrides && typeof s.skillOverrides === 'object' && !Array.isArray(s.skillOverrides) ? s.skillOverrides : {}
-    const next = { ...o, ...Object.fromEntries(names.map((n) => [n, 'off'])) }
-    if (JSON.stringify(next) !== JSON.stringify(s.skillOverrides)) {
-      s.skillOverrides = next
-      mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(file, JSON.stringify(s, null, 2))
-    }
+  let s = {}
+  if (existsSync(file)) {
+    s = JSON.parse(readFileSync(file, 'utf8'))
+    if (!plain(s)) throw new Error('settings: not a JSON object')
   }
+  let before = []
+  if (existsSync(ownedFile)) {
+    before = JSON.parse(readFileSync(ownedFile, 'utf8'))
+    if (!Array.isArray(before) || before.some((n) => typeof n !== 'string')) throw new Error('owned list: not an array of names')
+  }
+  const o = { ...(plain(s.skillOverrides) ? s.skillOverrides : {}) }
+  for (const n of before) if (!names.includes(n) && o[n] === 'off') delete o[n]
+  for (const n of names) o[n] = 'off'
+  const had = plain(s.skillOverrides)
+  if (JSON.stringify(o) !== JSON.stringify(s.skillOverrides) && (had || Object.keys(o).length)) {
+    s.skillOverrides = o
+    save(file, JSON.stringify(s, null, 2))
+  }
+  if (JSON.stringify(names) !== JSON.stringify(before)) save(ownedFile, JSON.stringify(names))
 } catch (e) {
-  console.error(`claude-setup: skillOverrides not written, ${file} left as it is (${e.message})`)
+  console.error(`claude-setup: skillOverrides not changed, ${file} left as it is (${e.message})`)
 }
