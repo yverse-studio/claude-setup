@@ -46,6 +46,7 @@ Each thread reads only the Read-first files of its own role from its Kits row. A
 | When a matching file is opened | `.claude/rules/ecc/{typescript,vue,nuxt,web}/*` (`paths:` frontmatter) | up to ~9k |
 | When a skill is used | its `SKILL.md`, then the files it links | 0.5k to 6k per skill |
 | Every cloud thread's start or resume (`SessionStart`, `global/plugins-refresh.sh`) | the `setup-skills` and `setup-domains` plugin copy is pulled to main's commit before the skills load, so the thread's skills match main in that same session (measured with `claude -p` in a claude-setup container 2026-11-29, #801); when the thread cannot reach the claude-setup repo it stays at the environment cache build, up to ~7 days old, and says so in one line. Each start costs ~0.4 s when the copy is current, ~5 s when main moved since the cache build (any commit), at most 19 s | 0 |
+| Every cloud thread's start (`global/agents-sync.sh`, called by `plugins-refresh.sh`, #750) | the repo's `.claude/agents/*.md` are copied to `~/.claude/agents`, so a thread of any project lists them as `subagent_type` names (one line each); a person's own files there stay as they are | ~0.5k |
 | When an agent is started | its `.claude/agents/<name>.md`, in its own context | 1k to 2k |
 | Only when a file says to read it | `docs/*`, operator `roles/`, `gate.md`, `briefs.md`, templates | 0 until read |
 

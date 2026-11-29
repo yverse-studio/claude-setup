@@ -99,3 +99,39 @@ test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, 
   assert.match(line, /matcher: "startup\|resume"/)
   assert.ok(Number(line.match(/timeout: (\d+)/)[1]) >= 22)
 })
+
+// #750: the agent copy follows the plugins. A stub agents-sync.sh in the test HOME logs each call.
+function runSync({ installed, env = {} }) {
+  const dir = mkdtempSync(join(tmpdir(), 'plugref-sync-'))
+  const bin = join(dir, 'bin'), home = join(dir, 'home'), log = join(dir, 'sync.log')
+  mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true }); mkdirSync(join(home, '.claude', 'claude-setup'))
+  writeFileSync(join(bin, 'claude'), '#!/usr/bin/env bash\nexit 0\n')
+  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
+  chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
+  writeFileSync(join(home, '.claude', 'claude-setup', 'agents-sync.sh'), `#!/usr/bin/env bash\necho called >> "${log}"\n`)
+  const e = (s) => `{"gitCommitSha":"${s}"}`
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), `{"plugins":{"setup-skills@claude-setup-mods":[${e(installed)}],"setup-domains@claude-setup-mods":[${e(installed)}]}}`)
+  const r = spawnSync('bash', [script], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
+  const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0
+  rmSync(dir, { recursive: true, force: true })
+  return { status: r.status, stdout: r.stdout, calls }
+}
+
+test('plugins-refresh: the agent sync runs once when the plugins are current and once after an update (#750)', () => {
+  for (const installed of [MAIN, OLD]) {
+    const r = runSync({ installed })
+    assert.equal(r.status, 0)
+    assert.equal(r.calls, 1, `installed ${installed[0]}`)
+    assert.equal(r.stdout, '')
+  }
+})
+
+test('plugins-refresh: the agent sync also runs when main is not reachable, and not when the plugins are missing (#750)', () => {
+  assert.equal(runSync({ installed: OLD, env: { NO_NET: '1' } }).calls, 1)
+  const dir = mkdtempSync(join(tmpdir(), 'plugref-none-'))
+  mkdirSync(join(dir, '.claude', 'claude-setup'), { recursive: true })
+  writeFileSync(join(dir, '.claude', 'claude-setup', 'agents-sync.sh'), `#!/usr/bin/env bash\necho called >> "${dir}/log"\n`)
+  const r = spawnSync('bash', [script], { env: { PATH: process.env.PATH, HOME: dir }, encoding: 'utf8' })
+  const ran = existsSync(join(dir, 'log')); rmSync(dir, { recursive: true, force: true })
+  assert.equal(r.status, 0); assert.equal(ran, false)
+})

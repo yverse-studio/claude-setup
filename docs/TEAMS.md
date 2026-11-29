@@ -54,10 +54,9 @@ Coordinator only (a thread: Coordinator or thread, above).
    start without `model`, and a thread start before this session read this file (and `CLAUDE.md`
    where no checkout loaded it); a worker's summary does not count (2026-10-26: one found no copy
    and the coordinator guessed every model).
-5. **Agent files load only on the laptop.** A cloud project thread has only `general-purpose`, `Explore`, `Plan` (2026-10-26: `code-reviewer` "not found").
-   There, a named agent such as `code-reviewer` or `design-critic` runs as `general-purpose` with
-   its `model` and the prompt "Read `.claude/agents/<name>.md` of claude-setup and act as it on:
-   ...".
+5. **Named agents load in every cloud thread.** In a claude-setup thread from the repo's `.claude/agents`, elsewhere from the user-level copy the setup syncs
+   (`global/agents-sync.sh`, as fresh as the plugin copy). If `Agent` says a named agent is not found (an environment built before #750),
+   run it as `general-purpose` with its `model` and the prompt "Read `.claude/agents/<name>.md` of claude-setup and act as it on: ...".
 6. **The brief** starts with the block in `operator/briefs.md` and names the role's playbook and
    what the step before handed over.
 7. **Reuse**: see the Reuse rule below.
