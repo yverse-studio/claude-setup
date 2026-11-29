@@ -55,7 +55,7 @@ Coordinator only (a thread: Coordinator or thread, above).
    where no checkout loaded it); a worker's summary does not count (2026-10-26: one found no copy
    and the coordinator guessed every model).
 5. **Named agents load in every cloud thread.** In a claude-setup thread from the repo's `.claude/agents`, elsewhere from the user-level copy the setup syncs
-   (`global/agents-sync.sh`, as fresh as the plugin copy). If `Agent` says a named agent is not found (an environment built before #750),
+   (`global/agents-sync.sh`, copied at the environment build and again at every thread start; a change made at a start reaches the next session, not measured). If `Agent` says a named agent is not found (an environment built before #750, or one whose build could not reach the claude-setup repo),
    run it as `general-purpose` with its `model` and the prompt "Read `.claude/agents/<name>.md` of claude-setup and act as it on: ...".
 6. **The brief** starts with the block in `operator/briefs.md` and names the role's playbook and
    what the step before handed over.
