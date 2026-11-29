@@ -109,9 +109,9 @@ test('the script takes back what it wrote: names no longer given go, hand-set en
   assert.deepEqual(owned(home).sort(), ['a', 'b'])
   const s = get(home); s.skillOverrides.b = 'name-only'; s.skillOverrides.a = 'name-only'; put(home, JSON.stringify(s))
   assert.equal(run(home, ['a']).status, 0)
-  // b: owned, no longer given, but changed by hand: stays. a: still given, so it is set to off again.
-  assert.deepEqual(get(home).skillOverrides, { mine: 'name-only', a: 'off', b: 'name-only' })
-  assert.deepEqual(owned(home), ['a'])
+  // b: owned, no longer given, but changed by hand: stays. a: still given but changed by hand: theirs now, not set back, not owned.
+  assert.deepEqual(get(home).skillOverrides, { mine: 'name-only', a: 'name-only', b: 'name-only' })
+  assert.deepEqual(owned(home), [])
   rmSync(home, { recursive: true })
 })
 
@@ -169,4 +169,26 @@ test('setup.sh calls the script whenever the marketplace step worked: a failed p
   assert.equal(o.roblox, undefined)
   assert.equal(o.mine, 'on')
   rmSync(ok.home, { recursive: true })
+})
+
+test('a name a person set before is never owned and never taken back, off or any other value', () => {
+  const home = tmp()
+  put(home, JSON.stringify({ skillOverrides: { a: 'off', b: 'name-only', c: 'on' } }))
+  assert.equal(run(home, ['a', 'b', 'c', 'd']).status, 0)
+  assert.deepEqual(get(home).skillOverrides, { a: 'off', b: 'name-only', c: 'on', d: 'off' })
+  assert.deepEqual(owned(home), ['d'])
+  assert.equal(run(home, []).status, 0)
+  assert.deepEqual(get(home).skillOverrides, { a: 'off', b: 'name-only', c: 'on' })
+  assert.deepEqual(owned(home), [])
+  rmSync(home, { recursive: true })
+})
+
+test('a name it owned that a person changed meanwhile is theirs from then on: kept, not set back, no longer owned', () => {
+  const home = tmp()
+  assert.equal(run(home, ['a', 'b']).status, 0)
+  const s = get(home); s.skillOverrides.a = 'name-only'; put(home, JSON.stringify(s))
+  assert.equal(run(home, ['a', 'b']).status, 0)
+  assert.deepEqual(get(home).skillOverrides, { a: 'name-only', b: 'off' })
+  assert.deepEqual(owned(home), ['b'])
+  rmSync(home, { recursive: true })
 })

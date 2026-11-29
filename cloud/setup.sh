@@ -50,12 +50,13 @@ cat > "$HOME/.claude/claude-setup/skill-overrides.mjs" <<'OVERRIDES'
 #!/usr/bin/env node
 // cloud/setup.sh runs this after the setup-skills / setup-domains plugins installed (#752). Usage: node skill-overrides.mjs <skill name>...
 // It sets each given name to "off" in `skillOverrides` of ~/.claude/settings.json, so a claude-setup thread lists an own skill once
-// (the plugin copy `setup-skills:<name>`; plugin skills are not affected by skillOverrides) instead of twice.
+// (the plugin copy `setup-skills:<name>`, kept current by global/plugins-refresh.sh; plugin skills are not affected by skillOverrides) instead of twice.
 // Known limit: the setting matches skill names only, so a product repo with its own project skill of the same name loses that
 // copy too; the plugin copy with the same content stays listed.
-// The names it wrote are kept in ~/.claude/claude-setup/skill-overrides.json. A run sets the given names to "off" (also one a person
-// changed meanwhile) and takes back every earlier name that is no longer given, if its value is still "off"; an entry it never wrote,
-// or one a person changed to another value, stays. No names at all takes everything back. Every other key stays. Idempotent.
+// The names it wrote are kept in ~/.claude/claude-setup/skill-overrides.json ("owned"). A given name becomes owned only when it was absent
+// from skillOverrides, or it was owned and is still "off". A name a person set (any value, also "off") is theirs: never changed, never
+// owned, never taken back. Every earlier owned name that is no longer given goes, if its value is still "off". No names at all takes
+// back everything it owns. Every other key stays. Idempotent.
 // A missing settings file is created; a settings or owned file that does not parse is left untouched. Always exits 0.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -79,13 +80,16 @@ try {
   }
   const o = { ...(plain(s.skillOverrides) ? s.skillOverrides : {}) }
   for (const n of before) if (!names.includes(n) && o[n] === 'off') delete o[n]
-  for (const n of names) o[n] = 'off'
+  const mine = []
+  for (const n of names) {
+    if (!(n in o)) { o[n] = 'off'; mine.push(n) } else if (before.includes(n) && o[n] === 'off') mine.push(n)
+  }
   const had = plain(s.skillOverrides)
   if (JSON.stringify(o) !== JSON.stringify(s.skillOverrides) && (had || Object.keys(o).length)) {
     s.skillOverrides = o
     save(file, JSON.stringify(s, null, 2))
   }
-  if (JSON.stringify(names) !== JSON.stringify(before)) save(ownedFile, JSON.stringify(names))
+  if (JSON.stringify(mine) !== JSON.stringify(before)) save(ownedFile, JSON.stringify(mine))
 } catch (e) {
   console.error(`claude-setup: skillOverrides not changed, ${file} left as it is (${e.message})`)
 }
