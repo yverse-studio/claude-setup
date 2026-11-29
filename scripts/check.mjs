@@ -79,6 +79,8 @@ for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (exist
   if (inlined?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/context-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh context guard differs from global/context-guard.mjs')
   const plugref = sh.match(/<<'PLUGREF'\r?\n([\s\S]*?)\r?\nPLUGREF\r?\n/)?.[1]
   if (plugref?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/plugins-refresh.sh'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh plugin refresh differs from global/plugins-refresh.sh (node scripts/sync-cloud-setup.mjs)')
+  const agentsync = sh.match(/<<'AGENTSYNC'\r?\n([\s\S]*?)\r?\nAGENTSYNC\r?\n/)?.[1]
+  if (agentsync?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/agents-sync.sh'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh agents sync differs from global/agents-sync.sh (node scripts/sync-cloud-setup.mjs)')
   const compact = sh.match(/<<'COMPACT'\r?\n([\s\S]*?)\r?\nCOMPACT\r?\n/)?.[1]
   if (compact?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/compact-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh compact guard differs from global/compact-guard.mjs')
   const prepush = sh.match(/<<'PREPUSH'\r?\n([\s\S]*?)\r?\nPREPUSH\r?\n/)?.[1]

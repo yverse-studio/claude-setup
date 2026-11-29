@@ -3655,6 +3655,8 @@ FILE="$HOME/.claude/plugins/installed_plugins.json"
 # Step caps (measured: 3.3 s clone, 0.7 s per update). Every thread start from the same cache snapshot pays them again
 # until the next cache build: ~5 s when main moved, at most 3 + 8 + 4 + 4 = 19 s on a hung network (hook timeout 25 s).
 CLONE="${CLAUDE_SETUP_PLUGIN_CLONE_TIMEOUT:-8}" STEP="${CLAUDE_SETUP_PLUGIN_STEP_TIMEOUT:-4}"
+# #750: copy the repo's named agents to ~/.claude/agents once the plugins are in place (cheap, so also when current); a missing script does nothing.
+agents() { [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"; }
 # The commit each of our two plugins is at, or "missing"; any other entry in the file does not count.
 state="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
@@ -3666,17 +3668,70 @@ if [ -z "$state" ] || [ "$state" = "missing" ]; then
   echo "claude-setup: setup-skills / setup-domains are not installed in this environment (cloud/setup.sh installs them at the cache build); no refresh"; exit 0
 fi
 head="$(timeout -k 1 3 git ls-remote "$REPO" refs/heads/main 2>/dev/null | cut -c1-40)"
-if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; exit 0; fi
+if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not reachable); setup skills may be up to a week old"; agents; exit 0; fi
 # Up to date already (every recorded copy of both plugins at main's commit): nothing to do.
-if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then exit 0; fi
+if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then agents; exit 0; fi
 fail=""
 timeout -k 1 "$CLONE" claude plugin marketplace update claude-setup-mods >/dev/null 2>&1 || fail="marketplace update"
 for p in setup-skills setup-domains; do
   timeout -k 1 "$STEP" claude plugin update "$p@claude-setup-mods" >/dev/null 2>&1 || fail="${fail:+$fail, }update $p"
 done
 [ -n "$fail" ] && echo "claude-setup: plugin refresh failed ($fail); setup skills may be up to a week old"
+agents
 exit 0
 PLUGREF
+
+# #750: the repo's named agents (code-reviewer, ...) go to ~/.claude/agents, which loads in every working directory (the repo's own
+# .claude/agents load only inside it). plugins-refresh.sh calls this at every thread start; it runs once now, after the plugin step above.
+cat > "$HOME/.claude/claude-setup/agents-sync.sh" <<'AGENTSYNC'
+#!/usr/bin/env bash
+# Copies the repo's named agents (.claude/agents/*.md of the claude-setup-mods plugin checkout) to ~/.claude/agents, so a
+# cloud thread of ANY project can start them with subagent_type (#750; repo agents load only inside the repo, user-level
+# ones load in every working directory). Run by plugins-refresh.sh after the plugins are at main, and once by cloud/setup.sh.
+# A manifest lists the names this script owns: only those are updated or removed; a person's own agent file (a name not
+# in the manifest, a dangling symlink included) is left alone; a missing or empty source changes nothing. The manifest is
+# written BEFORE the copies (claim first), so a killed run never leaves a copied file that a later run takes for a person's
+# own. Every copy goes through a temp file and mv; one failed copy does not stop the rest. A manifest damaged by hand (a
+# line naming a person's own .md file) can still get that file removed; names with a slash or a leading dot or not ending
+# in .md are never removed. Never blocks: always exit 0, one line on failure.
+SRC="$HOME/.claude/plugins/marketplaces/claude-setup-mods/.claude/agents"
+DST="$HOME/.claude/agents"
+MAN="$HOME/.claude/claude-setup/agents-synced.txt"
+writeman() { [ -f "$MAN" ] && [ "$(cat "$MAN")" = "$1" ] && return 0; printf '%s\n' "$1" > "$MAN.tmp" && mv -f "$MAN.tmp" "$MAN"; }
+sync() {
+  [ -d "$SRC" ] || return 0
+  local files=() f n owned="" old="" rc=0
+  for f in "$SRC"/*.md; do [ -f "$f" ] && files+=("$f"); done
+  [ "${#files[@]}" -gt 0 ] || return 0
+  mkdir -p "$DST" "$(dirname "$MAN")" || return 1
+  [ -f "$MAN" ] && old="$(cat "$MAN")"
+  for f in "${files[@]}"; do
+    n="$(basename "$f")"
+    # An existing file that we did not claim is a person's own: leave it.
+    if { [ -e "$DST/$n" ] || [ -L "$DST/$n" ]; } && ! printf '%s\n' "$old" | grep -qxF "$n"; then continue; fi
+    owned="${owned}${n}"$'\n'
+  done
+  owned="$(printf '%s' "$owned" | sort -u)"
+  # Claim before copying.
+  writeman "$(printf '%s\n%s\n' "$old" "$owned" | sed '/^$/d' | sort -u)" || return 1
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    cmp -s "$SRC/$n" "$DST/$n" && continue
+    if ! { cp "$SRC/$n" "$DST/.$n.tmp" && mv -f "$DST/.$n.tmp" "$DST/$n"; }; then rm -f "$DST/.$n.tmp"; rc=1; fi
+  done <<< "$owned"
+  # Names we wrote earlier that the source no longer has.
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    case "$n" in */*|.*) continue ;; *.md) ;; *) continue ;; esac
+    [ -f "$SRC/$n" ] || rm -f "$DST/$n"
+  done <<< "$old"
+  writeman "$owned" || return 1
+  return $rc
+}
+sync 2>/dev/null || echo "claude-setup: agent sync failed; named agents may be missing or old"
+exit 0
+AGENTSYNC
+bash "$HOME/.claude/claude-setup/agents-sync.sh" || echo "claude-setup: could not sync the named agents"
 
 node -e '
 const fs = require("fs"), p = require("os").homedir() + "/.claude/settings.json"
