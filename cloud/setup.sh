@@ -3653,7 +3653,7 @@ cat > "$HOME/.claude/claude-setup/plugins-refresh.sh" <<'PLUGREF'
 REPO="https://github.com/yverse-studio/claude-setup.git"
 FILE="$HOME/.claude/plugins/installed_plugins.json"
 # Step caps (measured: 3.3 s clone, 0.7 s per update). Every thread start from the same cache snapshot pays them again
-# until the next cache build: ~5 s when main moved, at most 3 + 8 + 4 + 4 = 19 s on a hung network (hook timeout 25 s).
+# until the next cache build: ~5 s when main moved, at most 3 + 8 + 4 + 4 = 19 s on a hung network, 23 s when a step also ignores TERM (`-k 1` each; hook timeout 25 s).
 CLONE="${CLAUDE_SETUP_PLUGIN_CLONE_TIMEOUT:-8}" STEP="${CLAUDE_SETUP_PLUGIN_STEP_TIMEOUT:-4}"
 # The commit each of our two plugins is at, or "missing"; any other entry in the file does not count.
 state="$(node -e '

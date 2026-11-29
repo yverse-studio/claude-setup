@@ -18,11 +18,12 @@ function run({ installed = OLD, env = {}, file } = {}) {
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
+[ -n "$STUBBORN" ] && { trap '' TERM; sleep 30; }
 case "$*" in *"$HANG_ON"*) [ -n "$HANG_ON" ] && sleep 5 ;; esac
 case "$*" in *"$FAIL_ON"*) [ -n "$FAIL_ON" ] && exit 1 ;; esac
 exit 0
 `)
-  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
+  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\n[ -n "$GIT_HANG" ] && sleep 30\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
   const sha = (s) => `      "gitCommitSha": "${s}"`
   const plugins = join(home, '.claude', 'plugins', 'installed_plugins.json')
@@ -97,5 +98,20 @@ test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, 
   const line = sh.split('\n').find((l) => l.includes('SessionStart.push') && l.includes('plugins-refresh.sh'))
   assert.ok(line, 'no SessionStart registration for plugins-refresh.sh')
   assert.match(line, /matcher: "startup\|resume"/)
-  assert.ok(Number(line.match(/timeout: (\d+)/)[1]) >= 22)
+  assert.ok(Number(line.match(/timeout: (\d+)/)[1]) >= 24) // 3+1 + 8+1 + 4+1 + 4+1 = 23 s with every kill grace
+})
+
+test('plugins-refresh: a hung git ls-remote is cut at 3 s, no claude call, one line', () => {
+  const r = run({ env: { GIT_HANG: '1' } })
+  assert.equal(r.status, 0)
+  assert.deepEqual(r.calls, [])
+  assert.match(r.stdout, /main not reachable/)
+  assert.ok(r.ms < 6000, `took ${r.ms} ms`)
+})
+
+test('plugins-refresh: a step that ignores TERM is killed one second after its cap', () => {
+  const r = run({ env: { STUBBORN: '1' } })
+  assert.equal(r.status, 0)
+  assert.equal(r.calls.length, 3)
+  assert.ok(r.ms < 9000, `took ${r.ms} ms`) // 3 x (1 s cap + 1 s kill)
 })
