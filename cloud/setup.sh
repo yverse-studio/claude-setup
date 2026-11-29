@@ -48,7 +48,8 @@ DOMAINS_NAMES="asset-intake blender-body game-3d game-ux garment-fit media-editi
 mkdir -p "$HOME/.claude/claude-setup"
 cat > "$HOME/.claude/claude-setup/skill-overrides.mjs" <<'OVERRIDES'
 #!/usr/bin/env node
-// cloud/setup.sh runs this after the setup-skills / setup-domains plugins installed (#752). Usage: node skill-overrides.mjs <skill name>...
+// cloud/setup.sh runs this after the setup-skills / setup-domains plugins installed (#752), and global/plugins-refresh.sh at every
+// thread start with the names the installed plugins ship (#810). Usage: node skill-overrides.mjs <skill name>...
 // It sets each given name to "off" in `skillOverrides` of ~/.claude/settings.json, so a claude-setup thread lists an own skill once
 // (the plugin copy `setup-skills:<name>`, kept current by global/plugins-refresh.sh; plugin skills are not affected by skillOverrides) instead of twice.
 // Known limit: the setting matches skill names only, so a product repo with its own project skill of the same name loses that
@@ -58,7 +59,7 @@ cat > "$HOME/.claude/claude-setup/skill-overrides.mjs" <<'OVERRIDES'
 // owned, never taken back. Every earlier owned name that is no longer given goes, if its value is still "off". No names at all takes
 // back everything it owns. Every other key stays. Idempotent.
 // A missing settings file is created; a settings or owned file that does not parse is left untouched. Always exits 0.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -66,7 +67,8 @@ const names = [...new Set(process.argv.slice(2).filter(Boolean))]
 const file = join(homedir(), '.claude', 'settings.json')
 const ownedFile = join(homedir(), '.claude', 'claude-setup', 'skill-overrides.json')
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v)
-const save = (f, text) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
+// Written through a temp file and a rename, so another start hook reading the same file never sees half of it.
+const save = (f, text) => { mkdirSync(dirname(f), { recursive: true }); const t = `${f}.${process.pid}.tmp`; writeFileSync(t, text); renameSync(t, f) }
 try {
   let s = {}
   if (existsSync(file)) {
@@ -3747,7 +3749,8 @@ const fs = require("fs"), path = require("path")
 let j = {}; try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch {}
 const out = new Set()
 for (const n of ["setup-skills", "setup-domains"]) for (const e of j.plugins?.[n + "@claude-setup-mods"] || []) {
-  const d = path.join(String(e.installPath || ""), "skills")
+  if (typeof e.installPath !== "string" || !path.isAbsolute(e.installPath)) continue // never a path relative to the project dir
+  const d = path.join(e.installPath, "skills")
   let ls = []; try { ls = fs.readdirSync(d) } catch {}
   for (const s of ls) if (/^[\w-]+$/.test(s) && fs.existsSync(path.join(d, s, "SKILL.md"))) out.add(s)
 }

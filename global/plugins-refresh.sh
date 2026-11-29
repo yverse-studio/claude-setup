@@ -22,7 +22,8 @@ const fs = require("fs"), path = require("path")
 let j = {}; try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch {}
 const out = new Set()
 for (const n of ["setup-skills", "setup-domains"]) for (const e of j.plugins?.[n + "@claude-setup-mods"] || []) {
-  const d = path.join(String(e.installPath || ""), "skills")
+  if (typeof e.installPath !== "string" || !path.isAbsolute(e.installPath)) continue // never a path relative to the project dir
+  const d = path.join(e.installPath, "skills")
   let ls = []; try { ls = fs.readdirSync(d) } catch {}
   for (const s of ls) if (/^[\w-]+$/.test(s) && fs.existsSync(path.join(d, s, "SKILL.md"))) out.add(s)
 }

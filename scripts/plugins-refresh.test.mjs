@@ -138,7 +138,7 @@ test('plugins-refresh: the agent sync also runs when main is not reachable, and 
 
 // #810: the project-copy overrides follow the installed plugins at every start, not only at the cache build. A test HOME with the
 // real global/skill-overrides.mjs and two plugin dirs whose skills/ hold the given names.
-function runOverrides({ installed = MAIN, skills = { 'setup-skills': ['ponytail'], 'setup-domains': ['roblox'] }, settings, env = {}, plugins = true } = {}) {
+function runOverrides({ installed = MAIN, skills = { 'setup-skills': ['ponytail'], 'setup-domains': ['roblox'] }, settings, env = {}, plugins = true, noPath = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'plugref-ov-'))
   const bin = join(dir, 'bin'), home = join(dir, 'home')
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true }); mkdirSync(join(home, '.claude', 'claude-setup'))
@@ -153,11 +153,13 @@ function runOverrides({ installed = MAIN, skills = { 'setup-skills': ['ponytail'
     const path = join(home, '.claude', 'plugins', 'cache', 'claude-setup-mods', p, 'abc')
     for (const n of names) { mkdirSync(join(path, 'skills', n), { recursive: true }); writeFileSync(join(path, 'skills', n, 'SKILL.md'), `# ${n}\n`) }
     mkdirSync(join(path, 'skills', 'no-skill-md'), { recursive: true }) // a dir with no SKILL.md is not a skill
-    entries[`${p}@claude-setup-mods`] = [{ installPath: path, gitCommitSha: installed }]
+    entries[`${p}@claude-setup-mods`] = [noPath ? { gitCommitSha: installed } : { installPath: path, gitCommitSha: installed }]
   }
   entries['other@claude-plugins-official'] = [{ installPath: join(home, 'nowhere'), gitCommitSha: MAIN }]
   if (plugins) writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: entries }))
-  const r = spawnSync('bash', [script], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
+  const cwd = join(dir, 'project') // a thread's project with its own skills/ dir: never read as a plugin's
+  mkdirSync(join(cwd, 'skills', 'evil'), { recursive: true }); writeFileSync(join(cwd, 'skills', 'evil', 'SKILL.md'), '#')
+  const r = spawnSync('bash', [script], { cwd, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
   const f = join(home, '.claude', 'settings.json')
   const o = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')).skillOverrides : undefined
   rmSync(dir, { recursive: true, force: true })
@@ -179,6 +181,12 @@ test('plugins-refresh: every start sets the names the installed plugins ship to 
 test('plugins-refresh: a skill the plugin no longer ships gets its off entry taken back; hand-set entries stay (#810)', () => {
   const r = runOverrides({ settings: { file: { skillOverrides: { legal: 'off', ponytail: 'off', mine: 'off' } }, owned: ['legal', 'ponytail'] } })
   assert.deepEqual(r.o, { ponytail: 'off', mine: 'off', roblox: 'off' })
+})
+
+test('plugins-refresh: an entry without installPath adds no name from the working directory (#810, gate round 1 F1)', () => {
+  const r = runOverrides({ noPath: true, settings: { file: { skillOverrides: { mine: 'on' } } } })
+  assert.equal(r.o.evil, undefined)
+  assert.deepEqual(r.o, { mine: 'on' })
 })
 
 test('plugins-refresh: plugins not installed leave the overrides alone (#810)', () => {

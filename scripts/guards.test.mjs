@@ -2433,6 +2433,8 @@ test('rule-guard: a Skill call whose result is an error does not count as loaded
   assert.match(msg ?? '', /setup-skills:ponytail/, 'the refusal names the listed name')
   // the same error text without the flag (an older transcript shape) is still an error
   assert.ok(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], [use('s1', 'ponytail'), res('s1', '<tool_use_error>Skill ponytail is disabled</tool_use_error>')].join('\n')))
+  // is_error alone marks a failure, whatever the text (gate round 1, F2)
+  assert.ok(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], [use('s1', 'ponytail'), res('s1', 'Unknown skill: ponytail', true)].join('\n')))
   const ok = [failed, use('s2', 'setup-skills:ponytail'), res('s2', 'Launching skill: setup-skills:ponytail')].join('\n')
   assert.equal(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], ok), null, 'the listed name that launched counts')
   const rules = readFileSync(join(root, 'CLAUDE.md'), 'utf8')
