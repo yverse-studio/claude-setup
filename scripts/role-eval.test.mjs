@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildArgs, buildRow, modelId, modelsOf, passMark, pluginFiles, roleHash, saveRun } from './role-eval.mjs'
+import { buildArgs, buildRow, modelId, modelsOf, passMark, parseArgs, pluginFiles, roleHash, saveRun } from './role-eval.mjs'
 
 const MODELS = 'Models: Fable (claude-aa-1): x. Opus (claude-bb-2): y. Haiku (claude-cc-3) z.'
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/role-eval/with-without-1run.json', import.meta.url), 'utf8'))
@@ -110,4 +110,15 @@ test('h: a second run keeps the first counts as before', () => {
 })
 test('i: the open list is the one the caller passes', () => {
   assert.equal(row(res(3, 3)).open, 'o')
+})
+test('p: a flag that is not given is undefined, not the role', () => {
+  const a = parseArgs(['researcher'])
+  assert.deepEqual([a.opt('--max-usd'), a.opt('--save'), a.pos], [undefined, undefined, ['researcher']])
+  const b = parseArgs(['--save', '/s', 'researcher', 'note', '--max-usd', '4'])
+  assert.deepEqual([b.opt('--max-usd'), b.opt('--save'), b.pos], ['4', '/s', ['researcher', 'note']])
+})
+test('q: line-as-read also accepts the capitalised and parenthesised forms', () => {
+  const right = grader('researcher/line-as-read/graders/right-line.md')
+  for (const s of ['Line 14 of `limits.mjs`', 'limits.mjs (line 14)', 'line 14 in limits.mjs']) assert.ok(right.test(s), s)
+  assert.ok(!right.test('limits.mjs (line 15)'))
 })

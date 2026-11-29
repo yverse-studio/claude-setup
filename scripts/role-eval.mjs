@@ -25,6 +25,7 @@ export function pluginFiles(role, text, cases) {
   }
   return f
 }
+export const parseArgs = (av) => ({ opt: (k) => (av.includes(k) ? av[av.indexOf(k) + 1] : undefined), pos: av.filter((a, i) => !a.startsWith('--') && !av[i - 1]?.startsWith('--')) })
 export const saveRun = ({ out, json, save }) => save && (cpSync(out, join(save, 'out'), { recursive: true }), cpSync(json, join(save, 'r.json')))
 export function buildRow({ role, hash, model, date, open, result, prev }) {
   const cases = {}
@@ -40,7 +41,7 @@ export function buildRow({ role, hash, model, date, open, result, prev }) {
   return { hash, model, claude: result.claudeVersion, date, pass: passMark(role), cases, needsRole, open, costUsd: result.costUsd, before: prev && (prev.before ?? prev) }
 }
 if (process.argv[1].endsWith('eval.mjs')) {
-  const av = process.argv.slice(2), opt = (k) => av[av.indexOf(k) + 1], [role, open = '-'] = av.filter((a, i) => !a.startsWith('--') && !av[i - 1]?.startsWith('--')), root = join(import.meta.dirname, '..')
+  const { opt, pos: [role, open = '-'] } = parseArgs(process.argv.slice(2)), root = join(import.meta.dirname, '..')
   const rd = (...p) => rf(join(root, ...p)) + '', teams = rd('docs/TEAMS.md')
   const line = teams.split('\n').find((l) => l.includes(`[\`${role}.md\`]`))
   const { id, model, judge } = modelsOf(line.split('|').at(-2), teams)
