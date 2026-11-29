@@ -23,7 +23,7 @@ case "$*" in *"$HANG_ON"*) [ -n "$HANG_ON" ] && sleep 5 ;; esac
 case "$*" in *"$FAIL_ON"*) [ -n "$FAIL_ON" ] && exit 1 ;; esac
 exit 0
 `)
-  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\n[ -n "$GIT_HANG" ] && sleep 30\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
+  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\n[ -n "$GIT_HANG" ] && sleep 30\n[ -n "$GIT_STUBBORN" ] && { trap '' TERM; sleep 30; }\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
   const sha = (s) => `      "gitCommitSha": "${s}"`
   const plugins = join(home, '.claude', 'plugins', 'installed_plugins.json')
@@ -93,7 +93,7 @@ test('plugins-refresh: plugins not installed (no file, or one plugin absent) run
   }
 })
 
-test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, with a timeout above the 19 s of step caps (gate F3, F5)', () => {
+test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, with a timeout above the 23 s worst case (gate F3, F5)', () => {
   const sh = readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8')
   const line = sh.split('\n').find((l) => l.includes('SessionStart.push') && l.includes('plugins-refresh.sh'))
   assert.ok(line, 'no SessionStart registration for plugins-refresh.sh')
@@ -114,4 +114,11 @@ test('plugins-refresh: a step that ignores TERM is killed one second after its c
   assert.equal(r.status, 0)
   assert.equal(r.calls.length, 3)
   assert.ok(r.ms < 9000, `took ${r.ms} ms`) // 3 x (1 s cap + 1 s kill)
+})
+
+test('plugins-refresh: a git that ignores TERM is killed one second after its 3 s cap', () => {
+  const r = run({ env: { GIT_STUBBORN: '1' } })
+  assert.equal(r.status, 0)
+  assert.deepEqual(r.calls, [])
+  assert.ok(r.ms < 6500, `took ${r.ms} ms`)
 })
