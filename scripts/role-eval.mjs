@@ -15,10 +15,11 @@ export const modelsOf = (cell, t, id = modelId(cell, t)) => ({ id, model: id.sli
 export const buildArgs = ({ dir, model, judge, out, json, maxUsd = 3 }) => [
   'plugin', 'eval', dir, '--runs', '3', '--ablation', 'none', '--keep-temp', '--max-cost-usd', `${maxUsd}`, '--no-publish', '--trust-plugin', '--model', model,
   '--judge-model', judge, '--output-dir', out, '--json', json]
+export const withRole = (text, task) => task.replace(/^(---\n[\s\S]*?\n---\n)?\s*/, (_, fm = '') => `${fm}<role>\n${text}\n</role>\n\n`)
 export function pluginFiles(role, text, cases) {
   const f = { '.claude-plugin/plugin.json': '{"name":"roleeval"}' }
   for (const [c, { task, graders }] of Object.entries(cases)) {
-    for (const [d, t] of [[c, `<role>\n${text}\n</role>\n\n${task}`], [`${c}.baseline`, task]]) {
+    for (const [d, t] of [[c, withRole(text, task)], [`${c}.baseline`, task]]) {
       f[`evals/${d}/prompt.md`] = t
       for (const [n, g] of Object.entries(graders)) f[`evals/${d}/graders/${n}`] = g
     }
@@ -26,7 +27,14 @@ export function pluginFiles(role, text, cases) {
   return f
 }
 export const parseArgs = (av) => ({ opt: (k) => (av.includes(k) ? av[av.indexOf(k) + 1] : undefined), pos: av.filter((a, i) => !a.startsWith('--') && !av[i - 1]?.startsWith('--')) })
-export const saveRun = ({ out, json, save }) => save && (cpSync(out, join(save, 'out'), { recursive: true }), cpSync(json, join(save, 'r.json')))
+export function saveRun({ out, json, save }) {
+  if (!save) return
+  cpSync(out, join(save, 'out'), { recursive: true })
+  cpSync(json, join(save, 'r.json'))
+  for (const c of JSON.parse(rf(json)).cases ?? []) for (const [arm, runs] of Object.entries(c.arms ?? {})) runs.forEach((r, i) => {
+    try { mkdirSync(join(save, 'traces'), { recursive: true }); cpSync(r.tracePath, join(save, 'traces', `${c.name}-${arm}-${i + 1}.jsonl`)) } catch {}
+  })
+}
 export function buildRow({ role, hash, model, date, open, result, prev }) {
   const cases = {}
   const run = (n) => result.cases.find((c) => c.name === n)?.arms?.with

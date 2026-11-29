@@ -32,6 +32,12 @@ test('d: the role text is in the prompt, no skill, the baseline is the task alon
   for (const c of ['c', 'c.baseline']) assert.equal(f[`evals/${c}/graders/g.md`], 'G')
   assert.ok(!Object.keys(f).some((k) => k.endsWith('fired.md')))
 })
+test('d2: the task frontmatter stays first in the role prompt', () => {
+  const task = '---\nmax_turns: 8\n---\n\nTASK'
+  const f = pluginFiles('reviewer', 'RULE', { c: { task, graders: {} } })
+  assert.equal(f['evals/c/prompt.md'], '---\nmax_turns: 8\n---\n<role>\nRULE\n</role>\n\nTASK')
+  assert.equal(f['evals/c.baseline/prompt.md'], task)
+})
 test('l: --max-usd sets the cost cap, default 3', () => {
   const cap = (a) => a[a.indexOf('--max-cost-usd') + 1]
   assert.equal(cap(buildArgs({ dir: '.', model: 'M', judge: 'J', out: '/o', json: '/j', maxUsd: 12 })), '12')
@@ -45,6 +51,16 @@ test('m: --save copies the traces and the result JSON', () => {
   saveRun({ out, json, save })
   assert.ok(existsSync(join(save, 'out', 'trace.jsonl')) && existsSync(join(save, 'r.json')))
   assert.doesNotThrow(() => saveRun({ out, json }))
+})
+test('m2: --save copies every tracePath, also one outside out/', () => {
+  const t = mkdtempSync(join(tmpdir(), 'rt-')), out = join(t, 'out'), json = join(t, 'r.json'), save = join(t, 'save'), tr = join(t, 'elsewhere', 'trace.jsonl')
+  mkdirSync(out)
+  mkdirSync(join(t, 'elsewhere'))
+  writeFileSync(tr, 'TRACE')
+  writeFileSync(json, JSON.stringify({ cases: [{ name: 'c', arms: { with: [{ tracePath: tr }, { tracePath: join(t, 'gone.jsonl') }] } }] }))
+  saveRun({ out, json, save })
+  assert.equal(readFileSync(join(save, 'traces', 'c-with-1.jsonl'), 'utf8'), 'TRACE')
+  assert.ok(!existsSync(join(save, 'traces', 'c-with-2.jsonl')))
 })
 const grader = (p) => {
   const t = readFileSync(new URL(`../evals/roles/${p}`, import.meta.url), 'utf8'), g = (k) => t.match(new RegExp(`^${k}: (.*)$`, 'm'))?.[1]
