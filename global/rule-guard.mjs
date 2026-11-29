@@ -302,7 +302,7 @@ async function receiptBlock(tool, input, session, cwd, agentId, transcript) {
   // No checkout (only the boot copy): nothing can be checked, so the receipt says that instead of a false `none`.
   const checkout = existsSync(join(root, 'config', 'plugins.json')), names = checkout ? wanted(root, path ? read(join(root, path)) : '', brief) : []
   const status = checkout ? skillStatus(names, { root, cwd }) : { loaded: [], missing: [], unknown: true }
-  return receiptMissing(tool, input, threadReceipt(role, brief, t, rules, status, cardOnDisk()), t) ?? (receiptSent(t) ? null : fallbackUnread(status, t) ?? playbookUnread(checkout && found, path ? read(join(root, path)) : '', t) ?? skillsUnloaded(tool, input, names.filter((n) => !status.missing.some((m) => m.name === n && !m.path)), t))
+  return receiptMissing(tool, input, threadReceipt(role, brief, t, rules, status, cardOnDisk()), t) ?? (receiptSent(t) ? null : fallbackUnread(status, t) ?? playbookUnread(checkout && found, path ? read(join(root, path)) : '', t) ?? skillsUnloaded(tool, input, names.filter((n) => !status.missing.some((m) => m.name === n && !m.path)), t, status.listed))
 }
 
 // M48: a Reviewer brief with a valid `Topic:` is given that topic's checklist plus the Scored gates section of gate.md instead of the code playbook.
@@ -1003,25 +1003,30 @@ export function wanted(root, playbook, brief) {
 }
 
 // A first reply comes after each wanted skill was loaded (a Skill call, or a Read of its file where it cannot load) or skipped with a reason.
-export function skillsUnloaded(tool, input, names, transcript) {
+// #810: a Skill call counts only when its result is no error (a project copy set "off" in skillOverrides refuses the bare name);
+// the refusal names the copy a plugin lists (`listed`, from skillStatus), which is the one to call.
+export function skillsUnloaded(tool, input, names, transcript, listed = {}) {
   if (tool !== 'mcp__hearthbot__post_message' || !names.length) return null
-  const calls = toolCalls(transcript)
+  const calls = toolCalls(transcript).filter((c) => !(c.name === 'Skill' && c.error))
   const skipped = String(input.text ?? '').match(/skills skipped:([^\n]*?)\bbecause\s+\S/i)?.[1] ?? ''
   const todo = names.filter((n) => !skipped.split(/[^a-z0-9-]+/).includes(n) && !calls.some((c) => (c.name === 'Skill' && /^(?:[\w-]+:)?([\w-]+)$/.exec(String(c.input.skill ?? ''))?.[1] === n) || (c.name === 'Read' && new RegExp(`(?:skills/${n}/SKILL|agents/${n})\\.md$`).test(String(c.input.file_path ?? '')))))
-  return todo.length ? `rule-guard: load your role's skills before your first reply (Skill tool): ${todo.join(', ')}. A skill you will not need: say "skills skipped: <name>, because <why>" in the reply.` : null
+  return todo.length ? `rule-guard: load your role's skills before your first reply (Skill tool): ${todo.map((n) => listed[n] ? `${n} (call it as ${listed[n]})` : n).join(', ')}. A call that came back as an error does not count. A skill you will not need: say "skills skipped: <name>, because <why>" in the reply.` : null
 }
 
 // Whether each name can really load in this thread (design skills were absent in project threads and nothing said so: the plugin cache
 // kept an old copy). A skill or agent loads from the user's skills, an installed plugin or the checkout the thread runs in.
 // `missing` names the claude-setup file to read instead. Pure fs, so a test can point it at a fake home.
 export function skillStatus(names, { root, home = process.env.CLAUDE_SETUP_HOME || homedir(), cwd = process.cwd() } = {}) {
-  let plugins = []
-  try { plugins = Object.values(JSON.parse(read(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}).flat().map((p) => p.installPath) } catch { /* no plugins installed */ }
+  let entries = []
+  try { entries = Object.entries(JSON.parse(read(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}).flatMap(([k, v]) => (Array.isArray(v) ? v : []).map((p) => [k.split('@')[0], p?.installPath])) } catch { /* no plugins installed */ }
+  const plugins = entries.map(([, p]) => p)
   const bases = [join(home, '.claude'), join(cwd, '.claude'), ...plugins].filter(Boolean)
   const found = (n) => bases.some((b) => existsSync(join(b, 'skills', n, 'SKILL.md')) || existsSync(join(b, 'agents', `${n}.md`)) || existsSync(join(b, n, 'skills', n, 'SKILL.md')))
   const fallback = (n) => [`.claude/skills/${n}/SKILL.md`, `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
   const loaded = names.filter(found)
-  return { loaded, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
+  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`); the bare name can be switched off for the project copy.
+  const listed = Object.fromEntries(names.map((n) => [n, entries.find(([, p]) => p && existsSync(join(p, 'skills', n, 'SKILL.md')))?.[0]]).filter(([, k]) => k).map(([n, k]) => [n, `${k}:${n}`]))
+  return { loaded, listed, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
 }
 export function missingNote({ missing, unknown }) {
   if (unknown) return 'missing: unknown (no claude-setup checkout here; add_repo yverse-studio/claude-setup and read your role skills from it)'
@@ -1045,7 +1050,7 @@ export function playbookUnread(role, playbook, transcript) {
 export function threadReceipt(role, brief, transcript, rules, status = { loaded: [], missing: [] }, card = '') {
   const lines = brief.replace(/[*_`]/g, '').split('\n').map((l) => l.replace(/^[ \t>-]*/, ''))
   const tag = (k) => lines.map((l) => l.match(new RegExp(`^(?:Role:.*?\\b)?${k}:[ \\t]*([A-Za-z0-9-]+)`))?.[1]).find(Boolean) ?? '?' // #621: a Kit or Size that opens a line or sits on the Role line, newest first
-  const skills = [...new Set(toolCalls(transcript).filter((c) => c.name === 'Skill').map((c) => String(c.input.skill ?? '')).filter(Boolean))]
+  const skills = [...new Set(toolCalls(transcript).filter((c) => c.name === 'Skill' && !c.error).map((c) => String(c.input.skill ?? '')).filter(Boolean))]
   const hash = rules.includes(MARK) ? createHash('sha256').update(rules.replace(/\r/g, '')).digest('hex').slice(0, 7) : 'none'
   const item = itemToken(brief) ?? '?' // the Item line's first token (ITEM_REF): `M<n>` of PLAN.json, `new` or `#n` of its issue
   return `Thread · ${role} · ${tag('Kit')} · ${tag('Size')} · item ${item} · skills: ${skills.join(', ') || 'none'} · rules #${hash} · ${missingNote(status)}${card ? ` · card #${card}` : ''}`
@@ -1069,8 +1074,12 @@ export function toolCalls(transcript) {
     try {
       const row = JSON.parse(line)
       for (const c of row.message?.content ?? []) {
-        if (c?.type === 'tool_use') { const call = { name: c.name, input: c.input ?? {}, result: '', at: Date.parse(row.timestamp ?? '') || 0 }; calls.push(call); byId.set(c.id, call) }
-        if (c?.type === 'tool_result' && byId.has(c.tool_use_id)) byId.get(c.tool_use_id).result = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x?.text ?? '').join('\n')
+        if (c?.type === 'tool_use') { const call = { name: c.name, input: c.input ?? {}, result: '', error: false, at: Date.parse(row.timestamp ?? '') || 0 }; calls.push(call); byId.set(c.id, call) }
+        if (c?.type === 'tool_result' && byId.has(c.tool_use_id)) {
+          const call = byId.get(c.tool_use_id)
+          call.result = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x?.text ?? '').join('\n')
+          call.error = c.is_error === true || call.result.trimStart().startsWith('<tool_use_error>') // #810: a refused call (measured: is_error and this tag)
+        }
       }
     } catch { continue } // a line that is not JSON
   }

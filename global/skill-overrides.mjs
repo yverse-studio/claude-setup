@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// cloud/setup.sh runs this after the setup-skills / setup-domains plugins installed (#752). Usage: node skill-overrides.mjs <skill name>...
+// cloud/setup.sh runs this after the setup-skills / setup-domains plugins installed (#752), and global/plugins-refresh.sh at every
+// thread start with the names the installed plugins ship (#810). Usage: node skill-overrides.mjs <skill name>...
 // It sets each given name to "off" in `skillOverrides` of ~/.claude/settings.json, so a claude-setup thread lists an own skill once
 // (the plugin copy `setup-skills:<name>`, kept current by global/plugins-refresh.sh; plugin skills are not affected by skillOverrides) instead of twice.
 // Known limit: the setting matches skill names only, so a product repo with its own project skill of the same name loses that
@@ -9,7 +10,7 @@
 // owned, never taken back. Every earlier owned name that is no longer given goes, if its value is still "off". No names at all takes
 // back everything it owns. Every other key stays. Idempotent.
 // A missing settings file is created; a settings or owned file that does not parse is left untouched. Always exits 0.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -17,7 +18,8 @@ const names = [...new Set(process.argv.slice(2).filter(Boolean))]
 const file = join(homedir(), '.claude', 'settings.json')
 const ownedFile = join(homedir(), '.claude', 'claude-setup', 'skill-overrides.json')
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v)
-const save = (f, text) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
+// Written through a temp file and a rename, so another start hook reading the same file never sees half of it.
+const save = (f, text) => { mkdirSync(dirname(f), { recursive: true }); const t = `${f}.${process.pid}.tmp`; writeFileSync(t, text); renameSync(t, f) }
 try {
   let s = {}
   if (existsSync(file)) {

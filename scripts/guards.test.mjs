@@ -2417,3 +2417,35 @@ test('rule guard: a here-string is no heredoc, and the word find as a pattern, a
   assert.ok(t('bash -c "npm ci"'))
   assert.ok(t('timeout 300 npm ci', 'PowerShell'), 'PowerShell\'s own timeout is the cmd sleep')
 })
+
+// #810 (gate of PR 808, point 2). Measured 2026-11-29 with `claude -p` (CLI 2.1.332), skillOverrides { ponytail: "off" }: a bare
+// Skill("ponytail") comes back as a tool_result with is_error: true and content
+// "<tool_use_error>Skill ponytail is disabled for model invocation in skillOverrides settings</tool_use_error>".
+test('rule-guard: a Skill call whose result is an error does not count as loaded, and the refusal names the listed name (#810)', async () => {
+  const { skillsUnloaded, threadReceipt, toolCalls, skillStatus } = await import('../global/rule-guard.mjs')
+  const post = 'mcp__hearthbot__post_message'
+  const use = (id, skill) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Skill', input: { skill } }] } })
+  const res = (id, content, isError) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } })
+  const failed = [use('s1', 'ponytail'), res('s1', '<tool_use_error>Skill ponytail is disabled for model invocation in skillOverrides settings</tool_use_error>', true)].join('\n')
+  assert.equal(toolCalls(failed)[0].error, true)
+  const msg = skillsUnloaded(post, { text: 'hi' }, ['ponytail'], failed, { ponytail: 'setup-skills:ponytail' })
+  assert.match(msg ?? '', /ponytail/, 'a failed call does not satisfy the guard')
+  assert.match(msg ?? '', /setup-skills:ponytail/, 'the refusal names the listed name')
+  // the same error text without the flag (an older transcript shape) is still an error
+  assert.ok(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], [use('s1', 'ponytail'), res('s1', '<tool_use_error>Skill ponytail is disabled</tool_use_error>')].join('\n')))
+  // is_error alone marks a failure, whatever the text (gate round 1, F2)
+  assert.ok(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], [use('s1', 'ponytail'), res('s1', 'Unknown skill: ponytail', true)].join('\n')))
+  const ok = [failed, use('s2', 'setup-skills:ponytail'), res('s2', 'Launching skill: setup-skills:ponytail')].join('\n')
+  assert.equal(skillsUnloaded(post, { text: 'hi' }, ['ponytail'], ok), null, 'the listed name that launched counts')
+  const rules = readFileSync(join(root, 'CLAUDE.md'), 'utf8')
+  assert.match(threadReceipt('Programmer', 'Role: Programmer · Kit: setup · Size: S', failed, rules), / skills: none · /, 'the receipt does not print a skill that failed')
+  assert.match(threadReceipt('Programmer', 'Role: Programmer · Kit: setup · Size: S', ok, rules), / skills: setup-skills:ponytail · /)
+  // skillStatus names the plugin copy of a skill a plugin ships
+  const home = mkdtempSync(join(tmpdir(), 'skst-'))
+  const p = join(home, 'cache', 'setup-skills', 'x')
+  mkdirSync(join(p, 'skills', 'ponytail'), { recursive: true }); writeFileSync(join(p, 'skills', 'ponytail', 'SKILL.md'), '#')
+  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'setup-skills@claude-setup-mods': [{ installPath: p }] } }))
+  assert.deepEqual(skillStatus(['ponytail', 'toolbox'], { root, home, cwd: home }).listed, { ponytail: 'setup-skills:ponytail' })
+  rmSync(home, { recursive: true })
+})
