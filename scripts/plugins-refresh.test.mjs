@@ -93,7 +93,7 @@ test('plugins-refresh: plugins not installed (no file, or one plugin absent) run
   }
 })
 
-test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, with a timeout above the 23 s worst case (gate F3, F5)', () => {
+test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, with a timeout above the 19 s of step caps (gate F3, F5)', () => {
   const sh = readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8')
   const line = sh.split('\n').find((l) => l.includes('SessionStart.push') && l.includes('plugins-refresh.sh'))
   assert.ok(line, 'no SessionStart registration for plugins-refresh.sh')
