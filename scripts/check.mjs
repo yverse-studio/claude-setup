@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { styleErrors } from './styles-check.mjs'
 import { conflictMarker } from './conflict-marker.mjs'
 import { resolveLink } from './link-target.mjs'
+import { PLUGINS, doubledSkills, listedDoubled } from './doubled-skills.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const errors = []
@@ -91,6 +92,11 @@ for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (exist
   if (cardRender?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/card-render.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh card renderer differs from global/card-render.mjs')
   const team = sh.match(/<<'TEAM'\r?\n([\s\S]*?)\r?\nTEAM\r?\n/)?.[1]
   if (team?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/team-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh team guard differs from global/team-guard.mjs')
+  const overrides = sh.match(/<<'OVERRIDES'\r?\n([\s\S]*?)\r?\nOVERRIDES\r?\n/)?.[1]
+  if (overrides?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/skill-overrides.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh skill overrides script differs from global/skill-overrides.mjs')
+  // #752: the skills both plugins ship are hidden as project copies; the list comes from the mods dirs, never typed by hand.
+  const wantDoubled = doubledSkills(root), haveDoubled = listedDoubled(sh)
+  for (const p of PLUGINS) if (wantDoubled[p].join() !== haveDoubled[p].join()) errors.push(`cloud/setup.sh doubled-skills list for ${p} differs from mods/${p}/skills (node scripts/sync-cloud-setup.mjs)`)
 }
 
 // Own skills and agents (the ECC subset is vendored and never hand-edited). A long description gets

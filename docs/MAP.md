@@ -48,6 +48,8 @@ Each thread reads only the Read-first files of its own role from its Kits row. A
 | When an agent is started | its `.claude/agents/<name>.md`, in its own context | 1k to 2k |
 | Only when a file says to read it | `docs/*`, operator `roles/`, `gate.md`, `briefs.md`, templates | 0 until read |
 
+In a claude-setup thread the own skills that the plugins also ship are listed once (the plugin copy): `cloud/setup.sh` writes a `skillOverrides` map into user settings that sets the project copy to `off`, only for a plugin that installed. Plugin skills cannot be overridden (Claude Code docs: "Plugin skills are not affected by `skillOverrides`"), so `name-only` is not available for them; the setting matches names only, so a product repo's own skill with one of these names is hidden too (the plugin copy stays listed).
+
 A project thread's first call is 103,070 tokens (measured 2026-11-22, `audit/2026-11-22-token-sota-audit.md` in the project files): tool schemas about 58 %, this repo about 6k (6 %). A subagent starts at 57,549 (`general-purpose`) or 12,635 (`code-reviewer`).
 
 ## Parts
