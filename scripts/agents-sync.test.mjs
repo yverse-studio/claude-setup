@@ -166,3 +166,20 @@ test('agents-sync: cloud/setup.sh runs the script at the build, after the heredo
   assert.ok(run > -1 && end > -1 && market > -1)
   assert.ok(run > end && run > market)
 })
+
+test('agents-sync: a run really killed in the copy loop has claimed every name, so the next run updates the copied file (#807)', (t) => {
+  const s = setup(t)
+  const bin = join(s.home, 'bin'); mkdirSync(bin)
+  // The stub kills the script (its parent) at the second file: the first is copied, the second never is.
+  writeFileSync(join(bin, 'cp'), '#!/usr/bin/env bash\ncase "$*" in *evaluator.md*) kill -9 $PPID; exit 1;; esac\nexec /bin/cp "$@"\n'); chmodSync(join(bin, 'cp'), 0o755)
+  const r1 = spawnSync('bash', [script], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: s.home }, encoding: 'utf8' })
+  assert.equal(r1.signal, 'SIGKILL')
+  assert.equal(readFileSync(join(s.dst, 'code-reviewer.md'), 'utf8'), 'reviewer v1')
+  assert.equal(existsSync(join(s.dst, 'evaluator.md')), false)
+  assert.equal(readFileSync(s.man, 'utf8'), 'code-reviewer.md\nevaluator.md\n')
+  writeFileSync(join(s.src, 'code-reviewer.md'), 'reviewer v2')
+  const r2 = s.run()
+  assert.equal(r2.status, 0); assert.equal(r2.out, '')
+  assert.equal(readFileSync(join(s.dst, 'code-reviewer.md'), 'utf8'), 'reviewer v2')
+  assert.equal(readFileSync(join(s.dst, 'evaluator.md'), 'utf8'), 'evaluator v1')
+})
