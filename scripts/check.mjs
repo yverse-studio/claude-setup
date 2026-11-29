@@ -77,6 +77,8 @@ if (plugins) {
 // #478 gate round 1: boot files belong in the installed copy (~/.claude/claude-setup), never in the repo's global/ folder.
 for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (existsSync(join(root, 'global', f))) errors.push(`global/${f}: a boot file copy in the repo; it belongs only in ~/.claude/claude-setup (delete it)`)
   if (inlined?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/context-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh context guard differs from global/context-guard.mjs')
+  const plugref = sh.match(/<<'PLUGREF'\r?\n([\s\S]*?)\r?\nPLUGREF\r?\n/)?.[1]
+  if (plugref?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/plugins-refresh.sh'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh plugin refresh differs from global/plugins-refresh.sh (node scripts/sync-cloud-setup.mjs)')
   const compact = sh.match(/<<'COMPACT'\r?\n([\s\S]*?)\r?\nCOMPACT\r?\n/)?.[1]
   if (compact?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/compact-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh compact guard differs from global/compact-guard.mjs')
   const prepush = sh.match(/<<'PREPUSH'\r?\n([\s\S]*?)\r?\nPREPUSH\r?\n/)?.[1]
