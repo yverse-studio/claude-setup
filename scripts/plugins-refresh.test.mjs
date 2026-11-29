@@ -18,12 +18,12 @@ function run({ installed = OLD, env = {}, file } = {}) {
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-[ -n "$STUBBORN" ] && { trap '' TERM; sleep 30; }
+[ -n "$STUBBORN" ] && { trap '' TERM; exec sleep 30; }
 case "$*" in *"$HANG_ON"*) [ -n "$HANG_ON" ] && sleep 5 ;; esac
 case "$*" in *"$FAIL_ON"*) [ -n "$FAIL_ON" ] && exit 1 ;; esac
 exit 0
 `)
-  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\n[ -n "$GIT_HANG" ] && sleep 30\n[ -n "$GIT_STUBBORN" ] && { trap '' TERM; sleep 30; }\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
+  writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\n[ -n "$GIT_HANG" ] && exec sleep 30\n[ -n "$GIT_STUBBORN" ] && { trap '' TERM; exec sleep 30; }\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
   const sha = (s) => `      "gitCommitSha": "${s}"`
   const plugins = join(home, '.claude', 'plugins', 'installed_plugins.json')
