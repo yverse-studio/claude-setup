@@ -150,6 +150,8 @@ async function main() {
   }
   const meta = build.build_trigger_metadata || {}
   console.log(scrub(`[build-logs] ${name}: ${build.status}, outcome ${build.build_outcome}, branch ${meta.branch || '?'}, commit ${String(meta.commit_hash || '?').slice(0, 7)}, created ${build.created_on}`))
+  // the trigger a build ran under, by name and commands (never ids): shows which stored setting a branch build used
+  if (build.trigger) console.log(scrub(`[build-logs] trigger: name ${build.trigger.trigger_name || '?'}, build "${build.trigger.build_command}", deploy "${build.trigger.deploy_command}", branches [${(build.trigger.branch_includes || []).join(',')}], excluded [${(build.trigger.branch_excludes || []).join(',')}]`))
   for (const line of logLines((await cf(`/builds/builds/${build.build_uuid}/logs`)).json)) console.log(line)
   // a dispatcher must never read green as "preview ready" when it is not (the log above is printed first so a slow build can still be read)
   if (mine && !mine.finished) throw new Error('the build did not finish within 4 minutes (or never appeared); run this again to read its log')
