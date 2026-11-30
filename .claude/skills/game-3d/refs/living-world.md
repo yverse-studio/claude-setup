@@ -45,7 +45,15 @@ Crowd tiers, LOD and budgets stay in [`crowds-and-lod.md`](crowds-and-lod.md); i
    true mirroring. Figures in rain: darker albedo, lower roughness.
 9. **Simulation is the budget** [U]: AI and reaction ticks at fixed rates by distance (`crowds-and-lod.md`), never per
    frame; a reaction stops the player at most 1.5 s unless blocking is the mechanic.
-10. **Skip on the web**: strand hair, ray-traced GI and reflections, cloth simulation, per-district weather,
+10. **Traffic is part of the street** [U]: where the real place has vehicles, they move (vacation-game 2026-11-30,
+    yskills: "Wagen die hin und her fahren, Fahrräder, Roller ... natürlich"). Use the real mix (Hanoi Ring Road 1:
+    94 to 97 % motorbikes, DTiNews May 2026) and the real rules of the place (car-free walking streets stay car-free);
+    vehicles flow around walkers and the player, never through them, each one is a positioned sound source (rule 4),
+    and the count is capped by a measured fps spike first. Model: `game-study`, row "Street traffic without lanes".
+11. **A place gets a full living-world list before its first build** [U]: traffic, crowd variety, scenario jobs,
+    vendor work, reactions, sound sources, moving props, weather, food and other interactions, each with a test, from
+    the owner's clips first; he should never have to name a feature (vacation-game `plans/living-world-PLAN.md`).
+12. **Skip on the web**: strand hair, ray-traced GI and reflections, cloth simulation, per-district weather,
     motion-matching locomotion. Cards plus 1-2 spring bones, baked vertex light, light-pool decals and one weather
     event per level carry it.
 
