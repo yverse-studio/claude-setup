@@ -134,3 +134,11 @@ test('BUILD_ID: only a plain uuid, and only a build of the named Worker', async 
   assert.equal(pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'w' } }, 'w').build_uuid, 'u')
   assert.equal(pickWanted({ build_uuid: 'u' }, 'w').build_uuid, 'u')
 })
+
+test('a refused BUILD_ID names its owner Worker (scrubbed) and lists no uuid, token or secret field', async () => {
+  const { pickWanted } = await import('./build-logs.mjs')
+  const build = { build_uuid: 'u', trigger: { external_script_id: 'other', trigger_name: 'x', build_token_uuid: 'a', repo_secret: 'b' } }
+  assert.throws(() => pickWanted(build, 'w', [{ id: 'other', name: 'my-other-app' }]), /it is my-other-app; trigger fields \[external_script_id,trigger_name\]/)
+  assert.throws(() => pickWanted(build, 'w', []), /no Worker of this account/)
+  assert.throws(() => pickWanted(build, 'w', [{ id: 'other', name: 'sk_live_abc123' }]), (e) => !e.message.includes('sk_live_abc123'))
+})
