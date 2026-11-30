@@ -98,10 +98,10 @@ export async function triggerBuild(cf, workerId, branch, getBuild, wait = (ms) =
 export const validBuildId = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || '')
 
 // The build named by BUILD_ID must exist and, when it says which Worker it belongs to, belong to the named one.
-export function pickWanted(build, workerId) {
+export function pickWanted(build, workerId, workers = []) {
   if (!build?.build_uuid) throw new Error('BUILD_ID: the API answered without that build')
   const owner = build.trigger?.external_script_id
-  if (owner && owner !== workerId) throw new Error('BUILD_ID belongs to another Worker than the named one')
+  if (owner && owner !== workerId) throw new Error(`BUILD_ID belongs to another Worker than the named one (it is ${scrub(workers.find((w) => w.id === owner)?.name || 'no Worker of this account')}; trigger fields [${Object.keys(build.trigger || {}).filter((k) => !/uuid|token|secret/i.test(k)).join(',')}])`)
   return build
 }
 
@@ -133,7 +133,7 @@ async function main() {
   let mine = null
   if (branch) mine = await triggerBuild(cf, worker.id, branch, async (uuid) => (await cf(`/builds/builds/${uuid}`)).json?.result)
   const builds = await listBuilds()
-  const wanted = wantedId ? pickWanted((await cf(`/builds/builds/${wantedId}`)).json?.result, worker.id) : null
+  const wanted = wantedId ? pickWanted((await cf(`/builds/builds/${wantedId}`)).json?.result, worker.id, workers) : null
   const build = wanted ? wanted : mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
   if (!build) throw new Error(`${name} has no builds yet`)
   for (const line of recentLines(builds.slice(0, 10))) console.log(line)
