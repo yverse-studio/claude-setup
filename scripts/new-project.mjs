@@ -370,7 +370,14 @@ export async function connectRepo(cf, { repo, org, name, tries = CONNECT_TRIES, 
 // An existing Worker keeps its triggers, so a changed "build" in projects/<name>.json never reached
 // them (anime-filter, 2026-11-30). Each trigger whose build command differs is patched; the
 // preview trigger is the one whose deploy command is a preview/versions upload, the other is production.
-export async function syncBuildCommands(cf, tag, commands) {
+export async function syncBuildCommands(cf, tag, commands, config = {}) {
+  // The preview (branch) build settings live in the Worker's own build configuration, not in a trigger.
+  const wantPrev = commands.previews.build_command
+  if (config.previews_base_config && wantPrev && config.previews_base_config.build_command !== wantPrev) {
+    const patched = await cf(`/builds/workers/${tag}`, { method: 'PATCH', body: { previews_base_config: { ...config.previews_base_config, build_command: wantPrev } } })
+    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the preview build command: ${errorsOf(patched)}`)
+    log('builds', `preview build command updated to "${wantPrev}"`)
+  }
   const listed = await cf(`/builds/workers/${tag}/triggers`)
   for (const t of listed.json?.result || []) {
     const want = /wrangler (preview|versions upload)|deploy:preview/.test(t.deploy_command || '') ? commands.previews : commands.production
@@ -383,7 +390,7 @@ export async function syncBuildCommands(cf, tag, commands) {
 
 export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1) }) {
   const existing = await cf(`/builds/workers/${tag}`)
-  if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands); return existing.json.result }
+  if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands, existing.json.result); return existing.json.result }
   const created = await cf('/builds/workers', {
     method: 'POST',
     body: {
