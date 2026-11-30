@@ -3,7 +3,7 @@
 // cannot open the Cloudflare dashboard) can read why a build failed. Run by
 // .github/workflows/build-logs.yml (workflow_dispatch). Every line goes through new-project's
 // redact(): ids, uuids and token-like strings never reach the public Actions log.
-// Calls: reads, plus two writes: CANCEL=true cancels builds stuck for over 10 minutes; BUILD_BRANCH=<branch> starts a Workers Builds build of that branch (a Worker Preview) when the push webhook missed it, waits for it, then prints its log tail, which carries the preview URL. Only registered projects (`projects/<name>.json` on main). Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+// BUILD_ID=<uuid> reads that one build (metadata and log) instead of the latest. Calls: reads, plus two writes: CANCEL=true cancels builds stuck for over 10 minutes; BUILD_BRANCH=<branch> starts a Workers Builds build of that branch (a Worker Preview) when the push webhook missed it, waits for it, then prints its log tail, which carries the preview URL. Only registered projects (`projects/<name>.json` on main). Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { validName, redact, describe } from './new-project.mjs'
@@ -95,6 +95,16 @@ export async function triggerBuild(cf, workerId, branch, getBuild, wait = (ms) =
   return { uuid, finished: false, outcome: null }
 }
 
+export const validBuildId = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || '')
+
+// The build named by BUILD_ID must exist and, when it says which Worker it belongs to, belong to the named one.
+export function pickWanted(build, workerId) {
+  if (!build?.build_uuid) throw new Error('BUILD_ID: the API answered without that build')
+  const owner = build.trigger?.external_script_id
+  if (owner && owner !== workerId) throw new Error('BUILD_ID belongs to another Worker than the named one')
+  return build
+}
+
 async function main() {
   const name = process.env.NAME || ''
   if (!validName(name)) throw new Error(`name "${name}" must be lowercase letters, digits and dashes`)
@@ -117,10 +127,14 @@ async function main() {
   const listBuilds = async () => (await cf(`/builds/workers/${worker.id}/builds?per_page=50`)).json?.result || []
   const branch = process.env.BUILD_BRANCH || ''
   if (branch && !validBranch(branch)) throw new Error(`BUILD_BRANCH "${scrub(branch)}" is not a plain git branch name`)
+  // BUILD_ID: one named build (a branch build the list does not show, e.g. the id a PR check links to). Checked before any write.
+  const wantedId = process.env.BUILD_ID || ''
+  if (wantedId && !validBuildId(wantedId)) throw new Error('BUILD_ID is not a build uuid')
   let mine = null
   if (branch) mine = await triggerBuild(cf, worker.id, branch, async (uuid) => (await cf(`/builds/builds/${uuid}`)).json?.result)
   const builds = await listBuilds()
-  const build = mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
+  const wanted = wantedId ? pickWanted((await cf(`/builds/builds/${wantedId}`)).json?.result, worker.id) : null
+  const build = wanted ? wanted : mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
   if (!build) throw new Error(`${name} has no builds yet`)
   for (const line of recentLines(builds.slice(0, 10))) console.log(line)
   const stuck = openBuilds(builds)
