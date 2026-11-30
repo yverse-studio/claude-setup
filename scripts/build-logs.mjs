@@ -97,11 +97,13 @@ export async function triggerBuild(cf, workerId, branch, getBuild, wait = (ms) =
 
 export const validBuildId = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || '')
 
-// The build named by BUILD_ID must exist and, when it says which Worker it belongs to, belong to the named one.
+// The build named by BUILD_ID must exist. When it says it belongs to another Worker of this account (by id or name), it is refused;
+// an owner field that matches no Worker of the account proves nothing (anime-filter's branch build carried one), so it is accepted.
 export function pickWanted(build, workerId, workers = []) {
   if (!build?.build_uuid) throw new Error('BUILD_ID: the API answered without that build')
   const owner = build.trigger?.external_script_id
-  if (owner && owner !== workerId) throw new Error(`BUILD_ID belongs to another Worker than the named one (it is ${scrub(workers.find((w) => w.id === owner)?.name || 'no Worker of this account')}; trigger fields [${Object.keys(build.trigger || {}).filter((k) => !/uuid|token|secret/i.test(k)).join(',')}])`)
+  const other = owner && owner !== workerId ? workers.find((w) => w.id === owner || w.name === owner) : null
+  if (other && other.id !== workerId) throw new Error(`BUILD_ID belongs to another Worker than the named one (it is ${scrub(other.name)})`)
   return build
 }
 

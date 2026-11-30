@@ -130,15 +130,17 @@ test('BUILD_ID: only a plain uuid, and only a build of the named Worker', async 
   assert.equal(validBuildId('b34fe71f-f233-44d7-920b-d51e7c7a28d1'), true)
   for (const bad of ['', '----', '../x', 'b34fe71f-f233-44d7-920b-d51e7c7a28d1/x']) assert.equal(validBuildId(bad), false)
   assert.throws(() => pickWanted(null, 'w'), /without that build/)
-  assert.throws(() => pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'other' } }, 'w'), /another Worker/)
+  assert.throws(() => pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'other' } }, 'w', [{ id: 'other', name: 'o' }]), /another Worker/)
   assert.equal(pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'w' } }, 'w').build_uuid, 'u')
   assert.equal(pickWanted({ build_uuid: 'u' }, 'w').build_uuid, 'u')
 })
 
-test('a refused BUILD_ID names its owner Worker (scrubbed) and lists no uuid, token or secret field', async () => {
+test('a BUILD_ID of another known Worker is refused and names it (scrubbed); an unknown owner field is accepted', async () => {
   const { pickWanted } = await import('./build-logs.mjs')
-  const build = { build_uuid: 'u', trigger: { external_script_id: 'other', trigger_name: 'x', build_token_uuid: 'a', repo_secret: 'b' } }
-  assert.throws(() => pickWanted(build, 'w', [{ id: 'other', name: 'my-other-app' }]), /it is my-other-app; trigger fields \[external_script_id,trigger_name\]/)
-  assert.throws(() => pickWanted(build, 'w', []), /no Worker of this account/)
-  assert.throws(() => pickWanted(build, 'w', [{ id: 'other', name: 'sk_live_abc123' }]), (e) => !e.message.includes('sk_live_abc123'))
+  const build = (owner) => ({ build_uuid: 'u', trigger: { external_script_id: owner } })
+  assert.throws(() => pickWanted(build('other'), 'w', [{ id: 'other', name: 'my-other-app' }]), /it is my-other-app/)
+  assert.throws(() => pickWanted(build('my-other-app'), 'w', [{ id: 'other', name: 'my-other-app' }]), /another Worker/)
+  assert.throws(() => pickWanted(build('other'), 'w', [{ id: 'other', name: 'sk_live_abc123' }]), (e) => !e.message.includes('sk_live_abc123'))
+  assert.equal(pickWanted(build('something-unknown'), 'w', [{ id: 'w', name: 'mine' }]).build_uuid, 'u')
+  assert.equal(pickWanted(build('w'), 'w', []).build_uuid, 'u')
 })
