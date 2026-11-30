@@ -84,6 +84,12 @@ changes play, the playtest report (`roles/playtester.md`) passes its Controls an
 before any look round (design-critic, a scored look gate, a vote card) starts on that build; a look
 round on a build whose report fails or is missing is not run. `playtest-check.mjs` holds the rows.
 
+Phone and budget (vacation-game 2026-11-30, #818: the game did not start on a phone and PR #83 shipped 44 MB of
+crowd textures against the 20 MB first-load budget). Every game PR's verdict states three lines from its preview:
+it boots on a phone profile (Playwright `devices['iPhone 13']`: WebGL up, first frame drawn, no console error),
+the fps over 10 s of walking there, and the first-load MB against `game-3d` (Perf budget, Asset budgets). A missing
+line or a failed boot is a FAIL, as is a game PR that changes play with no playtest report on its commit. [advisory]
+
 ## Scored gates (the score rule)
 
 The one home of the score rule (yskills 2026-11-04: "4.5, then 2 more tries for 5/5, render the

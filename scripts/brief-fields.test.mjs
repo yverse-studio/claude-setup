@@ -12,7 +12,7 @@ process.env.PLAN_FILE = '/nonexistent/PLAN.json' // X1a: an item's lines count a
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
 const check = (brief, model = null) => briefCheck(spawn(brief), root, model)
-const LINES = { Item: 'Item: M50', Plan: 'Plan: p.md', Acceptance: 'Acceptance: tests pass', Model: 'Model: sonnet', Skills: 'Skills: .claude/skills/operator/roles/programmer.md',
+const LINES = { Item: 'Item: M50', Plan: 'Plan: p.md', Acceptance: 'Acceptance: tests pass', Model: 'Model: sonnet', Skills: 'Skills: .claude/skills/operator/roles/programmer.md, game-3d, game-ux, game-study',
   'Done when': 'Done when: tests pass', 'Stop when': 'Stop when: 3 rounds', Start: 'Start: read MEMORY.md first', Threads: 'Threads: list_threads checked, none open on this topic',
   'Prior art': 'Prior art: obra/superpowers -> adapt, because it exists', Gate: 'Gate: Reviewer · x before owner', Sheet: 'Sheet: sheet.md', 'Target image': 'Target image: lib/characters/CH_x/approval/A.png', Source: 'Source: lib/characters/CH_x/source/A.blend',
   Researcher: 'Researcher: Opus subagent', Tester: 'Tester: Tester · app', 'Pre-gate': 'Pre-gate: gate/bikini/PREGATE.md',
@@ -341,6 +341,21 @@ test('Level: n/a per segment is refused with a message that names the whole-line
   const lvl = (l) => `Role: Game Designer · Kit: game · Size: M\n${Object.entries(LINES).filter(([k]) => k !== 'Level').map(([, x]) => x).join('\n')}\n${l}`
   const refused = await check(lvl('Level: research n/a (plan covers scope, role test not launch) · plan plans/kofferlauf.md'))
   assert.match(refused, /^Brief check[\s\S]*Level is there but not in the asked form[\s\S]*n\/a only as the whole line/)
-  assert.doesNotMatch(await check(lvl('Level: n/a role test of a one-room game, no new or reworked level')), /^Brief check[^\n]*Level/)
+  assert.doesNotMatch(await check(lvl('Level: n/a role test of a one-room game, no play or look change')), /^Brief check[^\n]*Level/)
   assert.doesNotMatch(await check(lvl('Level: research research/a.md · plan plans/b.md')), /^Brief check[^\n]*Level/)
+})
+// #818 (vacation-game 2026-11-30): traffic and crowd went to lone Programmers with `Level: n/a`, and the game skills loaded only after yskills asked.
+test('#818: at size M or L a game-kit Level n/a names no play or look change; a game-kit builder loads game-3d, game-ux and game-study', async () => {
+  const { missingLines, classify } = await import('../global/team-guard.mjs')
+  const BASE = FULL_M.replace(/^Level:.*\n?/m, '')
+  const lvl = (size, level) => missingLines([`Role: Programmer · Kit: game · Size: ${size}`, 'Add scooter and car traffic to the street.', level, BASE].join('\n')).filter((l) => l.startsWith('Level'))
+  assert.equal(lvl('M', 'Level: n/a new system on the existing street, no new level').length, 1, 'a new system the player sees runs the level order at M')
+  assert.equal(lvl('L', 'Level: n/a traffic only, the street already exists').length, 1, 'and at L')
+  assert.deepEqual(lvl('M', 'Level: n/a VAT memory cut, no play or look change'), [], 'an M job with no play or look change says so')
+  assert.deepEqual(lvl('S', 'Level: n/a bug fix in the crowd LOD'), [], 'a size S fix keeps its n/a')
+  const skills = (role, kit, s) => classify([`Role: ${role} · Kit: ${kit} · Size: S`, 'Fix the crowd.', 'Level: n/a bug fix in the crowd LOD', BASE.replace(/^Skills:.*$/m, s)].join('\n')).derived.filter((f) => f.key === 'Skills')
+  assert.equal(skills('Programmer', 'game', 'Skills: roles/programmer.md, game-3d').length, 1, 'game-ux and game-study missing')
+  assert.deepEqual(skills('Programmer', 'game', 'Skills: roles/programmer.md, game-3d, game-ux, game-study'), [])
+  assert.deepEqual(skills('Programmer', 'setup', 'Skills: roles/programmer.md'), [], 'another kit is not asked')
+  assert.match(await check([`Role: Programmer · Kit: game · Size: S`, 'Level: n/a bug fix in the crowd LOD', BASE.replace(/^Skills:.*$/m, 'Skills: roles/programmer.md')].join('\n')), /^Brief fill: Skills:[^\n]*game-3d, game-ux and game-study/m, 'the thread is told to load them, not locked')
 })
