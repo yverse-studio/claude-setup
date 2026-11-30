@@ -368,3 +368,9 @@ test('the preview build command in the Worker build config is updated when it di
   await syncBuildCommands(same.cf, 't', commands, { previews_base_config: { build_command: 'npm run build' } })
   assert.equal(same.calls.filter((c) => c.init?.method === 'PATCH').length, 0)
 })
+
+test('a failing read-back after the sync does not fail the run', async () => {
+  let n = 0
+  const { cf } = fakeCf(() => { n += 1; if (n > 1) throw new Error('Cloudflare GET: 503'); return { ok: true, status: 200, json: { success: true, result: [] }, text: '' } })
+  await syncBuildCommands(cf, 't', { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }, {})
+})
