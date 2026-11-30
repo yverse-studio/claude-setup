@@ -108,10 +108,9 @@ Read in full before copying (2026-10-07, thread "Researcher: 3D game path"): pla
 reference text, no hooks or MCP config, nothing that phones home.
 
 - https://github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0, LICENSE and
-  NOTICE kept next to the copies), commit d4b0e35: `skills/web-engines/threejs-scene-setup`,
-  `threejs-gltf-loading`, `threejs-materials-lighting`, `skills/disciplines/game-feel`,
+  NOTICE kept next to the copies), commit d4b0e35: `skills/disciplines/game-feel`,
   `level-design`, `audio-design`, `performance-optimization`, `camera-systems`,
-  `skills/workflows/steam-publish`, copied into `.claude/skills/game-3d/refs/gamedev-skills/`.
+  `skills/workflows/steam-publish`, copied into `.claude/skills/game-3d/refs/gamedev-skills/` (its `skills/web-engines/threejs-*` copies were removed on 2026-11-30, see cloudai-x below).
 - https://github.com/majidmanzarpour/threejs-game-skills (MIT), commit 8286774:
   `skills/threejs-gameplay-systems` (with its Vite + TypeScript scaffold, a local copy script and
   no npm postinstall), `threejs-aaa-graphics-builder`, `threejs-qa-release`, copied into

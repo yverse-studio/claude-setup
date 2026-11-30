@@ -32,7 +32,7 @@ Sketchfab): look, never ship. Assets come from `game-3d/refs/asset-sources.md`.
 
 ## What to open, per system
 
-Paths checked in shallow clones on 2026-11-30 (Sketchbook 62f4b79, yuka 1059130, dive 7176136, recast-navigation-js 8a2ece9, instanced-mesh 56786de, three-mesh-bvh 92072f8, three-vrm f0a0e13, Quick_3D_MMORPG 5478843); example names from three.js `examples/files.json` on `dev`. Licence: **MIT** unless the row says otherwise.
+Paths checked in shallow clones on 2026-11-30 (Sketchbook 62f4b79, yuka 1059130, dive 7176136, recast-navigation-js 8a2ece9, instanced-mesh 56786de, three-mesh-bvh 92072f8, three-vrm f0a0e13, Quick_3D_MMORPG 5478843, ThreeJS_Tutorial_CharacterController b149e69, ThreeJS_Tutorial_ThirdPersonCamera db57090, n8ao 959a536, postprocessing a1f1035, folio-2019 540f135); example names from three.js `examples/files.json` on `dev`. Licence: **MIT** unless the row says otherwise.
 
 | System | Official example (threejs.org/examples) | Open-source code to read | Take |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Paths checked in shallow clones on 2026-11-30 (Sketchbook 62f4b79, yuka 1059130,
 | Character state machine | none | simondevyoutube/Quick_3D_MMORPG `client/src/player-state.js`, `finite-state-machine.js`; simondevyoutube/ThreeJS_Tutorial_CharacterController `main.js` | `Enter(prevState)` scales the previous clip's time into the new one so feet do not jump (CharacterController `main.js` line ~349) |
 | VRM figures, Mixamo moves on VRM | `webgpu_animation_retargeting` | pixiv/three-vrm `packages/three-vrm/examples/humanoidAnimation/` (`loadMixamoAnimation.js`, `mixamoVRMRigMap.js`) | retarget a Mixamo FBX clip to the VRM humanoid by bone map |
 | IK, look-at, hands on things | `webgl_animation_skinning_ik` | pixiv/three-vrm `examples/lookat-advanced.html` | CCDIK chain limits; head look-at with clamps |
-| Crowd, 100 to 5000 animated people | `webgl_instancing_performance`, `webgpu_skinning_instancing_individual`, `webgl_mesh_batch` | agargaro/instanced-mesh `examples/skeleton.ts` (5000 animated soldiers, 3 LODs, fingers and feet dropped from far LOD bones), `examples/LOD.ts`, `shadowLOD.ts` | per-instance time offset and speed; bone subset per LOD; shadow LOD apart from the visible LOD |
+| Crowd, 100 to 5000 animated people | `webgl_instancing_performance`, `webgpu_skinning_instancing_individual`, `webgl_mesh_batch` | agargaro/instanced-mesh `examples/skeleton.ts` (5000 animated soldiers, 4 LODs by distance, hand, finger and foot bones dropped from the LOD animation), `examples/LOD.ts`, `shadowLOD.ts` | per-instance time offset and speed; bone subset per LOD; shadow LOD apart from the visible LOD |
 | Crowd steering, paths, avoidance | none | isaac-mason/recast-navigation-js `examples/example-crowd-multiple-agents.html`, `example-crowd-fixed-stepping-with-interpolation.html`, `examples-integrations/three-vite-example`; Mugen87/yuka `examples/steering/` (`wander`, `flocking`, `followPath`, `obstacleAvoidance`) | Detour crowd for many walkers on a navmesh, fixed-step with interpolation; Yuka steering for a few hero NPCs |
 | NPC brains (shopkeepers, guards, bots) | none | Mugen87/dive `src/goals/`, `src/evaluators/`, `src/core/World.js`; Mugen87/yuka `examples/fsm`, `goal`, `perception/lineOfSight`, `misc/trigger` | goal-driven agents with desirability evaluators; triggers around stalls; line-of-sight |
 | LOD and far objects | `webgl_lod`, `webgl_batch_lod_bvh`, `webgl_loader_gltf_progressive_lod` | agargaro/instanced-mesh `examples/trees.ts`, `LOD.ts` | distance LOD with hysteresis; progressive glTF so LOD0 streams after the first frame |
@@ -53,7 +53,8 @@ Paths checked in shallow clones on 2026-11-30 (Sketchbook 62f4b79, yuka 1059130,
 | Particles, rain, smoke | `webgl_points_waves`, `webgpu_compute_particles_rain`, `webgpu_tsl_vfx_flames` | Quick_3D_MMORPG `client/src/particle-system.js` | soft particles, GPU rain on WebGPU, CPU pool on WebGL |
 | Whole small game, start to end | `games_fps` | Mugen87/dive (a full FPS with bots, 0.113), Sketchbook (playground, 0.113), Quick_3D_MMORPG (quests, inventory, 0.118) | how a game splits into entities, components, managers and one `World` |
 
-Study only, no code: brunosimon/folio-2019 (no licence file: all rights reserved); the live
+Feel and juice: brunosimon/folio-2019 (MIT, `license.md`; three 0.x of 2019, cannon physics car in an
+isometric world): the code teaches patterns, its models and textures are look-only. The live
 portfolio sites of Bruno Simon are a reference for feel, read in a browser.
 
 ## When a reference is missing or stale

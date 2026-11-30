@@ -28,7 +28,7 @@ skills und three js skills", "du hast doch tausend vorlagen und spiele die du ge
 ## Risks
 
 - Old repos (three 0.113 to 0.118): the skill says they teach patterns, not API.
-- Repos without a licence (Bruno Simon's folio): marked study only.
+- Licence files under other names (`license.md` in Bruno Simon's folio-2019, MIT): read case-insensitively; bundled models and textures stay look-only.
 - Example models carry their own licences: marked look, never ship.
 
 ## Acceptance
