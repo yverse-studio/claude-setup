@@ -10,7 +10,9 @@ no script runs in the project chat (it has no Bash).
 1. Make the project, open its chat, write `hi Luna`. Your account preferences make the chat read
    `/mnt/project-files/claude-setup/COORDINATOR-CARD.md` first.
 2. The card is missing in a new project, so the chat starts one thread "Setup-Karte einrichten"
-   (Programmer, kit setup, size S, Sonnet). It clones claude-setup, runs
+   (Programmer, kit setup, size S, Sonnet); until it is done the chat answers in German Luna voice
+   ("Luna · noch keine Karte ..."), then rereads the card. The exact preferences line, the only text
+   a brand-new project has, is `.claude/skills/operator/templates/account-preferences-line.md`. It clones claude-setup, runs
    `node scripts/coordinator-card.mjs /mnt/project-files/claude-setup/COORDINATOR-CARD.md` and writes
    the card plus `COORDINATOR-RULES-INDEX.md` into that project's files. The chat's first reply then
    opens with `Luna · card <hash> · plan <done>/<all> · board <n> open`.

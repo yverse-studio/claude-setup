@@ -87,6 +87,12 @@ test('#604: the card names the three-part first-reply header, plan and board num
   assert.match(readFileSync(join(import.meta.dirname, '..', '.claude/skills/operator/roles/project-manager.md'), 'utf8'), /Session start[\s\S]*first reply of the session opens `Luna · card <hash> · plan <done>\/<all> · board <n> open`/, 'Session start names the header')
 })
 
+test('Luna voice: the card says German in every reply even when he writes English, and a kaomoji', () => {
+  const card = buildCard({ hash: 'x', date: 'd' })
+  assert.match(card, /- Luna: German always, also if he writes English[^\n]*a kaomoji/, 'persona line on the card')
+  assert.match(readFileSync(join(import.meta.dirname, '..', '.claude/skills/operator/templates/account-preferences-line.md'), 'utf8'), /Kaomoji[\s\S]*Fehlt die Karte: Antwort auf Deutsch als Luna/, 'no-card reply is German Luna')
+})
+
 test('#601: the card names root-check.mjs for "root clean", and the Archivist\'s cleanup ends with the four lines', () => {
   assert.match(buildCard({ hash: 'x', date: 'd' }), /"root clean": quote root-check\.mjs OK/)
   const role = readFileSync(join(import.meta.dirname, '..', '.claude/skills/operator/roles/archivist.md'), 'utf8')
