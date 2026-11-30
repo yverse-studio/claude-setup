@@ -360,10 +360,10 @@ test('the preview build command in the Worker build config is updated when it di
   const ok = { ok: true, status: 200, json: { success: true, result: [] }, text: '' }
   const { cf, calls } = fakeCf(() => ok)
   const commands = { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }
-  await syncBuildCommands(cf, 't', commands, { previews_base_config: { build_command: 'npm run build && cp -r x dist/' } })
+  await syncBuildCommands(cf, 't', commands, { previews_base_config: { build_command: 'npm run build && cp -r x dist/', deploy_command: 'npx wrangler preview', root_directory: '/' } })
   const patch = calls.find((c) => c.init?.method === 'PATCH')
   assert.equal(patch.path, '/builds/workers/t')
-  assert.deepEqual(patch.init.body, { previews_base_config: { build_command: 'npm run build' } })
+  assert.deepEqual(patch.init.body, { previews_base_config: { build_command: 'npm run build', deploy_command: 'npx wrangler preview', root_directory: '/' } })
   const same = fakeCf(() => ok)
   await syncBuildCommands(same.cf, 't', commands, { previews_base_config: { build_command: 'npm run build' } })
   assert.equal(same.calls.filter((c) => c.init?.method === 'PATCH').length, 0)

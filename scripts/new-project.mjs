@@ -374,7 +374,7 @@ export async function syncBuildCommands(cf, tag, commands, config = {}) {
   // The preview (branch) build settings live in the Worker's own build configuration, not in a trigger.
   const wantPrev = commands.previews.build_command
   if (config.previews_base_config && wantPrev && config.previews_base_config.build_command !== wantPrev) {
-    const patched = await cf(`/builds/workers/${tag}`, { method: 'PATCH', body: { previews_base_config: { build_command: wantPrev } } })
+    const patched = await cf(`/builds/workers/${tag}`, { method: 'PATCH', body: { previews_base_config: { ...config.previews_base_config, build_command: wantPrev } } })
     if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the preview build command: ${errorsOf(patched)}`)
     log('builds', `preview build command updated to "${wantPrev}"`)
   }
