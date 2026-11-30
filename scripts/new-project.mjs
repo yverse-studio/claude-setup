@@ -387,9 +387,11 @@ export async function syncBuildCommands(cf, tag, commands, config = {}) {
     log('builds', `trigger ${t.trigger_name || '?'}: build command updated to "${want.build_command}"`)
   }
   // What the settings say after the sync (commands only, never ids or tokens), so a run's log shows why a branch build runs what it runs.
-  const after = (await cf(`/builds/workers/${tag}`)).json?.result || {}
-  const trig = ((await cf(`/builds/workers/${tag}/triggers`)).json?.result || []).map((t) => `[${(t.branch_includes || []).join(',')}] ${t.build_command}`)
-  log('builds', `now: production "${after.production_settings?.build_command}", previews "${after.previews_base_config?.build_command}", previews_enabled ${after.previews_enabled}, triggers ${JSON.stringify(trig)}`)
+  try {
+    const after = (await cf(`/builds/workers/${tag}`)).json?.result || {}
+    const trig = ((await cf(`/builds/workers/${tag}/triggers`)).json?.result || []).map((t) => `[${(t.branch_includes || []).join(',')}] ${t.build_command}`)
+    log('builds', redact(`now: production "${after.production_settings?.build_command}", previews "${after.previews_base_config?.build_command}", previews_enabled ${after.previews_enabled}, triggers ${JSON.stringify(trig)}`))
+  } catch (err) { log('builds', `could not read the settings back: ${redact(err.message)}`) }
 }
 
 export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1) }) {
