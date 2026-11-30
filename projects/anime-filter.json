@@ -3,7 +3,7 @@
   "d1": false,
   "org": "yverse-studio",
   "repo": "anime-filter",
-  "build": "npm run build && cp -r scripts/island-static/. dist/",
+  "build": "npm run build",
   "deploy": "npx wrangler deploy",
   "preview": "npx wrangler preview",
   "secret": false

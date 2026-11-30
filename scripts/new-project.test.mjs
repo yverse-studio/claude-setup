@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectFromBranch, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
+import { projectFromBranch, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
 
 test('names are workers.dev safe', () => {
   assert.ok(validName('duo-test'))
@@ -329,4 +329,19 @@ test('ensureWorker tags a new Worker at creation and adopts a tag-only Worker on
   const adopt = fakeCf(() => ok([{ id: 'w2', name: 'zz-new', tags: [WORKER_TAG] }]))
   assert.equal((await ensureWorker(adopt.cf, 'zz-new', 'secret', { adopt: true, provenOnly: true, pinnedId: null })).id, 'w2')
   assert.ok(!adopt.calls.some((c) => c.init?.method === 'POST'))
+})
+
+test('an existing Worker gets a changed build command on its triggers, unchanged ones are left alone', async () => {
+  const triggers = [
+    { trigger_uuid: 'p', trigger_name: 'prod', build_command: 'npm run build && cp -r x dist/', deploy_command: 'npx wrangler deploy' },
+    { trigger_uuid: 'v', trigger_name: 'prev', build_command: 'npm run build', deploy_command: 'npx wrangler preview' },
+  ]
+  const ok = { ok: true, status: 200, json: { success: true, result: {} }, text: '' }
+  const { cf, calls } = fakeCf((path) => (path.endsWith('/triggers') ? { ok: true, status: 200, json: { success: true, result: triggers }, text: '' } : ok))
+  const commands = { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }
+  await syncBuildCommands(cf, 't', commands)
+  const patches = calls.filter((c) => c.init?.method === 'PATCH')
+  assert.equal(patches.length, 1)
+  assert.equal(patches[0].path, '/builds/triggers/p')
+  assert.deepEqual(patches[0].init.body, { build_command: 'npm run build' })
 })

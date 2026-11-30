@@ -367,9 +367,23 @@ export async function connectRepo(cf, { repo, org, name, tries = CONNECT_TRIES, 
   throw new Error(`Workers Builds does not see ${org}/${name} through the GitHub app after ${tries} tries: ${refused.join('; ')}. Fix: ${REFRESH_FIX.replaceAll('<org>', org)}`)
 }
 
+// An existing Worker keeps its triggers, so a changed "build" in projects/<name>.json never reached
+// them (anime-filter, 2026-11-30). Each trigger whose build command differs is patched; the
+// preview trigger is the one whose deploy command is a preview/versions upload, the other is production.
+export async function syncBuildCommands(cf, tag, commands) {
+  const listed = await cf(`/builds/workers/${tag}/triggers`)
+  for (const t of listed.json?.result || []) {
+    const want = /wrangler (preview|versions upload)|deploy:preview/.test(t.deploy_command || '') ? commands.previews : commands.production
+    if (!want.build_command || t.build_command === want.build_command) continue
+    const patched = await cf(`/builds/triggers/${t.trigger_uuid}`, { method: 'PATCH', body: { build_command: want.build_command } })
+    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the build command of trigger ${t.trigger_name || '?'}: ${errorsOf(patched)}`)
+    log('builds', `trigger ${t.trigger_name || '?'}: build command updated to "${want.build_command}"`)
+  }
+}
+
 export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1) }) {
   const existing = await cf(`/builds/workers/${tag}`)
-  if (existing.ok) { log('builds', 'already connected'); return existing.json.result }
+  if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands); return existing.json.result }
   const created = await cf('/builds/workers', {
     method: 'POST',
     body: {
