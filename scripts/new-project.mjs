@@ -260,7 +260,7 @@ export async function ensureWorker(cf, name, previewSecret, { adopt, provenOnly,
   for (;;) {
     const r = await cf(`/workers/workers?per_page=100&page=${page}`)
     const hit = (r.json?.result || []).find((w) => w.name === name)
-    if (hit && !adopt && !workerIsOurs(hit, pinnedId)) throw new Error(`a Worker named ${name} already exists but the repo is new: pick another name (a re-run adopts a Worker only when its repo exists, or when the Worker carries the new-project tag or is pinned in projects/${name}.json)`)
+    if (hit && !adopt && !workerIsOurs(hit, pinnedId)) throw new Error(`a Worker named ${name} already exists but the repo is new: pick another name (a re-run adopts a Worker only when its repo exists, or when the Worker carries the new-project tag or is pinned in projects/${name}.json; this Worker's id is ${hit.id}, tags [${(hit.tags || []).join(',')}])`)
     if (hit && provenOnly && !workerIsOurs(hit, pinnedId)) throw new Error(`a Worker named ${name} exists but was not made by new-project (no ${WORKER_TAG} tag, and projects/${name}.json on main pins no "worker" id): pick another name, or pin its id there through the gate once you know it is ours`)
     if (hit) { log('worker', `exists ${name} ${hit.id}`); return hit }
     if ((r.json?.result || []).length < 100) break
