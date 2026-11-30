@@ -4,7 +4,7 @@
 // .github/workflows/build-logs.yml (workflow_dispatch). Every line goes through new-project's
 // redact(): ids, uuids and token-like strings never reach the public Actions log.
 // BUILD_ID=<uuid> reads that one build (metadata and log) instead of the latest. Calls: reads, plus two writes: CANCEL=true cancels builds stuck for over 10 minutes; BUILD_BRANCH=<branch> starts a Workers Builds build of that branch (a Worker Preview) when the push webhook missed it, waits for it, then prints its log tail, which carries the preview URL. Only registered projects (`projects/<name>.json` on main). Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { validName, redact, describe } from './new-project.mjs'
 
@@ -107,6 +107,17 @@ export function pickWanted(build, workerId, workers = []) {
   return build
 }
 
+// Cloudflare gives a branch its own trigger the first time it is pushed, with a copy of the build command of that moment; a later change of
+// projects/<name>.json never reaches it (anime-filter, 2026-11-30). FIX_TRIGGER=true sets that trigger's build command to the registered one.
+// Only a trigger that builds no production branch and runs a preview command; the registered command must be a plain build command.
+export function triggerFix(trigger, wanted) {
+  if (!trigger?.trigger_uuid) throw new Error('FIX_TRIGGER: the build names no trigger')
+  if ((trigger.branch_includes || []).some((b) => PRODUCTION_BRANCHES.includes(b) || b === '*')) throw new Error('FIX_TRIGGER: refusing a trigger that builds a production branch')
+  if (commandClass(trigger.deploy_command) !== 'preview') throw new Error('FIX_TRIGGER: refusing a trigger whose deploy command is not a preview command')
+  if (typeof wanted !== 'string' || !/^[\w .:/&|=-]{1,200}$/.test(wanted)) throw new Error('FIX_TRIGGER: the registered build command is missing or not a plain command')
+  return trigger.build_command === wanted ? null : { build_command: wanted }
+}
+
 // One scrubbed line naming the trigger a build ran under: name, commands (cut at 200 characters), branches; never ids.
 export function triggerLine(t) {
   const list = (v) => (Array.isArray(v) ? v : []).join(',')
@@ -159,6 +170,13 @@ async function main() {
   console.log(scrub(`[build-logs] ${name}: ${build.status}, outcome ${build.build_outcome}, branch ${meta.branch || '?'}, commit ${String(meta.commit_hash || '?').slice(0, 7)}, created ${build.created_on}`))
   // the trigger a build ran under, by name and commands (never ids): shows which stored setting a branch build used
   if (build.trigger) console.log(triggerLine(build.trigger))
+  if (process.env.FIX_TRIGGER === 'true') {
+    if (!wanted) throw new Error('FIX_TRIGGER needs BUILD_ID')
+    const registered = JSON.parse(readFileSync(`projects/${name}.json`, 'utf8')).build
+    const patch = triggerFix(build.trigger, registered)
+    if (patch) { await cf(`/builds/triggers/${build.trigger.trigger_uuid}`, 'PATCH', patch); console.log(scrub(`[build-logs] fixed: the trigger of ${meta.branch || 'this branch'} now builds with "${patch.build_command}"`)) }
+    else console.log('[build-logs] fix: the trigger already has the registered build command')
+  }
   for (const line of logLines((await cf(`/builds/builds/${build.build_uuid}/logs`)).json)) console.log(line)
   // a dispatcher must never read green as "preview ready" when it is not (the log above is printed first so a slow build can still be read)
   if (mine && !mine.finished) throw new Error('the build did not finish within 4 minutes (or never appeared); run this again to read its log')

@@ -153,3 +153,15 @@ test('triggerLine names the trigger and commands, scrubs secrets, never prints i
   assert.ok(!line.includes('b34fe71f') && !line.includes('abc123'))
   assert.match(triggerLine({}), /name \?, build "\?", deploy "\?", branches \[\], excluded \[\]/)
 })
+
+test('triggerFix sets the registered command on a preview branch trigger only', async () => {
+  const { triggerFix } = await import('./build-logs.mjs')
+  const t = (o) => ({ trigger_uuid: 'u', build_command: 'npm run build && cp -r x dist/', deploy_command: 'npx wrangler preview', branch_includes: ['claude/x'], ...o })
+  assert.deepEqual(triggerFix(t(), 'npm run build'), { build_command: 'npm run build' })
+  assert.equal(triggerFix(t({ build_command: 'npm run build' }), 'npm run build'), null)
+  assert.throws(() => triggerFix(t({ branch_includes: ['main'] }), 'npm run build'), /production/)
+  assert.throws(() => triggerFix(t({ branch_includes: ['*'] }), 'npm run build'), /production/)
+  assert.throws(() => triggerFix(t({ deploy_command: 'npx wrangler deploy' }), 'npm run build'), /preview command/)
+  assert.throws(() => triggerFix(t(), 'rm -rf $(curl x)'), /plain command/)
+  assert.throws(() => triggerFix({}, 'npm run build'), /no trigger/)
+})
