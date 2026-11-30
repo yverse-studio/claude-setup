@@ -111,7 +111,7 @@ yskills 2026-11-05: "ich wiederhole mich immer wegen den selben Dingen". These a
 4. **Match the refs** (the project's reference board; CompanyXY: BlobCG, Tiffa): the body crisp and clean.
 5. **Efficient renders:** all cameras checked early, render only what is in camera.
 6. **Link what needs him:** every step he must do comes with its direct link.
-7. **Check before asking:** read memory, the project rules and this setup before asking him anything; a question the files already answer is not asked.
+7. **Check before asking:** read memory, the project rules and this setup before asking him anything; a question the files already answer is not asked. A question about the world or the build (what a street holds, which phone fails) goes to a Researcher (videos, vlogs, photos) or a test first, and the work goes on meanwhile (vacation-game 2026-11-30, #818).
 
 ## Model and handoff in every brief
 
