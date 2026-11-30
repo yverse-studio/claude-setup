@@ -527,7 +527,7 @@ test('#503 replay: a spawn brief inside the session-context row of a thread whos
 test('#615: the role file names the skills to load; the first reply is refused until each was loaded or skipped', async () => {
   const { wanted } = await import('../global/rule-guard.mjs')
   const role = (name) => readFileSync(join(root, `.claude/skills/operator/roles/${name}.md`), 'utf8')
-  assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: game · Size: S'), ['game-3d', 'game-ux'], 'a game Programmer loads both game skills')
+  assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: game · Size: S'), ['game-3d', 'game-ux', 'game-study'], 'a game Programmer loads the three game skills')
   assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: setup · Size: S'), [], 'the same role on the setup kit loads nothing')
   assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: site · Size: S\nSkills: ponytail'), ['publish'], 'the brief Skills line adds nothing')
   assert.deepEqual(wanted(root, role('researcher'), 'Role: Researcher · Kit: setup · Size: M\nSkills: Planner role file and the skills listed in docs/TEAMS.md'), ['toolbox'], 'a free-text Skills line is not the source')
@@ -548,13 +548,13 @@ test('#615: the role file names the skills to load; the first reply is refused u
   assert.equal(tool(a.id, POST, { text: `${loaded}\nhi (◕‿◕)` }).status, 0, 'loaded: the reply goes out')
   const gameCard = deliver(`rolelock${process.pid}x${++n}`, spawn(`Role: Programmer · Kit: game · Size: S\n${BLOCKS}`)).stdout
   assert.match(gameCard, /Load before your first reply[^\n]*game-3d, game-ux/, 'a by-kit role card, stamp after the spawn tag, names the kit list')
-  for (const head of ['> Kit: site\nRole: Programmer · Kit: game · Size: S', 'old -> Kit: site was wrong\nRole: Programmer · Kit: game · Size: S', 'Role: Programmer · Kit: Game · Size: S', '- Role: Programmer · Kit: game · Size: S', '> Role: Programmer · Kit: game · Size: S']) assert.deepEqual(wanted(root, role('programmer'), head), ['game-3d', 'game-ux'], `the stamp's kit, in any case: ${head.split('\n')[0]}`)
+  for (const head of ['> Kit: site\nRole: Programmer · Kit: game · Size: S', 'old -> Kit: site was wrong\nRole: Programmer · Kit: game · Size: S', 'Role: Programmer · Kit: Game · Size: S', '- Role: Programmer · Kit: game · Size: S', '> Role: Programmer · Kit: game · Size: S']) assert.deepEqual(wanted(root, role('programmer'), head), ['game-3d', 'game-ux', 'game-study'], `the stamp's kit, in any case: ${head.split('\n')[0]}`)
   const other = start()
   appendFileSync(sessionTranscripts.get(other.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u2', name: 'Skill', input: { skill: 'market' } }] } })}\n`)
   const again = tool(other.id, POST, { text: 'hi (◕‿◕)' }).stderr.match(/TEAMS\.md\): (Thread · [^\n]*)/)?.[1]
   rmSync(join(tmpdir(), `claude-setup-guardlog-${other.id}.jsonl`), { force: true }) // #729: start over the form-check count, as above
   assert.match(tool(other.id, POST, { text: `${again}\nhi (◕‿◕)` }).stderr, /toolbox/, 'a Skill call for another skill does not count')
-  assert.deepEqual(wanted(root, role('programmer'), 'Note: the earlier thread ran with Kit: site.\nRole: Programmer · Kit: game · Size: S'), ['game-3d', 'game-ux'], 'the kit comes from the stamp, not from a mention')
+  assert.deepEqual(wanted(root, role('programmer'), 'Note: the earlier thread ran with Kit: site.\nRole: Programmer · Kit: game · Size: S'), ['game-3d', 'game-ux', 'game-study'], 'the kit comes from the stamp, not from a mention')
   const b = start()
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox, because this is a one-line lookup (◕‿◕)` }).status, 0, 'a skip with its reason passes')
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox (◕‿◕)` }).status, 2, 'a skip without a reason does not')

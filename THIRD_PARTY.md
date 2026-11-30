@@ -108,16 +108,24 @@ Read in full before copying (2026-10-07, thread "Researcher: 3D game path"): pla
 reference text, no hooks or MCP config, nothing that phones home.
 
 - https://github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0, LICENSE and
-  NOTICE kept next to the copies), commit d4b0e35: `skills/web-engines/threejs-scene-setup`,
-  `threejs-gltf-loading`, `threejs-materials-lighting`, `skills/disciplines/game-feel`,
+  NOTICE kept next to the copies), commit d4b0e35: `skills/disciplines/game-feel`,
   `level-design`, `audio-design`, `performance-optimization`, `camera-systems`,
-  `skills/workflows/steam-publish`, copied into `.claude/skills/game-3d/refs/gamedev-skills/`.
+  `skills/workflows/steam-publish`, copied into `.claude/skills/game-3d/refs/gamedev-skills/` (its `skills/web-engines/threejs-*` copies were removed on 2026-11-30, see cloudai-x below).
 - https://github.com/majidmanzarpour/threejs-game-skills (MIT), commit 8286774:
   `skills/threejs-gameplay-systems` (with its Vite + TypeScript scaffold, a local copy script and
   no npm postinstall), `threejs-aaa-graphics-builder`, `threejs-qa-release`, copied into
   `.claude/skills/game-3d/refs/threejs-game-skills/`. Left out on purpose: the `-generator`
   skills (Tripo, Gemini, ElevenLabs paid APIs), the `game-director` skill and its credential
   probe script (it sources shell rc files), and `AGENTS.md`.
+- https://github.com/cloudai-x/threejs-skills (MIT, LICENSE kept next to the copies), commit
+  0e18186 (2026-11-30, thread "Add gaming and Three.js skills"): the twelve `skills/threejs-*`
+  SKILL.md files, copied into `.claude/skills/game-3d/refs/threejs-api/`. Plain markdown, no
+  scripts. Left out: `threejs-react-three-fiber` (our games use no React). The gamedev-skills
+  copies `threejs-scene-setup`, `threejs-gltf-loading` and `threejs-materials-lighting` were
+  removed as superseded.
+- `game-study` names open-source repos to read (Sketchbook, Yuka, Dive, recast-navigation-js,
+  instanced-mesh, three-mesh-bvh, three-vrm, SimonDev tutorials; MIT; n8ao CC0; postprocessing
+  zlib). Nothing of them is copied here; a game that copies code adds its own row.
 
 ## Slop list: default looks and button labels
 

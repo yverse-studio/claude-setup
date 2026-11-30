@@ -236,7 +236,8 @@ ones its slice needs:
 
 | Folder under `refs/` | Use it for |
 |---|---|
-| `gamedev-skills/threejs-scene-setup`, `threejs-gltf-loading`, `threejs-materials-lighting` | current three.js API (r186: `setAnimationLoop`, `Timer`, physical lights, DRACO/Meshopt/KTX2) |
+| `threejs-api/threejs-<topic>` (fundamentals, geometry, materials, lighting, textures, animation, loaders, shaders, postprocessing, interaction, performance, asset-pipeline) | current three.js API, verified against `three@0.186.1` (cloudai-x/threejs-skills, 2026-11-30; replaces the three gamedev-skills `threejs-*` copies). Each ends in Common Mistakes: the outdated calls models still write |
+| [`game-study`](../game-study/SKILL.md) (ours) | which official example and open-source game to open and copy from per system (animation, crowds, LOD, camera, NPC AI, vehicles, light) |
 | `gamedev-skills/camera-systems`, `game-feel`, `level-design`, `audio-design` | the follow camera, juice, pacing, adaptive music |
 | `gamedev-skills/performance-optimization` | frame and asset budgets (engine-neutral) |
 | `gamedev-skills/steam-publish` | SteamPipe, depots, branches, store page (engine exports there are Godot/Unity; our Electron path is §5) |
