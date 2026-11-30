@@ -145,3 +145,11 @@ test('a BUILD_ID of another known Worker is refused and names it (scrubbed); an 
   assert.equal(pickWanted(build('something-unknown'), 'w', [{ id: 'w', name: 'mine' }]).build_uuid, 'u')
   assert.equal(pickWanted(build('w'), 'w', []).build_uuid, 'u')
 })
+
+test('triggerLine names the trigger and commands, scrubs secrets, never prints ids, and survives a bare trigger', async () => {
+  const { triggerLine } = await import('./build-logs.mjs')
+  const line = triggerLine({ trigger_uuid: 'b34fe71f-f233-44d7-920b-d51e7c7a28d1', trigger_name: 'prod', build_command: 'npm run build && TOKEN=abc123 node x', deploy_command: 'npx wrangler deploy', branch_includes: ['main'] })
+  assert.match(line, /name prod, build "npm run build && TOKEN=\*\*\* node x", deploy "npx wrangler deploy", branches \[main\]/)
+  assert.ok(!line.includes('b34fe71f') && !line.includes('abc123'))
+  assert.match(triggerLine({}), /name \?, build "\?", deploy "\?", branches \[\], excluded \[\]/)
+})
