@@ -98,6 +98,7 @@ Five replies to yskills were struck through in one day, and he was told to open 
 
 The plan is GitHub issues with the label `plan`, one per slice, opened from `.github/ISSUE_TEMPLATE/plan.md` (Scope, Basis, Assets, Sheet, Target image, Source, Asset, Acceptance); every PR names its issue with `Fixes #n`, and a brief names it on its `Item:` line (yskills 2026-11-13, software factory plan `workflow-fable/2026-11-13-software-factory-final.md`).
 `ISSUES.md` in the claude-setup folder beside the coordinator card is the coordinator's view: a thread's `post_message` hook renders it (`global/card-render.mjs`); the coordinator reads it before every reply, leaves writing to the threads, and answers "Stand?" from it and `MEMORY.md` in at most 10 lines (goal, done/open, what runs, what waits on him, next three); after a change it writes the plan as the project's Custom view (`write_custom_view`; yskills asked for it 2026-11-12, not an Artifact), and pings when he has to act or rate, or a part is Done (link).
+A game's plan carries a World life list from `game-3d` `refs/living-world.md` (moving traffic and two-wheelers, crowd idle variety, reactions to the player, ambient sound) per level, written at game start and checked at every level; the coordinator staffs its next item unasked (yskills 2026-11-30, #818: "ich muss dir jetzt doch nicht alles sagen"). [advisory]
 An offline or 18+ project keeps `/mnt/project-files/PLAN.json` ([template](../../../../docs/templates/PLAN.json)), changed through [`scripts/plan.mjs`](../../../../scripts/plan.mjs); its text stays off GitHub.
 
 ## Don't make him repeat (standing calls)
@@ -110,7 +111,7 @@ yskills 2026-11-05: "ich wiederhole mich immer wegen den selben Dingen". These a
 4. **Match the refs** (the project's reference board; CompanyXY: BlobCG, Tiffa): the body crisp and clean.
 5. **Efficient renders:** all cameras checked early, render only what is in camera.
 6. **Link what needs him:** every step he must do comes with its direct link.
-7. **Check before asking:** read memory, the project rules and this setup before asking him anything; a question the files already answer is not asked.
+7. **Check before asking:** read memory, the project rules and this setup before asking him anything; a question the files already answer is not asked. A question about the world or the build (what a street holds, which phone fails) goes to a Researcher (videos, vlogs, photos) or a test first, and the work goes on meanwhile (vacation-game 2026-11-30, #818).
 
 ## Model and handoff in every brief
 

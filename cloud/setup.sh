@@ -587,21 +587,23 @@ const needsSheet = (plain) => new RegExp(`^[ \\t>-]*Role:[ \\t]*(${SHEET_ROLES.j
 export const GATE_BUILDER_ROLES = '(?:Planner|Programmer|Designer|Animator|Character TD|Story Writer|Game Designer|Content Designer|Sound Designer)'
 export const GATE_LINE = /^[ \t>-]*Gate:[ \t]*(?:(?:Reviewer|Tester)\b[^\n]*\bbefore owner\b[^\n]*|n\/a[ \t]+\S[^\n]{9,})$/im
 const needsGate = (plain) => new RegExp(`^[ \\t>-]*Role:[ \\t]*${GATE_BUILDER_ROLES}\\b`, 'im').test(plain) && /\bSize:[ \t]*[ML]\b/i.test(plain)
+const small = (plain) => /\bSize:[ \t]*S\b/i.test(plain)
 // A level brief: every game-kit brief of a builder or designer role, like Sheet: the files of the steps before its role, or `n/a <why>`.
 const LEVEL_NEEDS = { Planner: ['research'], 'Game Designer': ['research', 'plan'], Programmer: ['research', 'plan', 'design'], Designer: ['research', 'plan', 'design'], Animator: ['research', 'plan', 'design'] }
 const levelRole = (plain) => plain.match(/^[ \t>-]*Role:[ \t]*(Game Designer|Planner|Programmer|Designer|Animator)\b/im)?.[1]
 export const needsLevelRole = (role) => Object.hasOwn(LEVEL_NEEDS, role)
+export const GAME_SKILLS = ['game-3d', 'game-ux', 'game-study']
 const needsLevel = (plain) => /^game$/i.test(plain.match(/\bKit:[ \t]*([\w-]+)/i)?.[1] ?? '') && !!levelRole(plain)
 // Each step is its own `·` segment whose value is a file (.md, .json) or a link (https, #cmsg_<id>), bare or as a titled Markdown link, as the Sheet and Source rows read it.
 // Any `Level:` line of the brief may carry it, so a task line that starts with the word does not hide the real one.
+// vacation-game 2026-11-30 (#818): traffic and crowd went to lone Programmers with `Level: n/a`. At size M or L the n/a must say the job has no play or look change.
 export const levelOk = (plain) => [...plain.matchAll(/^[ \t>-]*Level:[ \t]*([^\n]*)$/gim)].some(([, l]) => {
-  if (/^n\/a[ \t]+\S.{9,}$/i.test(l.trim())) return true
+  if (/^n\/a[ \t]+\S.{9,}$/i.test(l.trim())) return !/\bSize:[ \t]*[ML]\b/i.test(plain) || /\bno play or look change\b/i.test(l)
   // A `·` inside a link title ([Planner · airport](#cmsg_…)) does not split the line.
   const seg = l.replace(/\[[^\]]*\]/g, (t) => t.replace(/·/g, '-')).split('·').map((x) => x.trim())
   // Without a Role (an item body read on its own) all three steps are asked for.
   return (LEVEL_NEEDS[levelRole(plain)] ?? ['research', 'plan', 'design']).every((k) => seg.some((x) => new RegExp(`^${k}[ \\t]+(\\[[^\\]]*\\]\\()?(\\S+\\.(md|json)\\b|https?:\\/\\/[^\\s)]+|\\S*#cmsg_?[A-Za-z0-9]{6,})`, 'i').test(x)))
 })
-const small = (plain) => /\bSize:[ \t]*S\b/i.test(plain)
 const gateRolePlain = (plain) => /^[ \t>-]*Role:[ \t]*(Tester|Reviewer|Security|Legal|Playtester|Hook Checker|Critic|Story Editor|Evaluator)\b/im.test(plain)
 // M50 (plan 2026-11-12-brief-fix-plan, section 4): ONE table row per line of a thread brief. `tpl` is the template line (docs/templates/thread-brief.md and
 // the refusal), `ok` says the line is there, `cls` says who closes a gap: judgment = only the coordinator can decide it (one refusal that lists every such
@@ -629,7 +631,8 @@ export const BRIEF_FIELDS = [
   { key: 'Plan', name: 'Plan: (the plan file or card this thread builds)', tpl: 'Plan: <plan file or card it builds>', ok: line(/^[ \t>-]*Plan:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
   { key: 'Acceptance', name: 'Acceptance: (what counts as accepted)', tpl: 'Acceptance: <what counts as accepted>', ok: line(/^[ \t>-]*Acceptance:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Acceptance: propose one from the task, say so in your first checklist line' },
   { key: 'Model', name: 'Model:', tpl: 'Model: <model id of the role\'s Roster row>', ok: line(/^[ \t>-]*Model:[ \t]*[^<\s]/im), cls: () => 'derived', fill: () => 'Model: the model this thread runs on' },
-  { key: 'Skills', name: 'Skills:', tpl: 'Skills: <role file and skills the thread loads first>', ok: line(/^[ \t>-]*Skills:[ \t]*[^<\s]/im), cls: () => 'derived', fill: () => 'Skills: your role file from docs/TEAMS.md' },
+  // vacation-game 2026-11-30 (#818): the game skills were loaded only after yskills asked. A game-kit builder or designer names all three.
+  { key: 'Skills', name: 'Skills:', tpl: 'Skills: <role file and skills the thread loads first; a game-kit builder or designer: game-3d, game-ux, game-study>', ok: (p) => /^[ \t>-]*Skills:[ \t]*[^<\s]/im.test(p) && (!needsLevel(p) || GAME_SKILLS.every((k) => new RegExp(`^[ \\t>-]*Skills:[^\\n]*\\b${k}\\b`, 'im').test(p))), cls: () => 'derived', fill: (p) => (needsLevel(p) ? 'Skills: your role file from docs/TEAMS.md plus game-3d, game-ux and game-study (load all three before the first file)' : 'Skills: your role file from docs/TEAMS.md') },
   { key: 'Done when', name: 'Done when:', tpl: 'Done when: <command and expected output, or the screenshot that proves it>', ok: line(/\bDone when:[ \t]*\n?[ \t]*[^<\s]/i), cls: () => 'recoverable', fill: () => 'Done when: the Acceptance line, proven by a command or screenshot' },
   { key: 'Stop when', name: 'Stop when:', tpl: 'Stop when: <rounds or attempts, never tokens>', ok: line(/\bStop when:[ \t]*\n?[ \t]*[^<\s]/i), cls: () => 'recoverable', fill: () => 'Stop when: 3 gate rounds without 5/5, then report to the coordinator' },
   { key: 'Start', name: 'Start: (read MEMORY.md first)', tpl: 'Start: read MEMORY.md first, then <the files this task needs>', ok: line(/^[ \t>-]*Start:[^\n]*MEMORY\.md/im), cls: () => 'derived', fill: () => 'Start: read MEMORY.md first' },
@@ -644,7 +647,7 @@ export const BRIEF_FIELDS = [
   { key: 'Source', name: 'Source: (original files of the chosen design)', tpl: 'Source: <original files of the chosen design, path or link>', applies: needsSheet, ok: (p) => targetNa(p) || /^[ \t>-]*Source:(?![ \t]*n\/a\b)[ \t]*[^<\n]*([\\/]|#cmsg_?[A-Za-z0-9]{6,})/im.test(p), cls: () => 'judgment' },
   // vacation-game 2026-11-15 (yskills): levels went to build without a teardown, a level plan or design proposals. A level brief in the game kit names the
   // files of the steps before it (docs/TEAMS.md, A level): the Planner the Researcher's page, the Game Designer that page and the plan, a builder all three.
-  { key: 'Level', name: 'Level: research <page> · plan <file> · design <file> (a level brief in the game kit, docs/TEAMS.md A level)', tpl: 'Level: research <page> · plan <file> · design <file>, or `n/a <why no new or reworked level>` (n/a only as the whole line, never inside one step); game kit builder and designer briefs', applies: needsLevel, ok: levelOk, cls: () => 'judgment' },
+  { key: 'Level', name: 'Level: research <page> · plan <file> · design <file> (a level brief in the game kit, docs/TEAMS.md A level)', tpl: 'Level: research <page> · plan <file> · design <file>, or `n/a <why>` (n/a only as the whole line, never inside one step; at size M or L it says `no play or look change`); game kit builder and designer briefs', applies: needsLevel, ok: levelOk, cls: () => 'judgment' },
   // GameDev 2026-11-15 (#627, #688, #689): a plan built from cloud docs alone failed a gate and a garment took ~18 rounds of material tinkering while a passed route existed. One line names the
   // asset's pre-gate file, which quotes the project's recipe and pitfall docs (operator/gate.md, Before a builder asks for a gate; scripts/pipeline-gates.mjs pregate checks it).
   { key: 'Pre-gate', name: 'Pre-gate: (the asset\'s pre-gate file, operator/gate.md)', tpl: 'Pre-gate: <path of the asset\'s PREGATE.md in the project files; written before the plan, it quotes the project\'s recipe and pitfall docs; laptop offline means stop and report> (Animator and Character TD)', applies: (p) => /^[ \t>-]*Role:[ \t]*(Animator|Character TD)\b/im.test(p), ok: line(/^[ \t>-]*Pre-gate:[ \t]*[^<\s]/im), cls: () => 'recoverable', fill: () => 'Pre-gate: write <project files>/gate/<asset>/PREGATE.md before the plan (operator/gate.md, Before a builder asks for a gate): recipe and pitfall rows quoted from the docs the project lists, read on the laptop where they live; laptop offline means stop and report' },
@@ -1588,7 +1591,7 @@ const PREFLIGHT = `## Before every reply
 - A finished thread (done, failed, stopped, or review_ready idle 2 h with Done:/hand-off) gets set_thread_resolved or a nudge before you stop; relist when your board is 2 h old; "root clean": quote root-check.mjs OK.
 - Every ask or pointer carries its clickable link ([title](#cmsg_…), URL, [Project settings](#project-settings/resources)); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), never a propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
-- Ask yskills only the real moment (a level from his life), goal, taste and the ask-first list; build details, process and order you decide. Levels: Researcher, Planner, Game Designer, build.
+- Ask yskills only the real moment (a level from his life), goal, taste and the ask-first list; build details, process and order you decide. Levels: Researcher, Planner, Game Designer, build; so is a new system the player sees.
 - Hard round counter (gate.md, Rounds): 4-6 Fable director, 7+ a card; you release none; no post per review round; a PASS needs no OK. 3 failed rounds on one asset: re-plan. Picture card, Controls and World life first.
 - A new rule is a PR to claude-setup, never only a Project settings edit.
 - A builder between plan gate and build gate is left alone: no relay, no resolve, no status post; one post per gate verdict.
