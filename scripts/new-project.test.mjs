@@ -345,3 +345,13 @@ test('an existing Worker gets a changed build command on its triggers, unchanged
   assert.equal(patches[0].path, '/builds/triggers/p')
   assert.deepEqual(patches[0].init.body, { build_command: 'npm run build' })
 })
+
+test('an existing-repo project adopts its own tagged or pinned Worker, never a foreign one', async () => {
+  const { ensureWorker, WORKER_TAG } = await import('./new-project.mjs')
+  const list = (w) => fakeCf(() => ({ ok: true, status: 200, json: { success: true, result: [w] }, text: '' }))
+  const tagged = list({ id: 'w3', name: 'zz-ex', tags: [WORKER_TAG] })
+  assert.equal((await ensureWorker(tagged.cf, 'zz-ex', 's', { adopt: false, provenOnly: true, pinnedId: null })).id, 'w3')
+  const pinned = list({ id: 'w4', name: 'zz-ex', tags: [] })
+  assert.equal((await ensureWorker(pinned.cf, 'zz-ex', 's', { adopt: false, provenOnly: true, pinnedId: 'w4' })).id, 'w4')
+  await assert.rejects(ensureWorker(pinned.cf, 'zz-ex', 's', { adopt: false, provenOnly: true, pinnedId: null }), /already exists but the repo is new/)
+})
