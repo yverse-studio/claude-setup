@@ -355,3 +355,16 @@ test('an existing-repo project adopts its own tagged or pinned Worker, never a f
   assert.equal((await ensureWorker(pinned.cf, 'zz-ex', 's', { adopt: false, provenOnly: true, pinnedId: 'w4' })).id, 'w4')
   await assert.rejects(ensureWorker(pinned.cf, 'zz-ex', 's', { adopt: false, provenOnly: true, pinnedId: null }), /already exists but the repo is new/)
 })
+
+test('the preview build command in the Worker build config is updated when it differs', async () => {
+  const ok = { ok: true, status: 200, json: { success: true, result: [] }, text: '' }
+  const { cf, calls } = fakeCf(() => ok)
+  const commands = { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }
+  await syncBuildCommands(cf, 't', commands, { previews_base_config: { build_command: 'npm run build && cp -r x dist/' } })
+  const patch = calls.find((c) => c.init?.method === 'PATCH')
+  assert.equal(patch.path, '/builds/workers/t')
+  assert.deepEqual(patch.init.body, { previews_base_config: { build_command: 'npm run build' } })
+  const same = fakeCf(() => ok)
+  await syncBuildCommands(same.cf, 't', commands, { previews_base_config: { build_command: 'npm run build' } })
+  assert.equal(same.calls.filter((c) => c.init?.method === 'PATCH').length, 0)
+})
