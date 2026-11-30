@@ -124,3 +124,13 @@ test('triggerBuild refuses a branch the production trigger builds, even if it is
   await assert.rejects(() => triggerBuild(fakeCf([odd, prev], calls), 'w', 'release', async () => null, async () => {}), /production branch/)
   assert.equal(calls.some((c) => c[0] === 'POST'), false)
 })
+
+test('BUILD_ID: only a plain uuid, and only a build of the named Worker', async () => {
+  const { validBuildId, pickWanted } = await import('./build-logs.mjs')
+  assert.equal(validBuildId('b34fe71f-f233-44d7-920b-d51e7c7a28d1'), true)
+  for (const bad of ['', '----', '../x', 'b34fe71f-f233-44d7-920b-d51e7c7a28d1/x']) assert.equal(validBuildId(bad), false)
+  assert.throws(() => pickWanted(null, 'w'), /without that build/)
+  assert.throws(() => pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'other' } }, 'w'), /another Worker/)
+  assert.equal(pickWanted({ build_uuid: 'u', trigger: { external_script_id: 'w' } }, 'w').build_uuid, 'u')
+  assert.equal(pickWanted({ build_uuid: 'u' }, 'w').build_uuid, 'u')
+})
