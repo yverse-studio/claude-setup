@@ -1,4 +1,4 @@
-// #752: a claude-setup thread lists 28 skills twice (project copy + plugin copy). cloud/setup.sh hides the project copy with a
+// #752: a claude-setup thread lists 29 skills twice (project copy + plugin copy). cloud/setup.sh hides the project copy with a
 // user-level skillOverrides map. Run: node --test scripts/skill-overrides.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -52,7 +52,7 @@ test('broken JSON or a non-object is left untouched and the script still exits 0
 
 test('the doubled names are the symlinks of both plugins that point at an own skill', () => {
   const d = doubledSkills(root)
-  assert.equal(d['setup-skills'].length + d['setup-domains'].length, 28)
+  assert.equal(d['setup-skills'].length + d['setup-domains'].length, 29)
   assert.ok(d['setup-skills'].includes('ponytail') && d['setup-domains'].includes('roblox'))
   assert.ok(!d['setup-skills'].includes('operator'), 'operator is not shipped by a plugin')
 })
@@ -82,7 +82,7 @@ test('setup.sh writes the overrides when both plugins installed', () => {
   assert.equal(r.status, 0, r.stderr)
   const o = get(home).skillOverrides
   assert.equal(o.mine, 'on')
-  assert.equal(Object.values(o).filter((v) => v === 'off').length, 28)
+  assert.equal(Object.values(o).filter((v) => v === 'off').length, 29)
   assert.ok(existsSync(join(home, '.claude/claude-setup/skill-overrides.mjs')))
   rmSync(home, { recursive: true })
 })
@@ -158,8 +158,8 @@ test('check.mjs fails on a drifted doubled-skills list and on an edited embedded
 
 test('setup.sh calls the script whenever the marketplace step worked: a failed plugin gets its entries taken back', () => {
   const ok = setup(false)
-  assert.equal(Object.keys(get(ok.home).skillOverrides).length, 29)
-  // second run on the same HOME with setup-domains failing: its 15 names go, the 13 of setup-skills and `mine` stay
+  assert.equal(Object.keys(get(ok.home).skillOverrides).length, 30)
+  // second run on the same HOME with setup-domains failing: its 16 names go, the 13 of setup-skills and `mine` stay
   const bin = join(ok.home, 'bin')
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in\n*"install setup-domains"*) exit 1;;\nesac\nexit 0\n')
   const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: ok.home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
@@ -199,11 +199,11 @@ const rerun = (home, fake) => {
   return spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
 }
 
-test('MARKET_OK: a rerun whose marketplace step fails keeps the 28 off entries of the run before (#810)', () => {
+test('MARKET_OK: a rerun whose marketplace step fails keeps the 29 off entries of the run before (#810)', () => {
   const { home } = setup(false)
   assert.equal(rerun(home, '*"marketplace add yverse-studio"*) exit 1;;').status, 0)
   const o = get(home).skillOverrides
-  assert.equal(Object.values(o).filter((v) => v === 'off').length, 28)
+  assert.equal(Object.values(o).filter((v) => v === 'off').length, 29)
   assert.equal(o.mine, 'on')
   rmSync(home, { recursive: true })
 })
@@ -216,6 +216,6 @@ test('SKILLS_OK: a failed setup-skills install hides only the setup-domains name
   const o = get(fresh.home).skillOverrides
   assert.equal(o.ponytail, undefined)
   assert.equal(o.roblox, 'off')
-  assert.equal(Object.values(o).filter((v) => v === 'off').length, 15)
+  assert.equal(Object.values(o).filter((v) => v === 'off').length, 16)
   rmSync(fresh.home, { recursive: true })
 })
