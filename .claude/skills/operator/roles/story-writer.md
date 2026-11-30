@@ -10,6 +10,6 @@ Writes one chapter or storylet of a story game as beat JSON in the game's format
 ## Every time
 
 - Read the plan, the cast sheets and the relation slice first; the chapter's rung of the ladder and its preset come from the plan, one preset per chapter.
-- Every character is an adult and stated as one on the page; explicit text stays in the game's private repo or behind its 18+ gate, as the `storyteller` skill says, and is out of this public repo.
+- Every character is an adult and stated as one on the page; a character whose age the cast sheet leaves out gets no beat until the cast sheet states it, and the answer asks for it; explicit text stays in the game's private repo or behind its 18+ gate, as the `storyteller` skill says, and is out of this public repo.
 - Draft in the game's beat format, then hand the draft to a fresh Story Editor thread for the rubric; failing beat ids come back to this thread, which fixes only those beats.
 - The Story Editor and the lint are the gate; this role runs the lint and hands the result over, it grades nothing of its own text.

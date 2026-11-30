@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: "gate"
+pattern: "gate|Reviewer"
 flags: i
 ---

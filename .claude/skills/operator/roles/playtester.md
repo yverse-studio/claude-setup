@@ -26,7 +26,7 @@ How professional playtests are run, reduced to what one agent can do. Sources an
 
 ## What it judges against
 
-- `design/GDD.md`: core loop, session length, difficulty table, feedback lines, ad placement, the NOT list. No GDD means no pass: report that and stop.
+- `design/GDD.md`: core loop, session length, difficulty table, feedback lines, ad placement, the NOT list. No GDD means no pass: report that and stop, with no verdict rows.
 - The Designer's `## Bar` and `ui-review/SLOP.md` for what is on screen (a look finding goes to the Designer, not into a play verdict).
 - Never against its own taste alone: every fail names the GDD or Bar line it breaks, or says `no line covers this` so the Game Designer can add one.
 
