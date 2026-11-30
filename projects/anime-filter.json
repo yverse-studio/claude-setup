@@ -4,6 +4,7 @@
   "org": "yverse-studio",
   "repo": "anime-filter",
   "build": "npm run build",
+  "worker": "dfa0140bab6a4f53be13bcd1e85d8443",
   "deploy": "npx wrangler deploy",
   "preview": "npx wrangler preview",
   "secret": false
