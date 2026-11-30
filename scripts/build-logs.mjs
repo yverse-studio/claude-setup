@@ -107,6 +107,13 @@ export function pickWanted(build, workerId, workers = []) {
   return build
 }
 
+// One scrubbed line naming the trigger a build ran under: name, commands (cut at 200 characters), branches; never ids.
+export function triggerLine(t) {
+  const list = (v) => (Array.isArray(v) ? v : []).join(',')
+  const cmd = (c) => String(c ?? '?').slice(0, 200)
+  return scrub(`[build-logs] trigger: name ${t?.trigger_name || '?'}, build "${cmd(t?.build_command)}", deploy "${cmd(t?.deploy_command)}", branches [${list(t?.branch_includes)}], excluded [${list(t?.branch_excludes)}]`)
+}
+
 async function main() {
   const name = process.env.NAME || ''
   if (!validName(name)) throw new Error(`name "${name}" must be lowercase letters, digits and dashes`)
@@ -151,7 +158,7 @@ async function main() {
   const meta = build.build_trigger_metadata || {}
   console.log(scrub(`[build-logs] ${name}: ${build.status}, outcome ${build.build_outcome}, branch ${meta.branch || '?'}, commit ${String(meta.commit_hash || '?').slice(0, 7)}, created ${build.created_on}`))
   // the trigger a build ran under, by name and commands (never ids): shows which stored setting a branch build used
-  if (build.trigger) console.log(scrub(`[build-logs] trigger: name ${build.trigger.trigger_name || '?'}, build "${build.trigger.build_command}", deploy "${build.trigger.deploy_command}", branches [${(build.trigger.branch_includes || []).join(',')}], excluded [${(build.trigger.branch_excludes || []).join(',')}]`))
+  if (build.trigger) console.log(triggerLine(build.trigger))
   for (const line of logLines((await cf(`/builds/builds/${build.build_uuid}/logs`)).json)) console.log(line)
   // a dispatcher must never read green as "preview ready" when it is not (the log above is printed first so a slow build can still be read)
   if (mine && !mine.finished) throw new Error('the build did not finish within 4 minutes (or never appeared); run this again to read its log')
