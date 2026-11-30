@@ -54,7 +54,7 @@ export const ORG = 'yverse-studio'
 
 // One project's settings with defaults. A `repo` key marks an existing repo (like MyPage): it must
 // already exist in the org, nothing is created or pushed there, production builds its GitHub
-// default branch, and a Worker of the same name is never adopted. Without it the repo is new and
+// default branch, and a same-name Worker is adopted only if it carries the new-project tag or is pinned by id. Without it the repo is new and
 // shares the Worker's name. Build commands are the day-zero site's unless the json names its own.
 export function projectConfig(name, cfg = {}) {
   const kind = ['game', 'repo'].includes(cfg.kind) ? cfg.kind : 'site'
@@ -572,7 +572,7 @@ export async function main() {
   const branch = existing && !tokenFree ? repo.default_branch : 'main'
   if (!validBranch(branch || '')) throw new Error(`default branch "${branch}" of ${org}/${repoName} is not a branch name`)
   if (kind === 'repo') return repoOnly(gh, { org, name: repoName, repo, branch, token: ghToken })
-  // A Worker of the same name is adopted only on a re-run for a repo this workflow made.
+  // A same-name Worker is adopted on a re-run for a repo this workflow made, or when it is tagged or pinned (workerIsOurs).
   // Token-free re-runs adopt only a Worker proven ours: the WORKER_TAG, or the id the registry pins.
   const adopt = tokenFree ? !existing : Boolean(found.ok) && !existing
   const liveId = d1 ? await ensureD1(cf, name) : undefined
