@@ -120,7 +120,11 @@ async function main() {
   let mine = null
   if (branch) mine = await triggerBuild(cf, worker.id, branch, async (uuid) => (await cf(`/builds/builds/${uuid}`)).json?.result)
   const builds = await listBuilds()
-  const build = mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
+  // BUILD_ID: one named build (a branch build the list does not show, e.g. the id a PR check links to).
+  const wantedId = process.env.BUILD_ID || ''
+  if (wantedId && !/^[0-9a-f-]{36}$/.test(wantedId)) throw new Error('BUILD_ID is not a build uuid')
+  const wanted = wantedId ? (await cf(`/builds/builds/${wantedId}`)).json?.result : null
+  const build = wanted ? wanted : mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
   if (!build) throw new Error(`${name} has no builds yet`)
   for (const line of recentLines(builds.slice(0, 10))) console.log(line)
   const stuck = openBuilds(builds)

@@ -20,6 +20,11 @@ on:
         required: false
         type: string
 
+      build_id:
+        description: 'Read this one build (uuid), e.g. the Build ID a PR check links to; prints its metadata and log'
+        required: false
+        type: string
+
 permissions:
   contents: read
 
@@ -42,5 +47,6 @@ jobs:
           NAME: ${{ inputs.name }}
           CANCEL: ${{ inputs.cancel }}
           BUILD_BRANCH: ${{ inputs.branch }}
+          BUILD_ID: ${{ inputs.build_id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
