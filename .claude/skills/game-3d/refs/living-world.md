@@ -45,15 +45,27 @@ Crowd tiers, LOD and budgets stay in [`crowds-and-lod.md`](crowds-and-lod.md); i
    true mirroring. Figures in rain: darker albedo, lower roughness.
 9. **Simulation is the budget** [U]: AI and reaction ticks at fixed rates by distance (`crowds-and-lod.md`), never per
    frame; a reaction stops the player at most 1.5 s unless blocking is the mechanic.
-10. **Skip on the web**: strand hair, ray-traced GI and reflections, cloth simulation, per-district weather,
+10. **Traffic is part of the street** [U]: where the real place has vehicles, they move (vacation-game 2026-11-30,
+    yskills: "Wagen die hin und her fahren, Fahrräder, Roller ... natürlich"). Use the real mix (Hanoi: 6.9 of 8 million private vehicles are motorbikes, about 86 %, DTiNews May 2026) and the real rules of the place (car-free walking streets stay car-free);
+    vehicles flow around walkers and the player, never through them, each one is a positioned sound source (rule 4),
+    and the count is capped by a measured spike first, the method of [`crowds-and-lod.md`](crowds-and-lod.md) (as rule 9). Model: `game-study`, row "Street traffic without lanes".
+11. **A place gets a full living-world list before its first build** [U]: the plan of a level in a real place has a
+    list covering traffic, crowd variety, scenario jobs, vendor work, reactions, sound sources, moving props, weather
+    and interactions, and every row has an acceptance line a gate can fail. The gate checks that the list exists, covers
+    these categories and has those lines, so the owner does not have to name features one by one. Research order for
+    the place: claude-setup `.claude/skills/operator/roles/game-designer.md` (real place, step 1: the owner's
+    own material first).
+12. **Skip on the web**: strand hair, ray-traced GI and reflections, cloth simulation, per-district weather,
     motion-matching locomotion. Cards plus 1-2 spring bones, baked vertex light, light-pool decals and one weather
     event per level carry it.
 
 Not checked: the Digital Foundry video itself (secondary reports only); cloth-simulation claims conflict; the soft-tissue
 method is an informed guess, not a studio statement.
 
-## Sources (read 2026-11-19)
+## Sources (read 2026-11-19; rules 10 and 11 read 2026-11-30)
 
+- Hanoi vehicle mix (DTiNews, May 2026, read 2026-11-30): https://dtinews.dantri.com.vn/print/20260507110424913.htm
+- Hanoi weekend walking zone and night market hours (Local Vietnam guide, read 2026-11-30): https://localvietnam.com/hanoi/hanoi-weekend-night-market/
 - Vice review: https://www.vice.com/en/article/gta-6-review/
 - Destructoid review: https://www.destructoid.com/reviews/grand-theft-auto-6-review/
 - Kotaku review (phone): https://kotaku.com/grand-theft-auto-6-the-kotaku-review-2000757842
