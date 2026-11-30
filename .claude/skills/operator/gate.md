@@ -14,6 +14,14 @@ check is a hard yes or no from someone who didn't write the code.
 
 A check that doesn't apply passes; say "n/a" in the table. A reviewer verdict in checks 3 to 5 without quoted lines, the test-gap answer and a `Not judged:` list is not a pass ([`roles/reviewer.md`](roles/reviewer.md), Report).
 
+## Prior art at the gate
+
+yskills 2026-11-30: planners and builders rebuilt instead of reusing proven recipes. Every plan and hand-in names its prior-art list: a plan its `## Prior art` section ([`roles/planner.md`](roles/planner.md), Prior art first), a code PR its body's `Prior art:` line, an asset hand-in its pre-gate file's Recipe row (below). One without it goes back unscored and the round does not count. A FAIL: a result that skips a recipe with an earlier gate PASS for the same kind of job and lists it nowhere as `not reused: <why>`, and a replaced recipe whose old step is missing from `## Carried over`. [advisory]
+
+## Lock before an expensive step
+
+Before any costly simulation, bake or final render, the pose or shape is locked: the cheap state (a pose, a blocking strip, a shape) sits beside its reference on one side-by-side sheet and a gate passes it. The lock is a `LOCK.md` beside the sheet: `Lock: PASS`, `Reference: <path>`, `Sheet: <side-by-side sheet>`, `Gate: <verdict link or path>` (`node scripts/prior-art.mjs lock <file>`). The Reviewer who passed the sheet writes the file, one per job and plan. The job runner refuses an expensive job without a green plan and lock (`docs/pc-claude-user.md`, Long laptop jobs); a final render or bake that ran under `--cheap` is a FAIL at its gate. [guard: scripts/laptop-job.mjs, test scripts/prior-art.test.mjs]
+
 ## Before a builder asks for a gate (the pre-gate file)
 
 A builder of an asset or a scene (Animator, Character TD) writes one pre-gate file per asset, `PREGATE.md` next to its gate pictures in the project files, and hands in with a line `Pre-gate: plan <path>` or `Pre-gate: gate <path>` (GameDev 2026-11-15, yskills: "diese Fehler hatten wir doch alle schon"). `node scripts/pipeline-gates.mjs pregate <file> --stage plan|gate --root <project files folder>` prints OK or the problems; the hook runs the same check on every hand-in: a `Done:` post, a `Gate request:` line, a message with a picture or a video. A plan goes to its gate with a `Gate request:` line and stage plan; a `Done:` post and every picture need stage gate. [guard: hook global/rule-guard.mjs]

@@ -3100,7 +3100,7 @@ export function blenderOutsideRunner(tool, input = {}, env = process.env) {
     const args = c.slice(start.index + start[0].length)
     if (!HEADLESS.test(args)) continue
     const root = env.STUDIO_ROOT.replace(/\\/g, '/')
-    return `rule-guard: on the laptop every headless Blender start goes through the job runner (docs/pc-claude-user.md, Blender limits). Wait for the slot: node "${root}/repos/claude-setup/scripts/laptop-job.mjs" --name <job> --progress-file <file> -- ${new RegExp(`${BLENDER_EXE}$`, 'i').exec(start[0])[0]}${args} (a still or a bake: --no-progress "<why>"; no redirects). Or go on: write that command as "cmd" into ${root}/_claude/_queue/jobs/<NN>-<name>.json (format: scripts/render-queue.mjs).`
+    return `rule-guard: on the laptop every headless Blender start goes through the job runner (docs/pc-claude-user.md, Blender limits). Wait for the slot: node "${root}/repos/claude-setup/scripts/laptop-job.mjs" --name <job> --progress-file <file> --plan <plan> --lock <LOCK.md> -- ${new RegExp(`${BLENDER_EXE}$`, 'i').exec(start[0])[0]}${args} (a still or a bake: --no-progress "<why>"; a check strip or test frame: --cheap "<why>" instead of --plan and --lock, operator/gate.md, Lock before an expensive step; no redirects). Or go on: write that command as "cmd" into ${root}/_claude/_queue/jobs/<NN>-<name>.json (format: scripts/render-queue.mjs).`
   }
   return null
 }

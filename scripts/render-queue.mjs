@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Minimal local render queue: runs queued Blender jobs one after another, independent of any Claude session.
-// Add a job: write <queueDir>/jobs/<NN>-<name>.json  {"name":"titten","cmd":["blender.exe","-b",...],"progress":"<file the job rewrites per frame>","final":"<final video; thumb.jpg beside it is rebuilt when the job succeeds>"} (a Blender job needs "progress" or "noProgress":"<why>")  (sorted by file name).
+// Add a job: write <queueDir>/jobs/<NN>-<name>.json  {"name":"titten","cmd":["blender.exe","-b",...],"progress":"<file the job rewrites per frame>","final":"<final video; thumb.jpg beside it is rebuilt when the job succeeds>"} (a Blender job needs "progress" or "noProgress":"<why>", and "plan" plus "lock" or "cheap":"<why>"; "expensive":true marks a non-Blender job, see laptop-job.mjs)  (sorted by file name).
 // Start once, detached:  node scripts/render-queue.mjs <queueDir>
 // Each job runs through laptop-job.mjs (watchdog, RAM and slot checks). Log: <queueDir>/queue.log; states: .json -> .running -> .done|.fail
 import { spawnSync } from 'node:child_process'
@@ -23,6 +23,9 @@ export const endState = (lastLine, status) => (/^JOB STOPPED /.test(lastLine) ? 
 // A .running left by a queue that died never finishes; mark it .fail on start so it is visible and never blocks.
 export const staleRunning = (files) => files.filter((f) => f.endsWith('.running'))
 
+// The laptop-job.mjs arguments for one queue job (its JSON keys map to the runner's flags).
+export const jobArgs = ({ name, cmd, timeoutMin = 240, progress, noProgress, plan, lock, cheap, expensive }) => ['--name', name, '--timeout-min', String(timeoutMin), ...(progress ? ['--progress-file', progress] : []), ...(noProgress ? ['--no-progress', noProgress] : []), ...(plan ? ['--plan', plan] : []), ...(lock ? ['--lock', lock] : []), ...(cheap ? ['--cheap', cheap] : []), ...(expensive ? ['--expensive'] : []), '--', ...cmd]
+
 export function nextJob(files) { return files.filter((f) => f.endsWith('.json')).sort()[0] }
 
 async function main() {
@@ -35,9 +38,9 @@ async function main() {
     if (!f) { await sleep(POLL_MS); continue }
     const p = join(jobs, f), run = p.replace(/\.json$/, '.running')
     renameSync(p, run)
-    const { name, cmd, timeoutMin = 240, progress, noProgress, final } = JSON.parse(readFileSync(run, 'utf8'))
+    const { name, cmd, timeoutMin = 240, progress, noProgress, final, plan, lock, cheap, expensive } = JSON.parse(readFileSync(run, 'utf8'))
     log(`START ${name}`)
-    const r = spawnSync(process.execPath, [LAPTOP_JOB, '--name', name, '--timeout-min', String(timeoutMin), ...(progress ? ['--progress-file', progress] : []), ...(noProgress ? ['--no-progress', noProgress] : []), '--', ...cmd], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LAPTOP_STOP_FILE: join(dir, 'STOP') } })
+    const r = spawnSync(process.execPath, [LAPTOP_JOB, ...jobArgs({ name, cmd, timeoutMin, progress, noProgress, plan, lock, cheap, expensive })], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LAPTOP_STOP_FILE: join(dir, 'STOP') } })
     writeFileSync(join(logs, `${f.replace(/\.json$/, '')}.log`), `${r.stdout || ''}\n--- stderr ---\n${r.stderr || ''}`)
     const last = (r.stdout || '').trim().split('\n').pop() || `exit ${r.status}`
     log(`END ${name}: ${last}`)

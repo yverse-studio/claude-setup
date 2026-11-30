@@ -38,7 +38,7 @@ Context may grow as large as the scene needs; never restart yourself. Before any
 1. **Key pose first**, then motion, then in-betweens. Screenshot the base pose (knees, hands, props, twists show in 10 s), look at it and save it for the live view before any bake.
 2. **Every fix (the self-loop):** small Workbench/EEVEE preview (about 5 s), then the contact check (signed, `docs/two-figure-scenes.md`), look at it yourself, adjust live; repeat until your self-score against the gate's rubric is 4.8 or more. Each preview is saved where the live view shows it; progress goes on the checklist and nothing is posted per step (yskills 2026-11-15).
 3. **Precheck before any bake:** `scripts/blender/pose_precheck.py` fails on an arm crossed behind the back and on fingertips inside skin (signed, per frame). A red precheck means no bake.
-4. **Strip to the owner and the gate, then full bake or render** with the version the score rule picks after the PASS (`gate.md`, Scored gates); nobody waits for his OK, his veto stops it.
+4. **Strip to the owner and the gate, then full bake or render** with the version the score rule picks after the PASS (`gate.md`, Scored gates); nobody waits for his OK, his veto stops it; the passed strip is the lock the runner needs (`gate.md`, Lock before an expensive step).
 5. **Long jobs run detached** (`scripts/laptop-job.mjs`) with a log file. The thread checks the output files itself and never relies on a "done" notification; a bake lost to a restart is a thread failure.
 6. **Who does what:** the senior (Opus) poses and judges; the junior (Sonnet) executes numbers a separate Opus gate gives (`docs/TEAMS.md`, Tiers as a team).
 
