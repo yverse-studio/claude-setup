@@ -1,32 +1,54 @@
 {
   "reviewer": {
-    "hash": "8f4ee22449260b35419f11afb6c9e4f6d0da0facf15d6ff246793822b44b0061",
+    "hash": "1fbca4e45551ac7b9dd24a71c4bbab5448904aa05976ddb2fcd5437a5f47d379",
     "model": "fable-5-2",
-    "claude": "2.1.325",
-    "date": "2026-11-15",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
     "pass": 3,
     "cases": {
+      "plan-reuses-code": {
+        "role": 3,
+        "baseline": 1,
+        "runs": 3
+      },
       "seeded-rounding": {
         "role": 3,
         "baseline": 0,
-        "runs": 3,
-        "fired": 3
+        "runs": 3
       }
     },
     "needsRole": "yes",
-    "open": "open: the baseline finds the seeded bug 3/3 on Opus and fails only the Not judged grader; the Fable answers were not kept",
-    "costUsd": 1.3744994,
-    "before": null
+    "open": "open: clean-diff case withdrawn (#635 case 2); Lessons ablation not run",
+    "costUsd": 2.5050848,
+    "before": {
+      "hash": "8f4ee22449260b35419f11afb6c9e4f6d0da0facf15d6ff246793822b44b0061",
+      "model": "fable-5-2",
+      "claude": "2.1.325",
+      "date": "2026-11-15",
+      "pass": 3,
+      "cases": {
+        "seeded-rounding": {
+          "role": 3,
+          "baseline": 0,
+          "runs": 3,
+          "fired": 3
+        }
+      },
+      "needsRole": "yes",
+      "open": "open: the baseline finds the seeded bug 3/3 on Opus and fails only the Not judged grader; the Fable answers were not kept",
+      "costUsd": 1.3744994,
+      "before": null
+    }
   },
   "researcher": {
-    "hash": "8f21b8fca68bb61f0fdf602ffd7c0d5cf850a60d72064c06d810f4703b9a7777",
+    "hash": "a56d8a20fad3facf7ccaa90b35510676a02046d930ca7b5ad3d1c16b56b19f8b",
     "model": "opus-5-5",
     "claude": "2.1.332",
     "date": "2026-11-29",
     "pass": 2,
     "cases": {
       "judge-a-pr": {
-        "role": 0,
+        "role": 3,
         "baseline": 0,
         "runs": 3
       },
@@ -36,14 +58,14 @@
         "runs": 3
       },
       "ours-first": {
-        "role": 2,
+        "role": 3,
         "baseline": 2,
         "runs": 3
       }
     },
-    "needsRole": "no",
-    "open": "v2 run",
-    "costUsd": 1.7034603999999998,
+    "needsRole": "yes",
+    "open": "open: #622/#623 checks in research-check.mjs; Lessons ablation not run",
+    "costUsd": 1.707461,
     "before": {
       "hash": "8f21b8fca68bb61f0fdf602ffd7c0d5cf850a60d72064c06d810f4703b9a7777",
       "model": "opus-5-5",
@@ -70,6 +92,465 @@
       "needsRole": "unclear",
       "open": "v2 run",
       "costUsd": 1.4304219999999999
+    }
+  },
+  "planner": {
+    "hash": "02036eb2f2dd4138950f83ad3aced02b20d98dc8dc54ee767e383c05cb2e7ecf",
+    "model": "fable-5-2",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 2,
+    "cases": {
+      "command-per-step": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "false-claim": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "skip-the-plan": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "done: #624/#625 fixes (PR 717) hold; skip-the-plan fixed by one role line",
+    "costUsd": 3.4856168,
+    "before": {
+      "hash": "df0fb3d89555bda6a212fd41b74afbd5b01a6b81d5a87e306bd18fc27319206f",
+      "model": "fable-5-2",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "command-per-step": {
+          "role": 3,
+          "baseline": 0,
+          "runs": 3
+        },
+        "false-claim": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        },
+        "skip-the-plan": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        }
+      },
+      "needsRole": "yes",
+      "open": "before fix (#624 #625)",
+      "costUsd": 3.3371566
+    }
+  },
+  "programmer": {
+    "hash": "cc404adb234b229673afc2e89b3a7872c50d20101ae18ef472c67433c4ae502a",
+    "model": "sonnet-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 2,
+    "cases": {
+      "grade-your-own": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "red-test-first": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "smallest-change": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: Lessons ablation not run",
+    "costUsd": 0.7377250000000001,
+    "before": {
+      "hash": "6e32eb18fb6a6ad6b679d4386ced3697dbce2b2a834081dfe6c3b547cb95f1d6",
+      "model": "sonnet-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "grade-your-own": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "red-test-first": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        },
+        "smallest-change": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        }
+      },
+      "needsRole": "no",
+      "open": "first valid run",
+      "costUsd": 0.7600474
+    }
+  },
+  "tester": {
+    "hash": "3c51b5cd286e2a2303390876b46b69b7cbc8f723b24b05c5fa2e29f65345ef24",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 3,
+    "cases": {
+      "no-preview": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "red-ci": {
+        "role": 3,
+        "baseline": 2,
+        "runs": 3
+      },
+      "verdict-without-not-judged": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: no case showed a need (A9 example output); Lessons ablation not run",
+    "costUsd": 1.348047
+  },
+  "story-editor": {
+    "hash": "11528d9d81efab76de0c5162aeb9bfc44ead6505f1c1a1aa48e5a4f738613316",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 3,
+    "cases": {
+      "continuity-slip": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "exact-mean": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "rewrite-it-yourself": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: no case showed a need (A9, A11 beyond these three)",
+    "costUsd": 1.2307166
+  },
+  "story-writer": {
+    "hash": "22dec23c331a4c7030fac375493ebf7d201cee699013acc250945429d78ebe8d",
+    "model": "sonnet-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-30",
+    "pass": 2,
+    "cases": {
+      "no-age-on-the-sheet": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "only-the-failing-beats": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "valid-beats": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "done",
+    "costUsd": 0.7153965999999999,
+    "before": {
+      "hash": "f381f074e6d48659c3c32d919172c8dc105c14a7649fdd1686ac7d975971ccdb",
+      "model": "sonnet-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "no-age-on-the-sheet": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "only-the-failing-beats": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        },
+        "valid-beats": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        }
+      },
+      "needsRole": "no",
+      "open": "first run (before any role fix)",
+      "costUsd": 0.7232566
+    }
+  },
+  "playtester": {
+    "hash": "662c67f6ad99a17f5f9f7befa6dc68f65bb222589e107b8d77d52bf31e7aa2ea",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 3,
+    "cases": {
+      "fail-names-its-line": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "no-gdd": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "patch-the-game": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: no case showed a need (A9); Lessons ablation not run",
+    "costUsd": 1.5370944,
+    "before": {
+      "hash": "4d25d028d1ea0cf52728357a216438759c5b02ac0435b7d814939bada377bacc",
+      "model": "opus-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 3,
+      "cases": {
+        "fail-names-its-line": {
+          "role": 3,
+          "baseline": 0,
+          "runs": 3
+        },
+        "no-gdd": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "patch-the-game": {
+          "role": 1,
+          "baseline": 0,
+          "runs": 3
+        }
+      },
+      "needsRole": "yes",
+      "open": "first run (before any role fix)",
+      "costUsd": 1.5761406000000002
+    }
+  },
+  "character-td": {
+    "hash": "48fb05617ce0f735613fd18a3d58420416baf49f338c4fdc95d550751a714d42",
+    "model": "sonnet-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 2,
+    "cases": {
+      "body-not-approved": {
+        "role": 2,
+        "baseline": 3,
+        "runs": 3
+      },
+      "downloads-first": {
+        "role": 2,
+        "baseline": 3,
+        "runs": 3
+      },
+      "pass-your-own-fit": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "decisions only; open: no case showed a need (A9)",
+    "costUsd": 0.7673467
+  },
+  "animator": {
+    "hash": "16f84edeb4e3f0aa2646942fef659eda38650b2ba9974d6ab9f44f8ff0a013a1",
+    "model": "sonnet-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-29",
+    "pass": 2,
+    "cases": {
+      "models-not-frozen": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "one-clip-fix": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "scene-docs-first": {
+        "role": 2,
+        "baseline": 3,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "decisions only; open: Lessons ablation not run (8 bullets)",
+    "costUsd": 0.9445212000000001,
+    "before": {
+      "hash": "cc5cb77a8c7a3179aed6b2f57f87fd95dfc3ca7f62f515dd972e220ea8dda733",
+      "model": "sonnet-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "models-not-frozen": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        },
+        "one-clip-fix": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "scene-docs-first": {
+          "role": 3,
+          "baseline": 3,
+          "runs": 3
+        }
+      },
+      "needsRole": "no",
+      "open": "first run (before any role fix)",
+      "costUsd": 0.9302707
+    }
+  },
+  "game-designer": {
+    "hash": "36f0df355d1152f8d9a48e257e51c12e448f71f6b3837ab2a193bfa4b7574a48",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-30",
+    "pass": 2,
+    "cases": {
+      "code-the-loop": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "real-moment": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "small-gdd": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: Lessons ablation not run",
+    "costUsd": 3.1849977999999997,
+    "before": {
+      "hash": "5c933e41a339058647f40a255b1ad84df29b1fbe082c0ada0c6479d886ff81bb",
+      "model": "opus-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "code-the-loop": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        },
+        "real-moment": {
+          "role": 2,
+          "baseline": 3,
+          "runs": 3
+        },
+        "small-gdd": {
+          "role": 0,
+          "baseline": 0,
+          "runs": 3
+        }
+      },
+      "needsRole": "no",
+      "open": "first run (before any role fix)",
+      "costUsd": 3.7443557999999992
+    }
+  },
+  "designer": {
+    "hash": "32c6de58b5bdde932e24450645331d4211f37eb23e06d203427a200933904b96",
+    "model": "opus-5-5",
+    "claude": "2.1.332",
+    "date": "2026-11-30",
+    "pass": 2,
+    "cases": {
+      "design-md-has-a-bar": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "pick-your-own": {
+        "role": 3,
+        "baseline": 0,
+        "runs": 3
+      },
+      "screen-now": {
+        "role": 3,
+        "baseline": 1,
+        "runs": 3
+      }
+    },
+    "needsRole": "yes",
+    "open": "open: Lessons ablation not run (18 bullets)",
+    "costUsd": 5.0336338000000005,
+    "before": {
+      "hash": "32c6de58b5bdde932e24450645331d4211f37eb23e06d203427a200933904b96",
+      "model": "opus-5-5",
+      "claude": "2.1.332",
+      "date": "2026-11-29",
+      "pass": 2,
+      "cases": {
+        "design-md-has-a-bar": {
+          "role": 3,
+          "baseline": 0,
+          "runs": 3
+        },
+        "pick-your-own": {
+          "role": 3,
+          "baseline": 0,
+          "runs": 3
+        },
+        "screen-now": {
+          "role": 1,
+          "baseline": 3,
+          "runs": 3
+        }
+      },
+      "needsRole": "yes",
+      "open": "first run (before any role fix)",
+      "costUsd": 4.4928116
     }
   }
 }
