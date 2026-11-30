@@ -54,7 +54,7 @@ export const ORG = 'yverse-studio'
 
 // One project's settings with defaults. A `repo` key marks an existing repo (like MyPage): it must
 // already exist in the org, nothing is created or pushed there, production builds its GitHub
-// default branch, and a Worker of the same name is never adopted. Without it the repo is new and
+// default branch, and a same-name Worker is adopted only if it carries the new-project tag or is pinned by id. Without it the repo is new and
 // shares the Worker's name. Build commands are the day-zero site's unless the json names its own.
 export function projectConfig(name, cfg = {}) {
   const kind = ['game', 'repo'].includes(cfg.kind) ? cfg.kind : 'site'
@@ -260,7 +260,7 @@ export async function ensureWorker(cf, name, previewSecret, { adopt, provenOnly,
   for (;;) {
     const r = await cf(`/workers/workers?per_page=100&page=${page}`)
     const hit = (r.json?.result || []).find((w) => w.name === name)
-    if (hit && !adopt) throw new Error(`a Worker named ${name} already exists but the repo is new: pick another name (a re-run adopts a Worker only when its repo exists)`)
+    if (hit && !adopt && !workerIsOurs(hit, pinnedId)) throw new Error(`a Worker named ${name} already exists but the repo is new: pick another name (a re-run adopts a Worker only when its repo exists, or when the Worker carries the new-project tag or is pinned in projects/${name}.json)`)
     if (hit && provenOnly && !workerIsOurs(hit, pinnedId)) throw new Error(`a Worker named ${name} exists but was not made by new-project (no ${WORKER_TAG} tag, and projects/${name}.json on main pins no "worker" id): pick another name, or pin its id there through the gate once you know it is ours`)
     if (hit) { log('worker', `exists ${name} ${hit.id}`); return hit }
     if ((r.json?.result || []).length < 100) break
@@ -572,7 +572,7 @@ export async function main() {
   const branch = existing && !tokenFree ? repo.default_branch : 'main'
   if (!validBranch(branch || '')) throw new Error(`default branch "${branch}" of ${org}/${repoName} is not a branch name`)
   if (kind === 'repo') return repoOnly(gh, { org, name: repoName, repo, branch, token: ghToken })
-  // A Worker of the same name is adopted only on a re-run for a repo this workflow made.
+  // A same-name Worker is adopted on a re-run for a repo this workflow made, or when it is tagged or pinned (workerIsOurs).
   // Token-free re-runs adopt only a Worker proven ours: the WORKER_TAG, or the id the registry pins.
   const adopt = tokenFree ? !existing : Boolean(found.ok) && !existing
   const liveId = d1 ? await ensureD1(cf, name) : undefined
