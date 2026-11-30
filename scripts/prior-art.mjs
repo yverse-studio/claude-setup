@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// The prior-art list of a plan, its carried-over steps, and the lock before an expensive step (yskills 2026-11-30: planners and
+// builders rebuilt instead of reusing proven recipes and dropped proven steps when a recipe changed).
+// Homes of the rules: the list and the carried-over steps .claude/skills/operator/roles/planner.md (Prior art first); the lock
+// .claude/skills/operator/gate.md (Lock before an expensive step); the runner refusal docs/pc-claude-user.md (Long laptop jobs).
+//   node scripts/prior-art.mjs plan <PLAN.md>   |   node scripts/prior-art.mjs lock <LOCK.md>
+// Prints `PRIOR-ART OK <file>` (exit 0) or `PRIOR-ART RED <file>` and one problem per line (exit 1).
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const PLACEHOLDER = /<[^>\n]*>/
+const section = (text, name) => {
+  const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
+  if (!m) return null
+  const rest = text.slice(m.index + m[0].length)
+  const end = rest.search(/^#{1,2}[ \t]/m)
+  return end < 0 ? rest : rest.slice(0, end)
+}
+const rows = (body) => body.split('\n').map((l) => l.trim()).filter((l) => /^[-*][ \t]/.test(l)).map((l) => l.replace(/^[-*][ \t]+/, ''))
+const why = (s) => s.trim().split(/\s+/).filter(Boolean).length >= 2 && !PLACEHOLDER.test(s)
+
+// The plan's `## Prior art` list: a Searched line (files and keywords), then one row per hit: `<source> | reuse 1:1` or
+// `<source> | not reused: <why>`; no hit at all is one row `none found`. A plan that names `Replaces: <recipe>` also has
+// `## Carried over`: one row per step of the old recipe, `<step> | kept` or `<step> | dropped: <why>`.
+export function planProblems(text) {
+  const out = []
+  const body = section(text, 'Prior art')
+  if (body === null) return ['no `## Prior art` section: a plan without its prior-art list is not a plan (planner.md, Prior art first)']
+  const searched = /^Searched:[ \t]*(.+?)[ \t]+for[ \t]+(.+)$/im.exec(body)
+  if (!searched || PLACEHOLDER.test(searched[0]) || !searched[1].trim() || !searched[2].trim()) out.push('no `Searched: <files> for <keywords>` line under ## Prior art (the files grepped and the task keywords, every project language)')
+  const hits = rows(body)
+  if (!hits.length) out.push('## Prior art has no rows: one per hit (`<source> | reuse 1:1` or `<source> | not reused: <why>`), or one row `none found`')
+  const none = hits.filter((h) => /^none found\b/i.test(h))
+  if (none.length && hits.length > 1) out.push('`none found` stands alone; with hits, every hit gets its own row')
+  for (const h of hits.filter((x) => !/^none found\b/i.test(x))) {
+    const [src, ...tail] = h.split('|')
+    const verdict = tail.join('|').trim()
+    if (!src.trim() || PLACEHOLDER.test(src)) out.push(`row "${h}" names no source (path:line, a doc section or a gate verdict)`)
+    if (/^reuse 1:1\b/i.test(verdict)) continue
+    const nr = /^not reused:(.*)$/i.exec(verdict)
+    if (!nr) out.push(`row "${h}" ends with neither \`| reuse 1:1\` nor \`| not reused: <why>\``)
+    else if (!why(nr[1])) out.push(`row "${h}" says not reused without a why`)
+  }
+  if (/^Replaces:[ \t]*\S/im.test(text)) {
+    const carried = section(text, 'Carried over')
+    const steps = carried === null ? [] : rows(carried)
+    if (!steps.length) out.push('the plan names `Replaces:` and has no `## Carried over` rows: every step of the old recipe, `<step> | kept` or `<step> | dropped: <why>`')
+    for (const s of steps) {
+      const verdict = s.split('|').slice(1).join('|').trim()
+      if (/^kept\b/i.test(verdict)) continue
+      const d = /^dropped:(.*)$/i.exec(verdict)
+      if (!d) out.push(`carried-over row "${s}" ends with neither \`| kept\` nor \`| dropped: <why>\``)
+      else if (!why(d[1])) out.push(`carried-over row "${s}" is dropped without a why`)
+    }
+  }
+  return out
+}
+
+// The lock file before an expensive step (gate.md, Lock before an expensive step): `Lock: PASS`, `Reference:` and `Sheet:`
+// (the side-by-side sheet) as files that exist, and `Gate:` the verdict's link or path. base: the folder relative paths start from.
+export function lockProblems(text, { base = '.', exists = existsSync } = {}) {
+  const out = []
+  const field = (k) => new RegExp(`^${k}:[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
+  if (!/^Lock:[ \t]*PASS[ \t]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
+  for (const k of ['Reference', 'Sheet']) {
+    const v = field(k)
+    if (!v || PLACEHOLDER.test(v)) { out.push(`no \`${k}:\` path`); continue }
+    if (/^https?:\/\//i.test(v)) continue
+    if (!exists(isAbsolute(v) ? v : join(base, v))) out.push(`${k}: ${v} not found`)
+  }
+  const g = field('Gate')
+  if (!g || PLACEHOLDER.test(g)) out.push('no `Gate:` line with the verdict\'s link or path')
+  return out
+}
+
+// The job runner's refusal (scripts/laptop-job.mjs): every Blender job and any job flagged --expensive needs --plan and --lock,
+// unless --cheap "<why>" (a check strip, a test frame) says why it is not an expensive stage.
+export const expensiveJob = (cmd, opt) => !opt.cheap && (opt.expensive === true || /blender/i.test(cmd.join(' ')))
+const readOr = (p, readText) => { try { return readText(p) } catch { return null } }
+export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'utf8'), exists = existsSync } = {}) {
+  if (!expensiveJob(cmd, opt)) return null
+  const how = 'an expensive job (a render, simulation or bake) needs --plan <plan with ## Prior art> and --lock <LOCK.md with Lock: PASS> (gate.md, Lock before an expensive step); a check strip or test frame passes --cheap "<why>"'
+  const miss = ['plan', 'lock'].filter((k) => !opt[k])
+  if (miss.length) return `${miss.map((k) => `--${k}`).join(' and ')} missing: ${how}`
+  const plan = readOr(opt.plan, readText)
+  if (plan === null) return `--plan ${opt.plan} not found`
+  const p = planProblems(plan)
+  if (p.length) return `--plan ${opt.plan} is red: ${p[0]}`
+  const lock = readOr(opt.lock, readText)
+  if (lock === null) return `--lock ${opt.lock} not found`
+  const l = lockProblems(lock, { base: dirname(resolve(opt.lock)), exists })
+  return l.length ? `--lock ${opt.lock} is red: ${l[0]}` : null
+}
+
+export function main([kind, file], log = console.log) {
+  if (!['plan', 'lock'].includes(kind) || !file) { log('usage: prior-art.mjs plan <PLAN.md> | lock <LOCK.md>'); return 2 }
+  const text = readOr(file, (p) => readFileSync(p, 'utf8'))
+  const problems = text === null ? [`${file} not found`] : kind === 'plan' ? planProblems(text) : lockProblems(text, { base: dirname(resolve(file)) })
+  log(problems.length ? [`PRIOR-ART RED ${file}`, ...problems.map((x) => `  - ${x}`)].join('\n') : `PRIOR-ART OK ${file}`)
+  return problems.length ? 1 : 0
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))

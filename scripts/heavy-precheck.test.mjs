@@ -85,12 +85,12 @@ test('HEAVY_PAGED_POOL_MAX_GB sets the limit for the pre-check and the job path'
   const env = { ...process.env, HEAVY_PRECHECK_PROBE_JSON: j, HEAVY_PAGED_POOL_MAX_GB: '8', LAPTOP_JOB_LOG: process.platform === 'win32' ? 'NUL' : '/dev/null' }
   assert.equal(spawnSync('node', [script], { encoding: 'utf8', env }).status, 0, 'CLI')
   assert.equal(precheck({ probe: () => JSON.parse(j), now: NOW, maxPoolGb: 8 }).state, 'OK')
-  const job = spawnSync('node', [jobScript, '--no-gpu', '--no-progress', 'still', '--queue-min', '0', '--', 'node', '-e', 'console.log("blender")'], { encoding: 'utf8', env })
+  const job = spawnSync('node', [jobScript, '--no-gpu', '--no-progress', 'still', '--cheap', 'test still', '--queue-min', '0', '--', 'node', '-e', 'console.log("blender")'], { encoding: 'utf8', env })
   assert.match(job.stdout, /PRECHECK OK/, 'the job path reads the env too')
 })
 test('laptop-job: a Blender job is BLOCKED before it queues when the pre-check is red, a light job is not checked', () => {
   const env = { ...process.env, LAPTOP_JOB_LOG: process.platform === 'win32' ? 'NUL' : '/dev/null', HEAVY_PRECHECK_PROBE_JSON: JSON.stringify({ pagedPoolBytes: 6.5 * GB, finds: [], pids: [] }) }
-  const heavy = spawnSync('node', [jobScript, '--no-gpu', '--no-progress', 'still', '--', 'node', '-e', 'console.log("blender")'], { encoding: 'utf8', env })
+  const heavy = spawnSync('node', [jobScript, '--no-gpu', '--no-progress', 'still', '--cheap', 'test still', '--', 'node', '-e', 'console.log("blender")'], { encoding: 'utf8', env })
   assert.equal(heavy.status, 3)
   assert.match(heavy.stdout, /PRECHECK BLOCKED/)
   assert.match(heavy.stdout.trim().split('\n').at(-1), /^JOB BLOCKED job: kernel Paged Pool is 6\.5 GB/)

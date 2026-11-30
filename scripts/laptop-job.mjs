@@ -4,6 +4,7 @@
 // node scripts/laptop-job.mjs [--name n] [--timeout-min 60] [--idle-min 15] [--gpu-max-used-mb 1500] [--no-gpu] -- <command> [args]
 // Blender limits (yskills 2026-10-26): at most 1 job runs at once (global lock) and at most 2 Blender instances exist (ours plus his own); extra jobs wait (--queue-min, default 180), yskills' own Blender is counted but never blocked.
 // RAM claims (docs/pc-claude-user.md, RAM claims): a Blender or Ren'Py job (or any job with --ram-gb N) reserves its RAM in scripts/ram-ledger.mjs before it starts and gives it back when it ends; a claim that does not fit queues like a busy slot. --ram-gb 0 = no claim. A ledger that cannot be used (no STUDIO_ROOT, no powershell) warns and lets the job run.
+// Prior art and lock (yskills 2026-11-30, docs/pc-claude-user.md, Long laptop jobs): an expensive job (every Blender job, any job with --expensive) needs --plan <plan with ## Prior art> and --lock <LOCK.md>, both green in scripts/prior-art.mjs, or --cheap "<why>"; else JOB BLOCKED before anything starts.
 // Always ends with ONE line on stdout: `JOB OK|FAIL|HANG|TIMEOUT|BLOCKED|STOPPED <name>: <why>`; exit 0 only for OK.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs'
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { freemem } from 'node:os'
 import { releaseOwner, setClaimPid, tryClaim } from './ram-ledger.mjs'
 import { precheck, precheckLine } from './heavy-precheck.mjs'
+import { jobGateProblem } from './prior-art.mjs'
 import { MAX_BLENDER, MAX_RENDERS, acquireSlot, blenderCount, ledgerList, ledgerSignIn, ledgerSignOut, releaseSlot, slotsHeld } from './laptop-slots.mjs'
 
 const KILL_GRACE_MS = 5000
@@ -25,7 +27,7 @@ export function parseArgs(argv) {
   const cut = argv.indexOf('--')
   const flags = cut < 0 ? argv : argv.slice(0, cut)
   const cmd = cut < 0 ? [] : argv.slice(cut + 1)
-  const opt = { name: 'job', timeoutMin: 60, idleMin: 15, gpuMaxUsedMb: 1500, gpu: true, queueMin: 180, heartbeatMin: 10, progressFile: null, noProgress: null, ramGb: null }
+  const opt = { name: 'job', timeoutMin: 60, idleMin: 15, gpuMaxUsedMb: 1500, gpu: true, queueMin: 180, heartbeatMin: 10, progressFile: null, noProgress: null, ramGb: null, plan: null, lock: null, cheap: null, expensive: false }
   for (let i = 0; i < flags.length; i++) {
     const f = flags[i]
     if (f === '--no-gpu') opt.gpu = false
@@ -38,6 +40,10 @@ export function parseArgs(argv) {
     else if (f === '--heartbeat-min') opt.heartbeatMin = Number(flags[++i])
     else if (f === '--no-progress') opt.noProgress = flags[++i]
     else if (f === '--ram-gb') opt.ramGb = Number(flags[++i])
+    else if (f === '--plan') opt.plan = flags[++i]
+    else if (f === '--lock') opt.lock = flags[++i]
+    else if (f === '--cheap') opt.cheap = flags[++i]
+    else if (f === '--expensive') opt.expensive = true
   }
   return { opt, cmd }
 }
@@ -171,6 +177,9 @@ async function main() {
   if (!cmd.length) finish(statusLine('FAIL', opt.name, 'no command after --'), 2)
   const noProgress = progressProblem(cmd, opt)
   if (noProgress) finish(statusLine('FAIL', opt.name, noProgress), 2)
+  const unplanned = jobGateProblem(cmd, opt)
+  if (unplanned) finish(statusLine('BLOCKED', opt.name, unplanned), 2)
+  if (opt.cheap) console.log(`CHEAP ${opt.name}: ${opt.cheap}`)
   const win = process.platform === 'win32'
   if (heavyApp(cmd)) { // 2026-11-22: a hung find.exe pool leak must stop a Blender or Ren'Py start, not meet it half way
     const pre = precheck()
