@@ -386,6 +386,10 @@ export async function syncBuildCommands(cf, tag, commands, config = {}) {
     if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the build command of trigger ${t.trigger_name || '?'}: ${errorsOf(patched)}`)
     log('builds', `trigger ${t.trigger_name || '?'}: build command updated to "${want.build_command}"`)
   }
+  // What the settings say after the sync (commands only, never ids or tokens), so a run's log shows why a branch build runs what it runs.
+  const after = (await cf(`/builds/workers/${tag}`)).json?.result || {}
+  const trig = ((await cf(`/builds/workers/${tag}/triggers`)).json?.result || []).map((t) => `[${(t.branch_includes || []).join(',')}] ${t.build_command}`)
+  log('builds', `now: production "${after.production_settings?.build_command}", previews "${after.previews_base_config?.build_command}", previews_enabled ${after.previews_enabled}, triggers ${JSON.stringify(trig)}`)
 }
 
 export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1) }) {
