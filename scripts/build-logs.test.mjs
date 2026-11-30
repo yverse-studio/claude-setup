@@ -135,6 +135,7 @@ test('BUILD_ID: only a plain uuid, and only a build of the named Worker', async 
   assert.equal(pickWanted({ build_uuid: 'u' }, 'w').build_uuid, 'u')
 })
 
+// replaces the test of the strict owner rule, which anime-filter's branch build (unknown owner field) disproved
 test('a BUILD_ID of another known Worker is refused and names it (scrubbed); an unknown owner field is accepted', async () => {
   const { pickWanted } = await import('./build-logs.mjs')
   const build = (owner) => ({ build_uuid: 'u', trigger: { external_script_id: owner } })
