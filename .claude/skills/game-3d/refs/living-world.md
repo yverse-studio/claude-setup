@@ -46,8 +46,7 @@ Crowd tiers, LOD and budgets stay in [`crowds-and-lod.md`](crowds-and-lod.md); i
 9. **Simulation is the budget** [U]: AI and reaction ticks at fixed rates by distance (`crowds-and-lod.md`), never per
    frame; a reaction stops the player at most 1.5 s unless blocking is the mechanic.
 10. **Traffic is part of the street** [U]: where the real place has vehicles, they move (vacation-game 2026-11-30,
-    yskills: "Wagen die hin und her fahren, Fahrräder, Roller ... natürlich"). Use the real mix (Hanoi Ring Road 1:
-    94 to 97 % motorbikes, DTiNews May 2026) and the real rules of the place (car-free walking streets stay car-free);
+    yskills: "Wagen die hin und her fahren, Fahrräder, Roller ... natürlich"). Use the real mix (Hanoi: 6.9 of 8 million private vehicles are motorbikes, about 86 %, DTiNews May 2026) and the real rules of the place (car-free walking streets stay car-free);
     vehicles flow around walkers and the player, never through them, each one is a positioned sound source (rule 4),
     and the count is capped by a measured spike first, the method of [`crowds-and-lod.md`](crowds-and-lod.md) (as rule 9). Model: `game-study`, row "Street traffic without lanes".
 11. **A place gets a full living-world list before its first build** [U]: the plan of a level in a real place has a
@@ -65,9 +64,8 @@ method is an informed guess, not a studio statement.
 
 ## Sources (read 2026-11-19; rules 10 and 11 read 2026-11-30)
 
-- Hanoi vehicle mix, Ring Road 1 (DTiNews, May 2026, read 2026-11-30): https://dtinews.dantri.com.vn/print/20260507110424913.htm
+- Hanoi vehicle mix (DTiNews, May 2026, read 2026-11-30): https://dtinews.dantri.com.vn/print/20260507110424913.htm
 - Hanoi weekend walking zone and night market hours (Local Vietnam guide, read 2026-11-30): https://localvietnam.com/hanoi/hanoi-weekend-night-market/
-
 - Vice review: https://www.vice.com/en/article/gta-6-review/
 - Destructoid review: https://www.destructoid.com/reviews/grand-theft-auto-6-review/
 - Kotaku review (phone): https://kotaku.com/grand-theft-auto-6-the-kotaku-review-2000757842
