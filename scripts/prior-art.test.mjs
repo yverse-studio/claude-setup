@@ -39,10 +39,22 @@ test('no hit at all is one "none found" row under a real Searched line', () => {
   assert.deepEqual(planProblems(none.replace('## Steps\n', '')), [])
   assert.match(planProblems(PLAN.replace(/^- .*\n?/gm, '')).join('\n'), /no rows/)
 })
+test('rows are bullets; a non-bullet line or a table row in the list is named, not skipped', () => {
+  assert.match(planProblems(PLAN.replace('- PROVEN.md:12', 'PROVEN.md:12')).join('\n'), /PROVEN\.md:12.*not a `- ` bullet/)
+  assert.match(planProblems(PLAN.replace(/^- (.*)$/gm, '| $1 |')).join('\n'), /not a `- ` bullet/)
+})
+test('none found stands alone; a ### heading ends the list; an angle bracket in a real why is fine', () => {
+  assert.match(planProblems(`${PLAN}\n- none found`.replace('## Steps\n', '')).join('\n'), /stands alone/)
+  assert.deepEqual(planProblems(PLAN.replace('## Steps', '### Steps\n- build it')), [])
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'stride <2 m, needs >1 m here')), [])
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<why>')).join('\n'), /without a why/)
+})
 test('a plan that replaces a recipe carries every old step over or says why it is dropped', () => {
   const rep = `${PLAN}\nReplaces: PROVEN.md:12 walk loop v3\n## Carried over\n- 1. key poses from the ref | kept\n- 2. bake at 24 fps | dropped: the new engine bakes itself\n`
   assert.deepEqual(planProblems(rep), [])
   assert.match(planProblems(`${PLAN}\nReplaces: PROVEN.md:12`).join('\n'), /Carried over/)
+  assert.match(planProblems(`${PLAN}\n**Replaces:** PROVEN.md:12`).join('\n'), /Carried over/, 'bold does not switch it off')
+  assert.deepEqual(planProblems(`${PLAN}\nReplaces: none`), [], 'Replaces: none needs no section')
   assert.match(planProblems(rep.replace('| kept', '| later')).join('\n'), /kept.*dropped/)
   assert.match(planProblems(rep.replace('dropped: the new engine bakes itself', 'dropped:')).join('\n'), /why/)
 })
@@ -59,6 +71,9 @@ test('a lock without PASS, with a missing picture or without a verdict fails', (
   assert.match(lockProblems(LOCK.replace('side.png', 'gone.png'), { base: dir }).join('\n'), /Sheet: .*gone\.png.*not found/)
   assert.match(lockProblems(LOCK.replace(/^Reference:.*$/m, ''), { base: dir }).join('\n'), /Reference:/)
   assert.match(lockProblems(LOCK.replace(/^Gate:.*$/m, 'Gate: <link>'), { base: dir }).join('\n'), /Gate:/)
+  assert.match(lockProblems(`${LOCK}Lock: FAIL\n`, { base: dir }).join('\n'), /Lock: FAIL/, 'a FAIL line anywhere wins')
+  assert.deepEqual(lockProblems(LOCK.replace('ref.png', 'https://example.org/ref.png'), { base: dir }), [], 'a link is not looked up on disk')
+  assert.match(lockProblems(LOCK.replace('side.png', 'ref.png'), { base: dir }).join('\n'), /same file/)
 })
 
 test('expensive: every Blender job and any job marked --expensive, unless --cheap names why', () => {
@@ -78,6 +93,11 @@ test('the runner check names every missing piece and reads the files', () => {
   writeFileSync(join(dir, 'BAD.md'), '# Plan\n')
   assert.match(jobGateProblem(blend, { plan: join(dir, 'BAD.md'), lock }), /Prior art/)
   assert.equal(jobGateProblem(['node', '-e', '0'], {}), null, 'a cheap non-Blender job needs nothing')
+  writeFileSync(join(dir, 'RED-LOCK.md'), LOCK.replace('PASS', 'FAIL'))
+  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'RED-LOCK.md') }), /RED-LOCK\.md is red: no `Lock: PASS`/)
+  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'gone-LOCK.md') }), /gone-LOCK\.md not found/)
+  writeFileSync(join(dir, 'sub-LOCK.md'), LOCK.replace('ref.png', 'missing-ref.png'))
+  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'sub-LOCK.md') }), /Reference: missing-ref\.png not found/)
 })
 
 const cli = fileURLToPath(new URL('./prior-art.mjs', import.meta.url))
@@ -104,4 +124,10 @@ test('laptop-job runs an expensive job with a green plan and lock, and a --cheap
   const cheap = runJob(['--expensive', '--cheap', 'one test frame'], 'node', '-e', 'console.log(1)')
   assert.equal(cheap.status, 0)
   assert.match(cheap.stdout, /^CHEAP job: one test frame/m)
+})
+test('render-queue passes plan, lock, cheap and expensive from the job JSON to laptop-job', async () => {
+  const { jobArgs } = await import('./render-queue.mjs')
+  const a = jobArgs({ name: 'n', cmd: ['blender.exe', '-b'], plan: 'P.md', lock: 'L.md', expensive: true })
+  assert.deepEqual(a.slice(a.indexOf('--plan'), a.indexOf('--')), ['--plan', 'P.md', '--lock', 'L.md', '--expensive'])
+  assert.deepEqual(jobArgs({ name: 'n', cmd: ['x'], cheap: 'strip' }).slice(-4), ['--cheap', 'strip', '--', 'x'])
 })

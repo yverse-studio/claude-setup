@@ -20,7 +20,7 @@ yskills 2026-11-30: planners and builders rebuilt instead of reusing proven reci
 
 ## Lock before an expensive step
 
-Before any costly simulation, bake or final render, the pose or shape is locked: the cheap state (a pose, a blocking strip, a shape) sits beside its reference on one side-by-side sheet and a gate passes it. The lock is a `LOCK.md` beside the sheet: `Lock: PASS`, `Reference: <path>`, `Sheet: <side-by-side sheet>`, `Gate: <verdict link or path>` (`node scripts/prior-art.mjs lock <file>`). The job runner refuses an expensive job without a green plan and lock (`docs/pc-claude-user.md`, Long laptop jobs). [guard: scripts/laptop-job.mjs, test scripts/prior-art.test.mjs]
+Before any costly simulation, bake or final render, the pose or shape is locked: the cheap state (a pose, a blocking strip, a shape) sits beside its reference on one side-by-side sheet and a gate passes it. The lock is a `LOCK.md` beside the sheet: `Lock: PASS`, `Reference: <path>`, `Sheet: <side-by-side sheet>`, `Gate: <verdict link or path>` (`node scripts/prior-art.mjs lock <file>`). The Reviewer who passed the sheet writes the file, one per job and plan. The job runner refuses an expensive job without a green plan and lock (`docs/pc-claude-user.md`, Long laptop jobs); a final render or bake that ran under `--cheap` is a FAIL at its gate. [guard: scripts/laptop-job.mjs, test scripts/prior-art.test.mjs]
 
 ## Before a builder asks for a gate (the pre-gate file)
 

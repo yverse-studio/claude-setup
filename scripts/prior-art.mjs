@@ -9,12 +9,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PLACEHOLDER = /<[^>\n]*>/
+const PLACEHOLDER = /<[a-z][^<>\n]*>/i // a template slot like <why>; `stride <2 m` is a real value
 const section = (text, name) => {
   const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
   if (!m) return null
   const rest = text.slice(m.index + m[0].length)
-  const end = rest.search(/^#{1,2}[ \t]/m)
+  const end = rest.search(/^#{1,6}[ \t]/m)
   return end < 0 ? rest : rest.slice(0, end)
 }
 const rows = (body) => body.split('\n').map((l) => l.trim()).filter((l) => /^[-*][ \t]/.test(l)).map((l) => l.replace(/^[-*][ \t]+/, ''))
@@ -30,6 +30,7 @@ export function planProblems(text) {
   const searched = /^Searched:[ \t]*(.+?)[ \t]+for[ \t]+(.+)$/im.exec(body)
   if (!searched || PLACEHOLDER.test(searched[0]) || !searched[1].trim() || !searched[2].trim()) out.push('no `Searched: <files> for <keywords>` line under ## Prior art (the files grepped and the task keywords, every project language)')
   const hits = rows(body)
+  for (const l of body.split('\n').map((x) => x.trim()).filter((x) => x && !/^[-*][ \t]/.test(x) && !/^Searched:/i.test(x) && !/^<!--.*-->$/.test(x))) out.push(`line "${l}" under ## Prior art is not a \`- \` bullet: every hit is one bullet row`)
   if (!hits.length) out.push('## Prior art has no rows: one per hit (`<source> | reuse 1:1` or `<source> | not reused: <why>`), or one row `none found`')
   const none = hits.filter((h) => /^none found\b/i.test(h))
   if (none.length && hits.length > 1) out.push('`none found` stands alone; with hits, every hit gets its own row')
@@ -42,7 +43,8 @@ export function planProblems(text) {
     if (!nr) out.push(`row "${h}" ends with neither \`| reuse 1:1\` nor \`| not reused: <why>\``)
     else if (!why(nr[1])) out.push(`row "${h}" says not reused without a why`)
   }
-  if (/^Replaces:[ \t]*\S/im.test(text)) {
+  const replaces = /^[ \t*_]*Replaces:[ \t*_]*(\S.*)$/im.exec(text)?.[1].trim()
+  if (replaces && !/^none\b/i.test(replaces)) {
     const carried = section(text, 'Carried over')
     const steps = carried === null ? [] : rows(carried)
     if (!steps.length) out.push('the plan names `Replaces:` and has no `## Carried over` rows: every step of the old recipe, `<step> | kept` or `<step> | dropped: <why>`')
@@ -63,6 +65,8 @@ export function lockProblems(text, { base = '.', exists = existsSync } = {}) {
   const out = []
   const field = (k) => new RegExp(`^${k}:[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
   if (!/^Lock:[ \t]*PASS[ \t]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
+  else if (/^Lock:[ \t]*(?!PASS[ \t]*$)\S/im.test(text)) out.push('a second `Lock:` line that is not PASS (Lock: FAIL or similar): one lock file holds one verdict')
+  if (field('Reference') && field('Reference') === field('Sheet')) out.push('Reference: and Sheet: name the same file: the sheet puts the result beside the reference')
   for (const k of ['Reference', 'Sheet']) {
     const v = field(k)
     if (!v || PLACEHOLDER.test(v)) { out.push(`no \`${k}:\` path`); continue }
