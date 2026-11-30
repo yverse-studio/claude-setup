@@ -118,6 +118,15 @@ reference text, no hooks or MCP config, nothing that phones home.
   `.claude/skills/game-3d/refs/threejs-game-skills/`. Left out on purpose: the `-generator`
   skills (Tripo, Gemini, ElevenLabs paid APIs), the `game-director` skill and its credential
   probe script (it sources shell rc files), and `AGENTS.md`.
+- https://github.com/cloudai-x/threejs-skills (MIT, LICENSE kept next to the copies), commit
+  0e18186 (2026-11-30, thread "Add gaming and Three.js skills"): the twelve `skills/threejs-*`
+  SKILL.md files, copied into `.claude/skills/game-3d/refs/threejs-api/`. Plain markdown, no
+  scripts. Left out: `threejs-react-three-fiber` (our games use no React). The gamedev-skills
+  copies `threejs-scene-setup`, `threejs-gltf-loading` and `threejs-materials-lighting` were
+  removed as superseded.
+- `game-study` names open-source repos to read (Sketchbook, Yuka, Dive, recast-navigation-js,
+  instanced-mesh, three-mesh-bvh, three-vrm, SimonDev tutorials; MIT; n8ao CC0; postprocessing
+  zlib). Nothing of them is copied here; a game that copies code adds its own row.
 
 ## Slop list: default looks and button labels
 
