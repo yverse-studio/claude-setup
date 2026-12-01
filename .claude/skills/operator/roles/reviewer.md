@@ -35,3 +35,4 @@ Say what is wrong with the diff and the approach, not only the nits; once yskill
 Added at the end of each project (operator step 9): date, project and its type, what to do differently. Newest last; merge duplicates.
 
 - 2026-10-17 (Company XY): three gate rounds on PR 91 compared only against the previous crop; compare against the reference and alternative approaches side by side.
+- 2026-12-01 (anime-filter, look gate): six reviewer threads ran one asset; one Director thread carries all rounds and calls fresh judges as subagents (gate.md, Rounds 7).
