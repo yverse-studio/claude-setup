@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
-const PLACEHOLDER = /<[a-z][^<>\n]*[^<>\s]>/i // a template slot like <why> or <the why>; `stride <2 m` and `<limit, needs >limit` are real text
+const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>/i // a template slot like <why> or <the why>; `stride <2 m` and `<limit, needs >limit` are real text
 const section = (text, name) => {
   const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
   if (!m) return null
@@ -21,13 +21,15 @@ const section = (text, name) => {
 const BULLET = /^[-*][ \t]/
 // Rows are bullets; an indented line right under a bullet is its wrapped continuation. `stray` are the other non-empty lines.
 const KEY = (k) => new RegExp(`^[ \\t>*_-]*${k}:`, 'i') // a key line in any dress: `Replaces:`, `**Replaces:**`, `- Replaces:`, `> Replaces:`
-const split = (body, skip = () => false) => {
+const split = (body, skip = () => false, steps = false) => {
   const rows = [], stray = []
+  let open = false // a wrapped line joins only the bullet right above it, never across a blank line
   for (const raw of body.split('\n')) {
     const l = raw.trim()
-    if (!l || /^<!--.*-->$/.test(l) || skip(l)) continue
-    if (BULLET.test(l) && !KEY('Replaces').test(l)) rows.push(l.replace(/^[-*][ \t]+/, ''))
-    else if (/^[ \t]/.test(raw) && rows.length && !KEY('Replaces').test(l)) rows[rows.length - 1] += ` ${l}`
+    if (!l) { open = false; continue }
+    if (/^<!--.*-->$/.test(l) || skip(l)) continue
+    if (BULLET.test(l) && !KEY('Replaces').test(l)) { rows.push(l.replace(/^[-*][ \t]+/, '')); open = true }
+    else if (/^[ \t]/.test(raw) && open && !KEY('Replaces').test(l) && !(steps && l.includes('|'))) rows[rows.length - 1] += ` ${l}` // a step with its own verdict is a second step, not a wrap
     else if (!KEY('Replaces').test(l)) stray.push(l)
   }
   return { rows, stray }
@@ -60,7 +62,7 @@ export function planProblems(text) {
   const replaces = /^[ \t>*_-]*Replaces:[ \t*_]*(\S.*)$/im.exec(text)?.[1].trim()
   if (replaces && !/^none\b/i.test(replaces)) {
     const carried = section(text, 'Carried over')
-    const { rows: steps, stray: loose } = carried === null ? { rows: [], stray: [] } : split(carried)
+    const { rows: steps, stray: loose } = carried === null ? { rows: [], stray: [] } : split(carried, undefined, true)
     for (const l of loose) out.push(`line "${l}" under ## Carried over is not a \`- \` bullet: every old step is one bullet row`)
     if (!steps.length) out.push('the plan names `Replaces:` and has no `## Carried over` rows: every step of the old recipe, `<step> | kept` or `<step> | dropped: <why>`')
     for (const s of steps) {
@@ -80,9 +82,9 @@ export function planProblems(text) {
 // (the side-by-side sheet) as files that exist, and `Gate:` the verdict's link or path. base: the folder relative paths start from.
 export function lockProblems(text, { base = '.', exists = isFile } = {}) {
   const out = []
-  const field = (k) => new RegExp(`^[ \\t*_]*${k}:[ \\t*_]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
-  if (!/^[ \t*_]*Lock:[ \t*_]*PASS[ \t*_]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
-  else if (/^[ \t*_]*Lock:(?![ \t*_]*PASS[ \t*_]*$)[ \t*_]*\S/im.test(text)) out.push('a second `Lock:` line that is not PASS (Lock: FAIL or similar): one lock file holds one verdict')
+  const field = (k) => new RegExp(`^[ \\t>*_-]*${k}:(?:\\*\\*|__)?[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
+  if (!/^[ \t>*_-]*Lock:(?:\*\*|__)?[ \t]*PASS[ \t*_]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
+  else if (/^[ \t>*_-]*Lock:(?!(?:\*\*|__)?[ \t]*PASS[ \t*_]*$)(?:\*\*|__)?[ \t]*\S/im.test(text)) out.push('a second `Lock:` line that is not PASS (Lock: FAIL or similar): one lock file holds one verdict')
   const same = (a, b) => a && b && normalize(a) === normalize(b)
   if (same(field('Reference'), field('Sheet'))) out.push('Reference: and Sheet: name the same file: the sheet puts the result beside the reference')
   for (const k of ['Reference', 'Sheet']) {

@@ -104,6 +104,20 @@ test('#827 F5: lock holes: bold FAIL line, a folder as Reference, ./ref.png vs r
   assert.deepEqual(lockProblems(LOCK.replace('Lock: PASS', '**Lock:** PASS'), { base: dir }), [])
 })
 
+test('#827 gate round 1: underscore paths, one-letter slots, wrapped steps, dashed second Lock', () => {
+  mkdirSync(join(dir, '_out'), { recursive: true }); writeFileSync(join(dir, '_out', 'side.png'), 'x'); writeFileSync(join(dir, 'gone.png'), 'x')
+  assert.deepEqual(lockProblems(LOCK.replace('Sheet: side.png', 'Sheet: _out/side.png'), { base: dir }), [], 'a leading underscore is part of the path')
+  assert.match(lockProblems(LOCK.replace('ref.png', '_gone.png'), { base: dir }).join('\n'), /_gone\.png not found/)
+  assert.deepEqual(lockProblems(LOCK.replace('Reference: ref.png', '**Reference:** ref.png'), { base: dir }), [])
+  assert.match(lockProblems(`${LOCK}- Lock: FAIL\n`, { base: dir }).join('\n'), /second `Lock:`/)
+  assert.match(lockProblems(`${LOCK}> Lock: FAIL\n`, { base: dir }).join('\n'), /second `Lock:`/)
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<x>')).join('\n'), /without a why/)
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. poses | kept\n`
+  assert.match(planProblems(`${rep}  2. bake | dropped:\n`).join('\n'), /bake.*not a `- ` bullet/, 'an indented step with its own verdict is not a wrap')
+  assert.match(planProblems(`${rep}\n    3. sim | dropped\n`).join('\n'), /sim.*not a `- ` bullet/, 'a blank line ends the wrap')
+  assert.deepEqual(planProblems(`${rep.replace('poses | kept', 'poses | dropped: the old\n  engine bakes itself')}`), [])
+})
+
 test('expensive: every Blender job and any job marked --expensive, unless --cheap names why', () => {
   assert.equal(expensiveJob(['blender.exe', '-b', 'x.blend', '-a'], {}), true)
   assert.equal(expensiveJob(['node', 'sim.mjs'], {}), false)
