@@ -96,7 +96,11 @@ Phone and budget (vacation-game 2026-11-30, #818: the game did not start on a ph
 crowd textures against the 20 MB first-load budget). Every game PR's verdict states three lines from its preview:
 it boots on a phone profile (Playwright `devices['iPhone 13']`: WebGL up, first frame drawn, no console error),
 the fps over 10 s of walking there, and the first-load MB against `game-3d` (Perf budget, Asset budgets). A missing
-line or a failed boot is a FAIL, as is a game PR that changes play with no playtest report on its commit. [advisory]
+line or a failed boot is a FAIL, as is a game PR that changes play with no playtest report on its commit. A first load over 20 MB
+with no streaming plan (what loads after first play, named in the PR) is a FAIL, and so is an fps under the floor of 20 on the phone profile
+(a floor on SwiftShader, not a target). The three lines are the output of `npm run phone` (`publish/templates/new-game`, `scripts/phone.mjs`;
+an older game copies it). A game PR that adds a player-facing system (people, vehicles, crowd, camera, weather) under `Level: n/a` is a FAIL at
+the gate whatever its size: the brief check cannot tell, the gate can ([`TEAMS.md`](../../../docs/TEAMS.md), A level). [guard: test scripts/new-project.test.mjs, template test/phone-verdict.test.mjs]
 
 ## Scored gates (the score rule)
 

@@ -11,6 +11,7 @@ the real game; the deploy wiring stays as it is.
 - New game: fill `test/game.mjs` (bot `decide`, `min`, `spots`) and `src/hooks.ts`; `scripts/play.mjs` and
   `scripts/shots.mjs` read nothing else. `npm run play` / `npm run shots` build first, then play or
   screenshot at 390 and 1440 (`-- [url] [--out dir]`).
+- Phone boot for the gate: `npm run phone -- [url] [--streaming "<plan>"]` boots `devices['iPhone 13']`, prints WebGL, first frame, console errors, fps over 10 s of walking and first-load MB, and exits 1 on a problem (`scripts/phone-verdict.mjs`: first load over 20 MB without a streaming plan, fps under 20).
 - A page opened with `?paused=1` paints only inside `advanceTime()`, and CSS fades run on the real clock:
   take a shot only after `settle(page)` in `scripts/lib.mjs` (paint once, wait 700 ms).
 - `build` writes `src/commit.js` only on Workers Builds, so a local build or `npm run verify` never dirties the tree.
