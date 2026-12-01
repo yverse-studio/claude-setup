@@ -51,7 +51,7 @@ Who runs it (yskills, 2026-10-18: a gate thread starts at ~114k tokens and every
 
 ## Owner-facing results
 
-Owner-facing results (an image, a sheet, a build or a page to look at) of a builder, designer or animator thread at size M or L get a PASS from a separate Reviewer thread, started with its own brief from the coordinator and named in the brief's `Gate:` line, before yskills sees them (yskills 2026-11-12: unchecked outfit sheets and a self-briefed critic subagent reached him). A subagent passes the merge gate above, not this one; after a fix the result is gated again. A slice with no owner-facing result (a script, a CI check) says so in `Gate: n/a <why>`. [advisory] (a brief without the `Gate:` line: the start note tells the thread to ask for the Reviewer thread, as a fill at size M, as a repair at size L)
+Owner-facing results (an image, a sheet, a build or a page to look at) of a builder, designer or animator thread at size M or L get a PASS from a separate Reviewer thread (the asset's Director: one thread for all its rounds, Rounds item 7), started with its own brief from the coordinator and named in the brief's `Gate:` line, before yskills sees them (yskills 2026-11-12: unchecked outfit sheets and a self-briefed critic subagent reached him). A subagent passes the merge gate above, not this one; after a fix the result is gated again. A slice with no owner-facing result (a script, a CI check) says so in `Gate: n/a <why>`; the Designer's gallery and first proposals are the one exception, they go to him ungated first, so that brief's line reads `Gate: n/a owner picks first, gated only after his pick` and the gate starts on the look he picked (Design proposals reach yskills first, Rounds). [advisory] (a brief without the `Gate:` line: the start note tells the thread to ask for the Reviewer thread, as a fill at size M, as a repair at size L)
 
 ## Asset PRs (models, garments, figures, scenes)
 
@@ -231,6 +231,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   live without them.
 - **Less:** post the blocking findings as one PR review and stop; the builder fixes them and the next round re-runs the failed checks with fresh agents on the new head.
 - **A head is frozen while its gate or playtest runs** (yskills 2026-11-10, vacation-game): the request names the head sha, the gate's report opens with the headline and names the sha it judged on the next line (the counter also reads a headline that follows one `Judged head <sha>` line; further down it is refused, "headline first"), and the builder pushes nothing to the PR branch until the verdict; two different shas mean a push in between, which is a new head and a new round. [advisory]
+- **Design proposals reach yskills first, ungated** (yskills 2026-12-01, anime-filter: design options went through gate rounds 5 to 6 before he saw any): the Designer's lettered gallery of existing projects and its own proposals (`roles/designer.md`, Gallery first) go to him directly, each as one card (gallery first, proposals after his letters), with no gate round, no score and no Director before his pick. A gate round on a design starts on the look he picked, never on options he has not seen. [guard: test scripts/guards.test.mjs]
 - **Plan reviews are pass/fail, once.** (yskills 2026-11-13, C1 card.) A plan is reviewed once against one pass/fail list; no score, no rounds, no Director. A second FAIL goes to him as one card. Scores, rounds 1 to 6 and the Director stay for pictures, looks and code.
 - **A PASS needs no OK from yskills** (yskills 2026-11-12 16:43: "Es braucht mein OK nicht wenn gate bestanden, nur wenn 3 mal
   falsch und dann nochmal 3 mal mit Fable-Eingriff"). A passed gate (plan review, asset, scene or PR) is the go: the work goes on,
@@ -245,11 +246,10 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   thread brief, so no thread and no coordinator can release a round. Every gate post, pass or fail, starts with the headline
   `Gate <score>/5 (<size>, round <n>)`, plus `[important]` for auth, payments, data or launch.
   1. **Rounds 1 to 3** (pictures, looks and code only) run at the score rule: pass at 4.5, at 4.8 when the PR is important (5/5 for the pass/fail checks).
-  2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the coordinator starts a
-     Fable thread, it runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
+  2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7) does it; when rounds 1 to 3 ran in an author thread and no Director exists yet, the coordinator starts one Fable thread, which then stays the Director for the asset. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
      from a Fable session) and the builders follow its plan. A round 4 without it is refused.
-     The brief is `Role: Designer · Kit: <the project's kit> · Size: S` (on a kit without a Designer, such as `setup`: `Role: Reviewer`) with the Fable `Model:` (Roster row, Designer; `Models` line), plus
-     `Round: 4` and `Asset: <name>`; the Designer reads the three gate reports and writes exact instructions: what to change, with
+     The Director plans round 4 and then judges through fresh subagents (item 7), so no verdict is its own pass. A new Director's brief is `Role: Reviewer · Kit: <the project's kit> · Size: S` (a Designer on a kit that has one is also allowed) with the Fable `Model:` (`docs/TEAMS.md`, Roster and Models line), plus
+     `Round: 4` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
      numbers, and what to stop doing.
   3. **Round 7 and later** run only after **one card to yskills** (what it does, why it fails, 2 or 3 ideas, one recommended;
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
@@ -272,9 +272,9 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. Nobody edits the file by
      hand (the hook refuses it). A defect that fails the same check twice still gets a diagnosis before the next fix
      (`character-workflow.md`, step 4); three failed rounds on one asset still mean a re-plan, now the Fable director.
-  7. **One reviewer thread, up to 3 rounds** (yskills, CompanyXY 2026-11-13, #576): for owner-facing results and named assets, one Reviewer thread may run all gate rounds of one asset, at most 3 in a row; [guard: hook global/gate-rounds.mjs]
-     the ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location. The last round, or the gate after 3 FAILs, may go to a fresh reviewer (habituation).
-     (Only the count and the round-4 director wall are enforced; the per-thread cap, the numbered fixes and the fresh reviewer are not.)
+  7. **One Director thread per asset** (yskills 2026-12-01, anime-filter: six threads ran one look; was "one reviewer thread, up to 3 rounds", #576): for owner-facing results and named assets, ONE Reviewer thread, the Director (tier: Models line, `docs/TEAMS.md`), carries every gate round of the asset, from round 1 to the PASS; the coordinator reaches it with `message_thread` and starts no new reviewer thread per round, also not for rounds 4 to 6 (the Director records `gate-rounds.mjs direct` itself, round 2 above) [guard: hook global/gate-rounds.mjs]
+     and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location. Round 7 and later still need the card (item 3).
+     (Only the count and the round-4 director wall are enforced; one thread per asset and the numbered fixes are not.)
   Three bypasses closed (security review of 2026-11-12, tests `bypass 1` to `bypass 3` in `scripts/gate-rounds.test.mjs`): the proofs for init, direct, card,
   picture and waive sit in the CLI too (it refuses them without the short one-use grant the hook leaves after it checked the proof), and a command that names
   `gate-rounds.mjs` other than as `node <path>/gate-rounds.mjs <verb>` or a plain read is refused; a verdict counts only from a Tester or Reviewer session or
