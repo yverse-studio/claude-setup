@@ -2085,11 +2085,25 @@ test('gate.md: plan reviews are pass/fail, once; the score-rule pin in check.mjs
   assert.doesNotMatch(readFileSync(join(root, 'scripts/check.mjs'), 'utf8'), /Scored gates \(the score rule\)/)
 })
 
-// #576 (yskills, CompanyXY 2026-11-13): one Reviewer thread may run all gate rounds of an asset (max 3); fixes are numbered with tile and location.
-test('gate.md and the Reviewer role: one reviewer thread runs up to 3 rounds of an asset', () => {
+// yskills 2026-12-01 (anime-filter: six threads ran one look; was #576, one reviewer thread up to 3 rounds): one Fable Director thread carries every gate round of an asset, fresh judges are its subagents.
+test('gate.md and the Reviewer role: one Director thread per asset carries all rounds', () => {
   const gate = readFileSync(join(root, '.claude/skills/operator/gate.md'), 'utf8')
-  assert.match(gate, /One reviewer thread, up to 3 rounds[\s\S]*numbered fixes, each with tile and location[\s\S]*fresh reviewer/)
-  assert.match(readFileSync(join(root, '.claude/skills/operator/roles/reviewer.md'), 'utf8'), /all gate rounds of one asset \(at most 3\)[^\n]*numbered fixes/)
+  assert.match(gate, /One Director thread per asset[\s\S]*every gate round of the asset[\s\S]*no new reviewer thread per round[\s\S]*`Agent` subagents inside it[\s\S]*numbered fixes, each with tile and location/)
+  assert.match(readFileSync(join(root, '.claude/skills/operator/roles/reviewer.md'), 'utf8'), /asset's Director \(Fable[^)]*\), carries all gate rounds[^\n]*numbered fixes[^\n]*never a new reviewer thread per round/)
+})
+
+// yskills 2026-12-01: reverse-engineering, the lettered gallery and ungated design proposals are standing rules, in the role files, the gate and the rendered brief files.
+test('Researcher, Planner, Designer and gate carry the reverse-engineer, copy-and-do-better and gallery rules', async () => {
+  const f = (p) => readFileSync(join(root, p), 'utf8')
+  assert.match(f('.claude/skills/operator/roles/researcher.md'), /Reverse-engineer first, every project[^\n]*popularity number[^\n]*complain[^\n]*what to copy, what to do better/)
+  assert.match(f('.claude/skills/operator/roles/planner.md'), /Copy and do better, every plan[^\n]*`## Copy and do better`[^\n]*popularity number[^\n]*complaint/)
+  assert.match(f('.claude/skills/operator/roles/designer.md'), /Gallery first[^\n]*lettered gallery of what already exists[^\n]*popularity number[^\n]*picks the letters[^\n]*no gate round/)
+  assert.match(f('.claude/skills/operator/gate.md'), /Design proposals reach yskills first, ungated[^\n]*no gate round, no score and no Director before his pick/)
+  const { renderBrief } = await import('../global/card-render.mjs')
+  const teams = f('docs/TEAMS.md')
+  assert.match(renderBrief('Researcher', teams), /Standing, every project: reverse-engineer/)
+  assert.match(renderBrief('Planner', teams), /Copy and do better/)
+  assert.match(renderBrief('Designer', teams), /lettered gallery/)
 })
 
 // #582 (yskills 2026-11-13): every design-type role starts with references from proven examples, 9 options as one sheet, the owner's pick and all matching skills; the design brief names that step.

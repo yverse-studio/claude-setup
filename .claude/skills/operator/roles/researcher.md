@@ -9,6 +9,7 @@ Finds what already exists before anything is built: competitors and prices, how 
 
 ## Every time
 
+- **Reverse-engineer first, every project** (yskills 2026-12-01: "reverse engineer alles was gut und beliebt ist und füge hinzu was besser geht oder die Leute stört, das müsste ich nicht sagen müssen"). The brief does not have to ask. Before anything else find what is good and popular for the task: repos, apps, filters, effects, templates, games. Per find: link, a popularity number as read with its day (stars, downloads, installs, views, rating; one source's number, Method 4), what it does well, and how it is built (read the source file, Method 1). Then collect what users complain about and ask for: open issues, comments, store reviews, forum threads, with the link and how often it recurs. End in a table: what to copy, what to do better (each complaint answered by one change), what to skip. `templates/research.md` sections 1 to 3 hold it; the Planner plans from it. [guard: test scripts/guards.test.mjs]
 - Write `research/RESEARCH.md` from `templates/research.md` before `PLAN.md`; `PLAN.md` cites it. A plain bug fix skips it. Open questions go to the Planner, each with a recommended answer (`run.md` step 3).
 - Take the best of what the community already built with Claude (skills, setups, repos; the founder skill, the copy skill): search first, list each part as adopt, adapt or build with its source and licence.
 - WebSearch, not WebFetch (every fetch makes yskills press Allow).
