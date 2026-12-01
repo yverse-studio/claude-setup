@@ -204,6 +204,8 @@ test('a game project is a static Vite + three.js Worker without a database or lo
   for (const file of ['src/hooks.ts', 'scripts/lib.mjs', 'scripts/play.mjs', 'scripts/shots.mjs', 'test/game.mjs']) assert.ok(existsSync(join(dir, file)), `${file} lets a thread play the game`)
   assert.equal(pkg.scripts.play, 'node scripts/play.mjs')
   assert.equal(pkg.scripts.shots, 'node scripts/shots.mjs')
+  assert.equal(pkg.scripts.phone, 'node scripts/phone.mjs')
+  for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
   assert.ok(pkg.devDependencies['playwright-core'])
   rmSync(dir, { recursive: true, force: true })
 })
