@@ -223,6 +223,13 @@ and sat behind the owner's passkey, so nobody clicked the real app.
   cancelled with `build-logs` (`cancel`). A branch push the webhook missed (no build in the list for
   that branch, no check run on the PR) is started with `build-logs` (`branch`, never the production branch; the tip is built); it waits up to
   4 minutes and prints the log tail with the preview URL. `deploy-watch.yml` catches what still slips. [advisory]
+- **Changing `build` in `projects/<name>.json`** (anime-filter, 2026-12-01): rerun `new-project` (token_free) so the
+  production, preview and main settings follow. A branch pushed *before* the change keeps its own trigger with the old command
+  (Cloudflare copies the command into a trigger per branch; new branches get the current one). For each such branch
+  read the build id from its PR check (`gh api repos/<org>/<repo>/commits/<sha>/check-runs`, last segment of the Workers
+  Builds link) and dispatch `build-logs` with `build_id` and `fix_trigger` true; it sets that branch's trigger to the registered
+  command (never a production trigger) and prints the trigger it ran under. A red branch build that shows an old
+  `Executing user build command` is this case. [advisory]
 
 ## Two routes to Cloudflare, and what the deploy tests taught
 
