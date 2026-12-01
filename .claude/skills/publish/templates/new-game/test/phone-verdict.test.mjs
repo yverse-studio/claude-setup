@@ -1,7 +1,7 @@
 // Run: node --test test/phone-verdict.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { phoneProblems, loadMB } from '../scripts/phone-verdict.mjs'
+import { phoneProblems, loadMB, distinctColours, moved } from '../scripts/phone-verdict.mjs'
 
 const OK = { webgl: true, firstFrame: true, walked: true, fps: 30, firstLoadMB: 12, unread: 0, errors: [] }
 
@@ -33,4 +33,16 @@ test('the first-load sum counts every finished request and never turns an unread
 test('a run in which nothing moved is no walking fps', () => {
   assert.match(phoneProblems({ ...OK, walked: false }).join('\n'), /nothing moved while walking/)
   assert.deepEqual(phoneProblems({ ...OK, walked: undefined }), [], 'an unknown walk is not blamed here; the boot catch reports a failed run')
+})
+test('negative sizes (cache hit, service worker) are unread, never subtracted', () => {
+  assert.deepEqual(loadMB([5e6, -129, -110]), { mb: 5, unread: 2 })
+})
+test('a frame needs more than one colour; walking needs the player to move', () => {
+  assert.equal(distinctColours(Array(576).fill('0,0,0,255')), 1, 'a cleared canvas is flat')
+  assert.equal(distinctColours([...Array(575).fill('0,0,0,255'), '9,9,12,255']), 2, 'a dim triangle on near-black is a frame')
+  const text = (x, t) => JSON.stringify({ mode: 'playing', timeLeft: t, player: { x, z: 0 } })
+  assert.equal(moved(text(0, 30), text(4, 20)), true)
+  assert.equal(moved(text(0, 30), text(0, 20)), false, 'a ticking clock is not walking')
+  assert.equal(moved(undefined, text(0, 20)), false)
+  assert.equal(moved('a', 'b'), true, 'a text without a player field compares as a whole')
 })
