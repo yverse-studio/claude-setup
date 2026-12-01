@@ -5,11 +5,12 @@
 // .claude/skills/operator/gate.md (Lock before an expensive step); the runner refusal docs/pc-claude-user.md (Long laptop jobs).
 //   node scripts/prior-art.mjs plan <PLAN.md>   |   node scripts/prior-art.mjs lock <LOCK.md>
 // Prints `PRIOR-ART OK <file>` (exit 0) or `PRIOR-ART RED <file>` and one problem per line (exit 1).
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { readFileSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PLACEHOLDER = /<[a-z][^<>\n]*>/i // a template slot like <why>; `stride <2 m` is a real value
+const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
+const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>/i // a template slot like <why> or <the why>; `stride <2 m` and `<limit, needs >limit` are real text
 const section = (text, name) => {
   const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
   if (!m) return null
@@ -17,7 +18,22 @@ const section = (text, name) => {
   const end = rest.search(/^#{1,6}[ \t]/m)
   return end < 0 ? rest : rest.slice(0, end)
 }
-const rows = (body) => body.split('\n').map((l) => l.trim()).filter((l) => /^[-*][ \t]/.test(l)).map((l) => l.replace(/^[-*][ \t]+/, ''))
+const BULLET = /^[-*][ \t]/
+// Rows are bullets; an indented line right under a bullet is its wrapped continuation. `stray` are the other non-empty lines.
+const KEY = (k) => new RegExp(`^[ \\t>*_-]*${k}:`, 'i') // a key line in any dress: `Replaces:`, `**Replaces:**`, `- Replaces:`, `> Replaces:`
+const split = (body, skip = () => false, steps = false) => {
+  const rows = [], stray = []
+  let open = false // a wrapped line joins only the bullet right above it, never across a blank line
+  for (const raw of body.split('\n')) {
+    const l = raw.trim()
+    if (!l) { open = false; continue }
+    if (/^<!--.*-->$/.test(l) || skip(l)) continue
+    if (BULLET.test(l) && !KEY('Replaces').test(l)) { rows.push(l.replace(/^[-*][ \t]+/, '')); open = true }
+    else if (/^[ \t]/.test(raw) && open && !KEY('Replaces').test(l) && !(steps && l.includes('|'))) rows[rows.length - 1] += ` ${l}` // a step with its own verdict is a second step, not a wrap
+    else if (!KEY('Replaces').test(l)) stray.push(l)
+  }
+  return { rows, stray }
+}
 const why = (s) => s.trim().split(/\s+/).filter(Boolean).length >= 2 && !PLACEHOLDER.test(s)
 
 // The plan's `## Prior art` list: a Searched line (files and keywords), then one row per hit: `<source> | reuse 1:1` or
@@ -27,10 +43,10 @@ export function planProblems(text) {
   const out = []
   const body = section(text, 'Prior art')
   if (body === null) return ['no `## Prior art` section: a plan without its prior-art list is not a plan (planner.md, Prior art first)']
-  const searched = /^Searched:[ \t]*(.+?)[ \t]+for[ \t]+(.+)$/im.exec(body)
+  const searched = /^[ \t*_]*Searched:[ \t*_]*(.+?)[ \t]+for[ \t]+(.+)$/im.exec(body)
   if (!searched || PLACEHOLDER.test(searched[0]) || !searched[1].trim() || !searched[2].trim()) out.push('no `Searched: <files> for <keywords>` line under ## Prior art (the files grepped and the task keywords, every project language)')
-  const hits = rows(body)
-  for (const l of body.split('\n').map((x) => x.trim()).filter((x) => x && !/^[-*][ \t]/.test(x) && !/^Searched:/i.test(x) && !/^<!--.*-->$/.test(x))) out.push(`line "${l}" under ## Prior art is not a \`- \` bullet: every hit is one bullet row`)
+  const { rows: hits, stray } = split(body, (l) => KEY('Searched').test(l))
+  for (const l of stray) out.push(`line "${l}" under ## Prior art is not a \`- \` bullet: every hit is one bullet row`)
   if (!hits.length) out.push('## Prior art has no rows: one per hit (`<source> | reuse 1:1` or `<source> | not reused: <why>`), or one row `none found`')
   const none = hits.filter((h) => /^none found\b/i.test(h))
   if (none.length && hits.length > 1) out.push('`none found` stands alone; with hits, every hit gets its own row')
@@ -43,12 +59,15 @@ export function planProblems(text) {
     if (!nr) out.push(`row "${h}" ends with neither \`| reuse 1:1\` nor \`| not reused: <why>\``)
     else if (!why(nr[1])) out.push(`row "${h}" says not reused without a why`)
   }
-  const replaces = /^[ \t*_]*Replaces:[ \t*_]*(\S.*)$/im.exec(text)?.[1].trim()
+  const replaces = /^[ \t>*_-]*Replaces:[ \t*_]*(\S.*)$/im.exec(text)?.[1].trim()
   if (replaces && !/^none\b/i.test(replaces)) {
     const carried = section(text, 'Carried over')
-    const steps = carried === null ? [] : rows(carried)
+    const { rows: steps, stray: loose } = carried === null ? { rows: [], stray: [] } : split(carried, undefined, true)
+    for (const l of loose) out.push(`line "${l}" under ## Carried over is not a \`- \` bullet: every old step is one bullet row`)
     if (!steps.length) out.push('the plan names `Replaces:` and has no `## Carried over` rows: every step of the old recipe, `<step> | kept` or `<step> | dropped: <why>`')
     for (const s of steps) {
+      const step = s.split('|')[0].trim()
+      if (!step || PLACEHOLDER.test(step)) out.push(`carried-over row "${s}" names no step of the old recipe`)
       const verdict = s.split('|').slice(1).join('|').trim()
       if (/^kept\b/i.test(verdict)) continue
       const d = /^dropped:(.*)$/i.exec(verdict)
@@ -61,12 +80,13 @@ export function planProblems(text) {
 
 // The lock file before an expensive step (gate.md, Lock before an expensive step): `Lock: PASS`, `Reference:` and `Sheet:`
 // (the side-by-side sheet) as files that exist, and `Gate:` the verdict's link or path. base: the folder relative paths start from.
-export function lockProblems(text, { base = '.', exists = existsSync } = {}) {
+export function lockProblems(text, { base = '.', exists = isFile } = {}) {
   const out = []
-  const field = (k) => new RegExp(`^${k}:[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
-  if (!/^Lock:[ \t]*PASS[ \t]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
-  else if (/^Lock:[ \t]*(?!PASS[ \t]*$)\S/im.test(text)) out.push('a second `Lock:` line that is not PASS (Lock: FAIL or similar): one lock file holds one verdict')
-  if (field('Reference') && field('Reference') === field('Sheet')) out.push('Reference: and Sheet: name the same file: the sheet puts the result beside the reference')
+  const field = (k) => new RegExp(`^[ \\t>*_-]*${k}:(?:\\*\\*|__)?[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
+  if (!/^[ \t>*_-]*Lock:(?:\*\*|__)?[ \t]*PASS[ \t*_]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
+  else if (/^[ \t>*_-]*Lock:(?!(?:\*\*|__)?[ \t]*PASS[ \t*_]*$)(?:\*\*|__)?[ \t]*\S/im.test(text)) out.push('a second `Lock:` line that is not PASS (Lock: FAIL or similar): one lock file holds one verdict')
+  const same = (a, b) => a && b && normalize(a) === normalize(b)
+  if (same(field('Reference'), field('Sheet'))) out.push('Reference: and Sheet: name the same file: the sheet puts the result beside the reference')
   for (const k of ['Reference', 'Sheet']) {
     const v = field(k)
     if (!v || PLACEHOLDER.test(v)) { out.push(`no \`${k}:\` path`); continue }
@@ -74,7 +94,7 @@ export function lockProblems(text, { base = '.', exists = existsSync } = {}) {
     if (!exists(isAbsolute(v) ? v : join(base, v))) out.push(`${k}: ${v} not found`)
   }
   const g = field('Gate')
-  if (!g || PLACEHOLDER.test(g)) out.push('no `Gate:` line with the verdict\'s link or path')
+  if (!g || PLACEHOLDER.test(g) || /^(none|n\/a|-+|tbd|todo)\.?$/i.test(g)) out.push('no `Gate:` line with the verdict\'s link or path')
   return out
 }
 
@@ -82,7 +102,7 @@ export function lockProblems(text, { base = '.', exists = existsSync } = {}) {
 // unless --cheap "<why>" (a check strip, a test frame) says why it is not an expensive stage.
 export const expensiveJob = (cmd, opt) => !opt.cheap && (opt.expensive === true || /blender/i.test(cmd.join(' ')))
 const readOr = (p, readText) => { try { return readText(p) } catch { return null } }
-export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'utf8'), exists = existsSync } = {}) {
+export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'utf8'), exists = isFile } = {}) {
   if (!expensiveJob(cmd, opt)) return null
   const how = 'an expensive job (a render, simulation or bake) needs --plan <plan with ## Prior art> and --lock <LOCK.md with Lock: PASS> (gate.md, Lock before an expensive step); a check strip or test frame passes --cheap "<why>"'
   const miss = ['plan', 'lock'].filter((k) => !opt[k])

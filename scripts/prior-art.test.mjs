@@ -76,6 +76,48 @@ test('a lock without PASS, with a missing picture or without a verdict fails', (
   assert.match(lockProblems(LOCK.replace('side.png', 'ref.png'), { base: dir }).join('\n'), /same file/)
 })
 
+test('#827 F1: a dash or quoted Replaces line still demands the Carried over rows', () => {
+  assert.match(planProblems(`${PLAN}\n- Replaces: PROVEN.md:12`).join('\n'), /Carried over/)
+  assert.match(planProblems(`${PLAN}\n> Replaces: PROVEN.md:12`).join('\n'), /Carried over/)
+})
+test('#827 F2: carried-over lines that are not bullets or have no step are named', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n`
+  assert.deepEqual(planProblems(rep), [])
+  assert.match(planProblems(`${rep}2. bake at 24 fps | kept\n`).join('\n'), /bake at 24 fps.*not a `- ` bullet/)
+  assert.match(planProblems(`${rep}- | kept\n`).join('\n'), /names no step/)
+})
+test('#827 F3: Replaces, a wrapped bullet and a bold Searched line sit fine under Prior art', () => {
+  assert.deepEqual(planProblems(PLAN.replace('## Steps', 'Replaces: none\n## Steps')), [])
+  assert.deepEqual(planProblems(PLAN.replace('| reuse 1:1', '|\n  reuse 1:1')), [], 'indented continuation joins the bullet')
+  assert.deepEqual(planProblems(PLAN.replace('Searched:', '**Searched:**')), [])
+  assert.match(planProblems(PLAN.replace(/^Searched:.*$/m, '**Searched:** <files> for <keywords>')).join('\n'), /Searched:/)
+})
+test('#827 F4: an angle bracket pair inside a real why is not a template slot', () => {
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'stride <limit, needs >limit here')), [])
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<the why>')).join('\n'), /without a why/)
+})
+test('#827 F5: lock holes: bold FAIL line, a folder as Reference, ./ref.png vs ref.png, Gate: none', () => {
+  assert.match(lockProblems(`${LOCK}**Lock:** FAIL\n`, { base: dir }).join('\n'), /second `Lock:`/)
+  assert.match(lockProblems(LOCK.replace('ref.png', '.'), { base: dir }).join('\n'), /Reference: \. not found/)
+  assert.match(lockProblems(LOCK.replace('Sheet: side.png', 'Sheet: ./ref.png'), { base: dir }).join('\n'), /same file/)
+  assert.match(lockProblems(LOCK.replace(/^Gate:.*$/m, 'Gate: none'), { base: dir }).join('\n'), /Gate:/)
+  assert.deepEqual(lockProblems(LOCK.replace('Lock: PASS', '**Lock:** PASS'), { base: dir }), [])
+})
+
+test('#827 gate round 1: underscore paths, one-letter slots, wrapped steps, dashed second Lock', () => {
+  mkdirSync(join(dir, '_out'), { recursive: true }); writeFileSync(join(dir, '_out', 'side.png'), 'x'); writeFileSync(join(dir, 'gone.png'), 'x')
+  assert.deepEqual(lockProblems(LOCK.replace('Sheet: side.png', 'Sheet: _out/side.png'), { base: dir }), [], 'a leading underscore is part of the path')
+  assert.match(lockProblems(LOCK.replace('ref.png', '_gone.png'), { base: dir }).join('\n'), /_gone\.png not found/)
+  assert.deepEqual(lockProblems(LOCK.replace('Reference: ref.png', '**Reference:** ref.png'), { base: dir }), [])
+  assert.match(lockProblems(`${LOCK}- Lock: FAIL\n`, { base: dir }).join('\n'), /second `Lock:`/)
+  assert.match(lockProblems(`${LOCK}> Lock: FAIL\n`, { base: dir }).join('\n'), /second `Lock:`/)
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<x>')).join('\n'), /without a why/)
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. poses | kept\n`
+  assert.match(planProblems(`${rep}  2. bake | dropped:\n`).join('\n'), /bake.*not a `- ` bullet/, 'an indented step with its own verdict is not a wrap')
+  assert.match(planProblems(`${rep}\n    3. sim | dropped\n`).join('\n'), /sim.*not a `- ` bullet/, 'a blank line ends the wrap')
+  assert.deepEqual(planProblems(`${rep.replace('poses | kept', 'poses | dropped: the old\n  engine bakes itself')}`), [])
+})
+
 test('expensive: every Blender job and any job marked --expensive, unless --cheap names why', () => {
   assert.equal(expensiveJob(['blender.exe', '-b', 'x.blend', '-a'], {}), true)
   assert.equal(expensiveJob(['node', 'sim.mjs'], {}), false)
