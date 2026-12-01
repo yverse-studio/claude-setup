@@ -1,9 +1,9 @@
 // Run: node --test test/phone-verdict.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { phoneProblems } from '../scripts/phone-verdict.mjs'
+import { phoneProblems, loadMB } from '../scripts/phone-verdict.mjs'
 
-const OK = { webgl: true, firstFrame: true, fps: 30, firstLoadMB: 12, errors: [] }
+const OK = { webgl: true, firstFrame: true, walked: true, fps: 30, firstLoadMB: 12, unread: 0, errors: [] }
 
 test('a booting game inside the budget and above the fps floor has no problem', () => {
   assert.deepEqual(phoneProblems(OK), [])
@@ -23,4 +23,14 @@ test('a first load over 20 MB fails unless a streaming plan says what loads late
   assert.match(phoneProblems({ ...OK, firstLoadMB: 44 }, { streaming: '  ' }).join('\n'), /44 MB/)
   assert.match(phoneProblems({ ...OK, firstLoadMB: undefined }).join('\n'), /first load/, 'no measurement is not a pass')
   assert.deepEqual(phoneProblems({ ...OK, firstLoadMB: 20 }), [], 'exactly the budget passes')
+})
+test('the first-load sum counts every finished request and never turns an unreadable size into 0 MB', () => {
+  assert.deepEqual(loadMB(Array(44).fill(1e6)), { mb: 44, unread: 0 })
+  assert.deepEqual(loadMB([30e6]), { mb: 30, unread: 0 }, 'one big file')
+  assert.deepEqual(loadMB([5e6, NaN, undefined]), { mb: 5, unread: 2 })
+  assert.match(phoneProblems({ ...OK, unread: 2 }).join('\n'), /2 response sizes could not be read/)
+})
+test('a run in which nothing moved is no walking fps', () => {
+  assert.match(phoneProblems({ ...OK, walked: false }).join('\n'), /nothing moved while walking/)
+  assert.deepEqual(phoneProblems({ ...OK, walked: undefined }), [], 'an unknown walk is not blamed here; the boot catch reports a failed run')
 })
