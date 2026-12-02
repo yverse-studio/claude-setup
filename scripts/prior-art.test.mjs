@@ -200,3 +200,16 @@ test('#853: CRLF files and a bold Lock: PASS line pass', () => {
   assert.deepEqual(lockProblems(LOCK.replace('Lock: PASS', '**Lock: PASS**'), { base: dir }), [])
   assert.deepEqual(lockProblems(LOCK.replace(/\n/g, '\r\n'), { base: dir }), [])
 })
+test('#853 gate round 1: no verdict spelling or row above lets an indented step or hit slip into the row above', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n`
+  assert.match(planProblems(`${rep}  2. bake | dropped\n`).join('\n'), /2\. bake.*not a `- ` bullet/, 'dropped without colon')
+  assert.match(planProblems(`${rep}  2. bake | keep\n`).join('\n'), /2\. bake.*not a `- ` bullet/, 'mistyped verdict')
+  assert.match(planProblems(`${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses\n  2. bake at 24 fps | kept\n`).join('\n'), /bake at 24 fps.*not a `- ` bullet/, 'step 1 has no verdict of its own')
+  const none = PLAN.replace(/^- .*\n?/gm, '').replace('## Steps', '- none found\n  PIPE.md:3 bake | not reused:\n## Steps')
+  assert.match(planProblems(none).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/, 'a hit under none found')
+})
+test('#853 gate round 1: a verdict word of the other list or a bracket pair in a why stays text', () => {
+  assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (old | kept) variants differ')), [])
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'needs <limit >limit here')), [])
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'stride a <b > c holds')), [])
+})

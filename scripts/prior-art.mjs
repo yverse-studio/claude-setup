@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
-const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>|<[a-z][\w -]*[ \t]>/i // a template slot like <why>, <the why> or <why >; `stride <2 m` and `<limit, needs >limit` are real text
+const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>|<[a-z][\w -]*[ \t]>(?=[ \t]*$|[.,;:)])/i // a template slot like <why>, <the why> or <why >; `stride <2 m` and `<limit, needs >limit` are real text
 const section = (text, name) => {
   const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
   if (!m) return null
@@ -21,7 +21,11 @@ const section = (text, name) => {
 const BULLET = /^[-*][ \t]/
 // Rows are bullets; an indented line right under a bullet is its wrapped continuation. `stray` are the other non-empty lines.
 const KEY = (k) => new RegExp(`^[ \\t>*_-]*${k}:`, 'i') // a key line in any dress: `Replaces:`, `**Replaces:**`, `- Replaces:`, `> Replaces:`
-const VERDICT = /\|[ \t]*(?:reuse 1:1|not reused:|kept|dropped:)/i // a hit or step with its own verdict
+// An indented hit or step with its own verdict is a second one, not a wrap; a pipe inside a wrapped why stays in the why.
+const HIT_VERDICT = /\|[ \t]*(?:reuse|not reused)\b/i, STEP_VERDICT = /\|[ \t]*(?:keep|kept|drop|dropped)\b/i
+// Carried over is strict: any indented line with a step verdict is a step. Prior art: a line with a hit verdict is a hit when the row above
+// has a verdict (a pipe) or is `none found`; a source wrapped before its verdict still joins its row.
+const ownLine = (l, above, steps) => steps ? STEP_VERDICT.test(l) : HIT_VERDICT.test(l) && (above.includes('|') || /^none found\b/i.test(above))
 const split = (body, skip = () => false, steps = false) => {
   const rows = [], stray = []
   let open = false // a wrapped line joins only the bullet right above it, never across a blank line
@@ -31,7 +35,7 @@ const split = (body, skip = () => false, steps = false) => {
     if (/^<!--.*-->$/.test(l) || skip(l)) continue
     const header = KEY('Replaces').test(l) && !(steps && l.includes('|')) // under Carried over a `Replaces:` bullet with a verdict is a step
     if (BULLET.test(l) && !header) { rows.push(l.replace(/^[-*][ \t]+/, '')); open = true }
-    else if (/^[ \t]/.test(raw) && open && !header && !(rows[rows.length - 1].includes('|') && VERDICT.test(l))) rows[rows.length - 1] += ` ${l}` // an indented hit or step with its own verdict is a second one, not a wrap; a pipe in a wrapped why stays in the why
+    else if (/^[ \t]/.test(raw) && open && !header && !ownLine(l, rows[rows.length - 1], steps)) rows[rows.length - 1] += ` ${l}`
     else if (!header) stray.push(l)
   }
   return { rows, stray }
