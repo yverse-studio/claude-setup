@@ -3,10 +3,12 @@ export const BUDGET_MB = 20 // first-load budget (game-3d, Asset budgets)
 export const FPS_FLOOR = 20 // lowest fps over 10 s of walking on the phone profile (iPhone 13 in SwiftShader, so a floor, not a target)
 
 // A frame is drawn when the canvas shows more than one colour (a flat canvas is a clear, not a frame); the colours are
-// sampled by phone.mjs from a screenshot of the canvas alone, HUD hidden. `samples` is a list of "r,g,b,a" strings.
-export const distinctColours = (samples) => new Set(samples).size
+// sampled by phone.mjs from a screenshot of the game's canvas alone, HUD hidden, in side x side cells. The outer `inset` cells
+// are skipped: a border, a rounded corner or a rotated wrapper tints the edge of a blank canvas, never its middle.
+export const distinctColours = (samples, side = 24, inset = 3) =>
+  new Set(samples.filter((_, i) => { const r = Math.floor(i / side), c = i % side; return r >= inset && r < side - inset && c >= inset && c < side - inset })).size
 
-// Walking moved the player: compare the `player` of render_game_to_text before and after, else the whole text minus nothing known.
+// Walking moved the player: compare the `player` of render_game_to_text before and after, else the whole text.
 export function moved(before, after) {
   if (typeof before !== 'string' || typeof after !== 'string') return false
   try {

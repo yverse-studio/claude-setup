@@ -36,9 +36,13 @@ try {
   Object.assign(result, { firstLoadMB: loadMB(sizes).mb, unread: loadMB(sizes).unread })
   result.webgl = await page.evaluate(() => !!window.__phoneGl && !window.__phoneGl.isContextLost())
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  // First frame: a screenshot of the canvas alone (everything else hidden), sampled in 24 x 24 cells; one colour is a clear, not a frame.
-  const style = await page.addStyleTag({ content: '* { visibility: hidden !important } canvas { visibility: visible !important }' })
-  const canvas = await page.$('canvas')
+  // First frame: a screenshot of the game's own canvas (the one whose WebGL context was recorded, not the first <canvas> in the DOM)
+  // alone, everything else hidden and its border, radius and CSS background stripped, sampled in 24 x 24 cells with the outer
+  // ring skipped (distinctColours); one colour is a clear, not a frame.
+  const gl = await page.evaluateHandle(() => window.__phoneGl?.canvas)
+  const canvas = gl.asElement()
+  await canvas?.evaluate((n) => n.setAttribute('data-phone-canvas', ''))
+  const style = await page.addStyleTag({ content: '* { visibility: hidden !important } [data-phone-canvas] { visibility: visible !important; border: 0 !important; border-radius: 0 !important; background: none !important; outline: 0 !important; box-shadow: none !important }' })
   const shot = canvas ? await canvas.screenshot().catch(() => null) : null
   await style.evaluate((n) => n.remove())
   const samples = shot ? await page.evaluate(async (b64) => {
@@ -73,5 +77,5 @@ try {
 }
 
 const problems = phoneProblems(result, { maxMB, minFps, streaming })
-console.log(JSON.stringify({ ...result, streaming: streaming || undefined, problems }))
+console.log(JSON.stringify({ ...result, streaming: streaming || undefined, maxMB: maxMB === BUDGET_MB ? undefined : maxMB, minFps: minFps === FPS_FLOOR ? undefined : minFps, problems })) // a changed budget or floor is named, so a verdict cannot hide a loosened bar
 if (problems.length) process.exit(1)
