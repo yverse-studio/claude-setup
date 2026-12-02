@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
-const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>/i // a template slot like <why> or <the why>; `stride <2 m` and `<limit, needs >limit` are real text
+const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>|<[a-z][\w -]*[ \t]>(?=[ \t]*$|[.,;:)])/i // a template slot like <why>, <the why> or <why >; `stride <2 m` and `<limit, needs >limit` are real text
 const section = (text, name) => {
   const m = new RegExp(`^##[ \\t]+${name}[ \\t]*$`, 'im').exec(text)
   if (!m) return null
@@ -21,6 +21,12 @@ const section = (text, name) => {
 const BULLET = /^[-*][ \t]/
 // Rows are bullets; an indented line right under a bullet is its wrapped continuation. `stray` are the other non-empty lines.
 const KEY = (k) => new RegExp(`^[ \\t>*_-]*${k}:`, 'i') // a key line in any dress: `Replaces:`, `**Replaces:**`, `- Replaces:`, `> Replaces:`
+// An indented line with a pipe of its own is a second hit or step, not a wrap, whatever its verdict spells (a guard that lists accepted
+// spellings fails open on the next one). A pipe inside (...), [...] or `...` stays in the why: `bakes itself (cache | disk)`.
+// Carried over is strict: always. Prior art: when the row above has a verdict (a pipe) or is `none found`; a source wrapped
+// before its verdict still joins its row.
+const barePipe = (l) => l.replace(/\([^()]*\)|\[[^\[\]]*\]|`[^`]*`/g, '').includes('|')
+const ownLine = (l, above, steps) => barePipe(l) && (steps || above.includes('|') || /^none found\b/i.test(above))
 const split = (body, skip = () => false, steps = false) => {
   const rows = [], stray = []
   let open = false // a wrapped line joins only the bullet right above it, never across a blank line
@@ -28,9 +34,10 @@ const split = (body, skip = () => false, steps = false) => {
     const l = raw.trim()
     if (!l) { open = false; continue }
     if (/^<!--.*-->$/.test(l) || skip(l)) continue
-    if (BULLET.test(l) && !KEY('Replaces').test(l)) { rows.push(l.replace(/^[-*][ \t]+/, '')); open = true }
-    else if (/^[ \t]/.test(raw) && open && !KEY('Replaces').test(l) && !(steps && l.includes('|'))) rows[rows.length - 1] += ` ${l}` // a step with its own verdict is a second step, not a wrap
-    else if (!KEY('Replaces').test(l)) stray.push(l)
+    const header = KEY('Replaces').test(l) && !(steps && l.includes('|')) // under Carried over a `Replaces:` bullet with a verdict is a step
+    if (BULLET.test(l) && !header) { rows.push(l.replace(/^[-*][ \t]+/, '')); open = true }
+    else if (/^[ \t]/.test(raw) && open && !header && !ownLine(l, rows[rows.length - 1], steps)) rows[rows.length - 1] += ` ${l}`
+    else if (!header) stray.push(l)
   }
   return { rows, stray }
 }

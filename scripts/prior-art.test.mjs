@@ -173,3 +173,52 @@ test('render-queue passes plan, lock, cheap and expensive from the job JSON to l
   assert.deepEqual(a.slice(a.indexOf('--plan'), a.indexOf('--')), ['--plan', 'P.md', '--lock', 'L.md', '--expensive'])
   assert.deepEqual(jobArgs({ name: 'n', cmd: ['x'], cheap: 'strip' }).slice(-4), ['--cheap', 'strip', '--', 'x'])
 })
+
+test('#853: an indented hit with its own verdict under Prior art is its own line, not a wrap of the row above', () => {
+  const two = PLAN.replace('| reuse 1:1', '| reuse 1:1\n  PIPE.md:3 bake | not reused:')
+  assert.match(planProblems(two).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/)
+  assert.match(planProblems(PLAN.replace('| reuse 1:1', '| reuse 1:1\n  PIPE.md:3 bake | reuse 1:1')).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/)
+})
+test('#853: a pipe inside a wrapped why stays part of the why, in Prior art and in Carried over', () => {
+  assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (feet | hips) differ')), [])
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n- 2. bake at 24 fps | dropped: the new engine\n  bakes itself (cache | disk)\n`
+  assert.deepEqual(planProblems(rep), [])
+  assert.match(planProblems(`${rep}  3. hold | kept\n`).join('\n'), /3\. hold.*not a `- ` bullet/, 'a second step with its own verdict is still its own line')
+})
+test('#853: `<why >` with a space is still a template slot', () => {
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<why >')).join('\n'), /without a why/)
+  assert.match(planProblems(PLAN.replace('a run, not a walk; different stride', '<the why >')).join('\n'), /without a why/)
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'needs <limit, x >limit here')), [])
+})
+test('#853: a carried-over step that starts with Replaces: and has a verdict is judged, not dropped', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- Replaces: the old bake | kept\n- Replaces: the old key set | dropped:\n`
+  assert.match(planProblems(rep).join('\n'), /Replaces: the old key set.*without a why/)
+  assert.deepEqual(planProblems(`${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- Replaces: PROVEN.md:12\n- 1. key poses | kept\n`), [], 'a bare header line is no step')
+})
+test('#853: CRLF files and a bold Lock: PASS line pass', () => {
+  assert.deepEqual(planProblems(PLAN.replace(/\n/g, '\r\n')), [])
+  assert.deepEqual(lockProblems(LOCK.replace('Lock: PASS', '**Lock: PASS**'), { base: dir }), [])
+  assert.deepEqual(lockProblems(LOCK.replace(/\n/g, '\r\n'), { base: dir }), [])
+})
+test('#853 gate round 1: no verdict spelling or row above lets an indented step or hit slip into the row above', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n`
+  assert.match(planProblems(`${rep}  2. bake | dropped\n`).join('\n'), /2\. bake.*not a `- ` bullet/, 'dropped without colon')
+  assert.match(planProblems(`${rep}  2. bake | keep\n`).join('\n'), /2\. bake.*not a `- ` bullet/, 'mistyped verdict')
+  assert.match(planProblems(`${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses\n  2. bake at 24 fps | kept\n`).join('\n'), /bake at 24 fps.*not a `- ` bullet/, 'step 1 has no verdict of its own')
+  const none = PLAN.replace(/^- .*\n?/gm, '').replace('## Steps', '- none found\n  PIPE.md:3 bake | not reused:\n## Steps')
+  assert.match(planProblems(none).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/, 'a hit under none found')
+})
+test('#853 gate round 1: a verdict word of the other list or a bracket pair in a why stays text', () => {
+  assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (old | kept) variants differ')), [])
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'needs <limit >limit here')), [])
+  assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'stride a <b > c holds')), [])
+})
+test('#853 gate round 2: any indented line with its own pipe is its own line, whatever the verdict spells', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n`
+  for (const v of ['later', 'drops', 'removed: not needed now', 'skipped', '?', '<kept or dropped>', '**dropped:**', '_kept_'])
+    assert.match(planProblems(`${rep}  2. bake | ${v}\n`).join('\n'), /2\. bake.*not a `- ` bullet/, `carried over: ${v}`)
+  for (const v of ['maybe', 'reused', 'not reuse:', 'no', '**not reused:**', 'not  reused:'])
+    assert.match(planProblems(PLAN.replace('| reuse 1:1', `| reuse 1:1\n  PIPE.md:3 bake | ${v}`)).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/, `prior art: ${v}`)
+  assert.match(planProblems(PLAN.replace(/^- .*\n?/gm, '').replace('## Steps', '- none found\n  PIPE.md:3 bake | maybe\n## Steps')).join('\n'), /PIPE\.md:3 bake/)
+  assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (old | kept) and `a | b` and [x | y] differ')), [], 'a pipe inside brackets or backticks is text')
+})
