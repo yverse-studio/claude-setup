@@ -47,14 +47,16 @@ try {
   const saved = await canvas?.evaluate((n) => {
     const old = n.getAttribute('style')
     n.setAttribute('data-phone-canvas', '')
-    const pin = { visibility: 'visible', position: 'fixed', inset: '0', width: '100vw', height: '100vh', margin: '0', 'max-width': 'none', 'max-height': 'none', 'z-index': '2147483647', opacity: '1', border: '0', 'border-radius': '0', background: 'none', outline: '0', 'box-shadow': 'none', transform: 'none', translate: 'none', rotate: 'none', scale: 'none' }
+    const pin = { visibility: 'visible', position: 'fixed', inset: '0', width: '100vw', height: '100vh', margin: '0', 'max-width': 'none', 'max-height': 'none', 'z-index': '2147483647', opacity: '1', border: '0', 'border-radius': '0', background: 'none', outline: '0', 'box-shadow': 'none', transform: 'none', translate: 'none', rotate: 'none', scale: 'none', transition: 'none', animation: 'none' }
     for (const [k, v] of Object.entries(pin)) n.style.setProperty(k, v, 'important')
     return old
   })
-  const style = await page.addStyleTag({ content: '* { visibility: hidden !important; transform: none !important; rotate: none !important; scale: none !important; translate: none !important } html, body { background: none !important }' })
-  const shot = canvas ? await page.screenshot().catch(() => null) : null
+  const style = await page.addStyleTag({ content: '* { visibility: hidden !important; transform: none !important; rotate: none !important; scale: none !important; translate: none !important; transition: none !important; animation: none !important; will-change: auto !important; contain: none !important; filter: none !important; perspective: none !important } html, body { background: none !important }' })
+  // fail closed: a canvas that does not cover the viewport lets page background into the shot, so no shot is taken
+  const covers = await canvas?.evaluate((n) => { const r = n.getBoundingClientRect(); return r.left <= 0.5 && r.top <= 0.5 && r.right >= document.documentElement.clientWidth - 0.5 && r.bottom >= document.documentElement.clientHeight - 0.5 })
+  const shot = canvas && covers ? await page.screenshot().catch(() => null) : null
   await style.evaluate((n) => n.remove())
-  await canvas?.evaluate((n, old) => { n.removeAttribute('data-phone-canvas'); old === null ? n.removeAttribute('style') : n.setAttribute('style', old) }, saved)
+  await canvas?.evaluate((n, old) => { n.removeAttribute('data-phone-canvas'); old ? n.setAttribute('style', old) : n.removeAttribute('style') }, saved)
   const samples = shot ? await page.evaluate(async (b64) => {
     const img = new Image()
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}` })
