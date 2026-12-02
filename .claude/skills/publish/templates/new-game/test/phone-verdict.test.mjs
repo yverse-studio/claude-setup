@@ -46,7 +46,7 @@ test('a frame needs more than one colour; walking needs the player to move', () 
   assert.equal(moved(undefined, text(0, 20)), false)
   assert.equal(moved('a', 'b'), true, 'a text without a player field compares as a whole')
 })
-test('#855: a border, a rounded corner or a rotated wrapper does not make a blank canvas a frame', () => {
+test('#855: a coloured edge (border, rounded corner) does not make a blank canvas a frame', () => {
   const ring = Array.from({ length: 576 }, (_, i) => { const r = Math.floor(i / 24), c = i % 24; return r < 2 || c < 2 || r > 21 || c > 21 ? `${r},${c},9,255` : '0,0,0,255' })
   assert.equal(distinctColours(ring), 1, 'a blank middle inside a coloured edge is still blank')
   const drawn = ring.map((v, i) => (i === 10 * 24 + 10 ? '200,10,10,255' : v))

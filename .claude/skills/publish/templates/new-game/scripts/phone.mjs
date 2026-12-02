@@ -21,7 +21,7 @@ try {
     const get = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
       const ctx = get.call(this, type, ...rest)
-      if (ctx && /webgl/.test(type)) window.__phoneGl = ctx
+      if (ctx && /webgl/.test(type)) (window.__phoneGls ??= []).push(ctx)
       return ctx
     }
   })
@@ -34,15 +34,16 @@ try {
   await page.waitForFunction(() => window.__gameReady === true, null, { timeout: 60_000 })
   const sizes = await Promise.all(pending) // what a player waits for: everything finished up to the ready flag
   Object.assign(result, { firstLoadMB: loadMB(sizes).mb, unread: loadMB(sizes).unread })
-  result.webgl = await page.evaluate(() => !!window.__phoneGl && !window.__phoneGl.isContextLost())
+  result.webgl = await page.evaluate(() => (window.__phoneGls ?? []).some((g) => !g.isContextLost()))
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  // First frame: a screenshot of the game's own canvas (the one whose WebGL context was recorded, not the first <canvas> in the DOM)
-  // alone, everything else hidden and its border, radius and CSS background stripped, sampled in 24 x 24 cells with the outer
+  // First frame: a screenshot of the game's own canvas (the largest attached one with a recorded WebGL context, not the first <canvas> in the DOM)
+  // alone, everything else hidden, transforms of its wrappers undone (a rotated wrapper would put page background in the corners) and its border, radius and CSS background stripped, sampled in 24 x 24 cells with the outer
   // ring skipped (distinctColours); one colour is a clear, not a frame.
-  const gl = await page.evaluateHandle(() => window.__phoneGl?.canvas)
+  // the largest attached canvas among the recorded WebGL contexts: a probe or minimap context made later is not the game
+  const gl = await page.evaluateHandle(() => (window.__phoneGls ?? []).map((g) => g.canvas).filter((c) => c.isConnected).sort((a, b) => b.width * b.height - a.width * a.height)[0])
   const canvas = gl.asElement()
   await canvas?.evaluate((n) => n.setAttribute('data-phone-canvas', ''))
-  const style = await page.addStyleTag({ content: '* { visibility: hidden !important } [data-phone-canvas] { visibility: visible !important; border: 0 !important; border-radius: 0 !important; background: none !important; outline: 0 !important; box-shadow: none !important }' })
+  const style = await page.addStyleTag({ content: '* { visibility: hidden !important; transform: none !important; rotate: none !important; scale: none !important } [data-phone-canvas] { visibility: visible !important; border: 0 !important; border-radius: 0 !important; background: none !important; outline: 0 !important; box-shadow: none !important }' })
   const shot = canvas ? await canvas.screenshot().catch(() => null) : null
   await style.evaluate((n) => n.remove())
   const samples = shot ? await page.evaluate(async (b64) => {

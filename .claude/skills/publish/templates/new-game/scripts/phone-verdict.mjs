@@ -4,7 +4,7 @@ export const FPS_FLOOR = 20 // lowest fps over 10 s of walking on the phone prof
 
 // A frame is drawn when the canvas shows more than one colour (a flat canvas is a clear, not a frame); the colours are
 // sampled by phone.mjs from a screenshot of the game's canvas alone, HUD hidden, in side x side cells. The outer `inset` cells
-// are skipped: a border, a rounded corner or a rotated wrapper tints the edge of a blank canvas, never its middle.
+// are skipped: a border or a rounded corner tints the edge of a blank canvas, never its middle (phone.mjs undoes wrapper transforms, so a rotation adds no page background to the shot).
 export const distinctColours = (samples, side = 24, inset = 3) =>
   new Set(samples.filter((_, i) => { const r = Math.floor(i / side), c = i % side; return r >= inset && r < side - inset && c >= inset && c < side - inset })).size
 
