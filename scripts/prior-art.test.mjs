@@ -213,3 +213,12 @@ test('#853 gate round 1: a verdict word of the other list or a bracket pair in a
   assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'needs <limit >limit here')), [])
   assert.deepEqual(planProblems(PLAN.replace('a run, not a walk; different stride', 'stride a <b > c holds')), [])
 })
+test('#853 gate round 2: any indented line with its own pipe is its own line, whatever the verdict spells', () => {
+  const rep = `${PLAN}\nReplaces: PROVEN.md:12\n## Carried over\n- 1. key poses | kept\n`
+  for (const v of ['later', 'drops', 'removed: not needed now', 'skipped', '?', '<kept or dropped>', '**dropped:**', '_kept_'])
+    assert.match(planProblems(`${rep}  2. bake | ${v}\n`).join('\n'), /2\. bake.*not a `- ` bullet/, `carried over: ${v}`)
+  for (const v of ['maybe', 'reused', 'not reuse:', 'no', '**not reused:**', 'not  reused:'])
+    assert.match(planProblems(PLAN.replace('| reuse 1:1', `| reuse 1:1\n  PIPE.md:3 bake | ${v}`)).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/, `prior art: ${v}`)
+  assert.match(planProblems(PLAN.replace(/^- .*\n?/gm, '').replace('## Steps', '- none found\n  PIPE.md:3 bake | maybe\n## Steps')).join('\n'), /PIPE\.md:3 bake/)
+  assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (old | kept) and `a | b` and [x | y] differ')), [], 'a pipe inside brackets or backticks is text')
+})

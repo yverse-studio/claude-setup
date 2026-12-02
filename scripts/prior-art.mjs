@@ -21,11 +21,12 @@ const section = (text, name) => {
 const BULLET = /^[-*][ \t]/
 // Rows are bullets; an indented line right under a bullet is its wrapped continuation. `stray` are the other non-empty lines.
 const KEY = (k) => new RegExp(`^[ \\t>*_-]*${k}:`, 'i') // a key line in any dress: `Replaces:`, `**Replaces:**`, `- Replaces:`, `> Replaces:`
-// An indented hit or step with its own verdict is a second one, not a wrap; a pipe inside a wrapped why stays in the why.
-const HIT_VERDICT = /\|[ \t]*(?:reuse|not reused)\b/i, STEP_VERDICT = /\|[ \t]*(?:keep|kept|drop|dropped)\b/i
-// Carried over is strict: any indented line with a step verdict is a step. Prior art: a line with a hit verdict is a hit when the row above
-// has a verdict (a pipe) or is `none found`; a source wrapped before its verdict still joins its row.
-const ownLine = (l, above, steps) => steps ? STEP_VERDICT.test(l) : HIT_VERDICT.test(l) && (above.includes('|') || /^none found\b/i.test(above))
+// An indented line with a pipe of its own is a second hit or step, not a wrap, whatever its verdict spells (a guard that lists accepted
+// spellings fails open on the next one). A pipe inside (...), [...] or `...` stays in the why: `bakes itself (cache | disk)`.
+// Carried over is strict: always. Prior art: when the row above has a verdict (a pipe) or is `none found`; a source wrapped
+// before its verdict still joins its row.
+const barePipe = (l) => l.replace(/\([^()]*\)|\[[^\[\]]*\]|`[^`]*`/g, '').includes('|')
+const ownLine = (l, above, steps) => barePipe(l) && (steps || above.includes('|') || /^none found\b/i.test(above))
 const split = (body, skip = () => false, steps = false) => {
   const rows = [], stray = []
   let open = false // a wrapped line joins only the bullet right above it, never across a blank line
