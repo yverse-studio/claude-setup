@@ -39,10 +39,20 @@ test('negative sizes (cache hit, service worker) are unread, never subtracted', 
 })
 test('a frame needs more than one colour; walking needs the player to move', () => {
   assert.equal(distinctColours(Array(576).fill('0,0,0,255')), 1, 'a cleared canvas is flat')
-  assert.equal(distinctColours([...Array(575).fill('0,0,0,255'), '9,9,12,255']), 2, 'a dim triangle on near-black is a frame')
+  assert.equal(distinctColours(Array.from({ length: 576 }, (_, i) => (i === 12 * 24 + 12 ? '9,9,12,255' : '0,0,0,255'))), 2, 'a dim triangle on near-black is a frame')
   const text = (x, t) => JSON.stringify({ mode: 'playing', timeLeft: t, player: { x, z: 0 } })
   assert.equal(moved(text(0, 30), text(4, 20)), true)
   assert.equal(moved(text(0, 30), text(0, 20)), false, 'a ticking clock is not walking')
   assert.equal(moved(undefined, text(0, 20)), false)
   assert.equal(moved('a', 'b'), true, 'a text without a player field compares as a whole')
+})
+test('#855: a coloured edge (border, rounded corner) does not make a blank canvas a frame', () => {
+  const ring = Array.from({ length: 576 }, (_, i) => { const r = Math.floor(i / 24), c = i % 24; return r < 2 || c < 2 || r > 21 || c > 21 ? `${r},${c},9,255` : '0,0,0,255' })
+  assert.equal(distinctColours(ring), 1, 'a blank middle inside a coloured edge is still blank')
+  const drawn = ring.map((v, i) => (i === 10 * 24 + 10 ? '200,10,10,255' : v))
+  assert.equal(distinctColours(drawn), 2, 'a mark in the middle is a frame')
+})
+test('#855: a canvas that could not be pinned says so instead of "no first frame drawn"', () => {
+  assert.match(phoneProblems({ ...OK, firstFrame: false, covered: false }).join('\n'), /could not be pinned/)
+  assert.match(phoneProblems({ ...OK, firstFrame: false }).join('\n'), /no first frame drawn/)
 })
