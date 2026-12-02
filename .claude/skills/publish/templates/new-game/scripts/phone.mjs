@@ -36,16 +36,25 @@ try {
   Object.assign(result, { firstLoadMB: loadMB(sizes).mb, unread: loadMB(sizes).unread })
   result.webgl = await page.evaluate(() => (window.__phoneGls ?? []).some((g) => !g.isContextLost()))
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  // First frame: a screenshot of the game's own canvas (the largest attached one with a recorded WebGL context, not the first <canvas> in the DOM)
-  // alone, everything else hidden, transforms of its wrappers undone (a rotated wrapper would put page background in the corners) and its border, radius and CSS background stripped, sampled in 24 x 24 cells with the outer
+  // First frame: a screenshot of the game's own canvas alone. The canvas is the largest on-screen one among the recorded WebGL contexts
+  // (a probe or minimap context made later is not the game, not the first <canvas> in the DOM) and is pinned over the whole viewport
+  // with inline !important styles, wrapper transforms undone, page backgrounds off and its own border, radius and background stripped:
+  // no wrapper, rotation, scale or page background can reach the shot (gate rounds of #860). Sampled in 24 x 24 cells with the outer
   // ring skipped (distinctColours); one colour is a clear, not a frame.
-  // the largest attached canvas among the recorded WebGL contexts: a probe or minimap context made later is not the game
-  const gl = await page.evaluateHandle(() => (window.__phoneGls ?? []).map((g) => g.canvas).filter((c) => c.isConnected).sort((a, b) => b.width * b.height - a.width * a.height)[0])
+  const gl = await page.evaluateHandle(() => (window.__phoneGls ?? []).map((g) => g.canvas).filter((c) => c.isConnected)
+    .sort((a, b) => { const r = (c) => c.getBoundingClientRect(); return r(b).width * r(b).height - r(a).width * r(a).height })[0])
   const canvas = gl.asElement()
-  await canvas?.evaluate((n) => n.setAttribute('data-phone-canvas', ''))
-  const style = await page.addStyleTag({ content: '* { visibility: hidden !important; transform: none !important; rotate: none !important; scale: none !important } [data-phone-canvas] { visibility: visible !important; border: 0 !important; border-radius: 0 !important; background: none !important; outline: 0 !important; box-shadow: none !important }' })
-  const shot = canvas ? await canvas.screenshot().catch(() => null) : null
+  const saved = await canvas?.evaluate((n) => {
+    const old = n.getAttribute('style')
+    n.setAttribute('data-phone-canvas', '')
+    const pin = { visibility: 'visible', position: 'fixed', inset: '0', width: '100vw', height: '100vh', margin: '0', 'max-width': 'none', 'max-height': 'none', 'z-index': '2147483647', opacity: '1', border: '0', 'border-radius': '0', background: 'none', outline: '0', 'box-shadow': 'none', transform: 'none', translate: 'none', rotate: 'none', scale: 'none' }
+    for (const [k, v] of Object.entries(pin)) n.style.setProperty(k, v, 'important')
+    return old
+  })
+  const style = await page.addStyleTag({ content: '* { visibility: hidden !important; transform: none !important; rotate: none !important; scale: none !important; translate: none !important } html, body { background: none !important }' })
+  const shot = canvas ? await page.screenshot().catch(() => null) : null
   await style.evaluate((n) => n.remove())
+  await canvas?.evaluate((n, old) => { n.removeAttribute('data-phone-canvas'); old === null ? n.removeAttribute('style') : n.setAttribute('style', old) }, saved)
   const samples = shot ? await page.evaluate(async (b64) => {
     const img = new Image()
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}` })
