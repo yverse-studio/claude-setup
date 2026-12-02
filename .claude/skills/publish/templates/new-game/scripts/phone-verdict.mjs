@@ -30,7 +30,8 @@ export function loadMB(sizes) {
 export function phoneProblems(result, { maxMB = BUDGET_MB, minFps = FPS_FLOOR, streaming = '' } = {}) {
   const out = []
   if (!result.webgl) out.push('WebGL is not up on the phone profile')
-  if (!result.firstFrame) out.push('no first frame drawn')
+  if (result.covered === false) out.push('the game canvas could not be pinned over the viewport (an iframe, or a wrapper that contains fixed children), so the first frame was not read')
+  else if (!result.firstFrame) out.push('no first frame drawn')
   if (result.walked === false) out.push('nothing moved while walking: no __playInput / render_game_to_text hook, a menu or an ended round, so the fps is not a walking fps')
   if (result.unread > 0) out.push(`${result.unread} response sizes could not be read: the first-load MB is not measured`)
   for (const e of result.errors ?? []) out.push(`console error: ${e}`)

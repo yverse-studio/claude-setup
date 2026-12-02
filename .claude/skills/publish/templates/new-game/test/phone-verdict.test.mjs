@@ -52,3 +52,7 @@ test('#855: a coloured edge (border, rounded corner) does not make a blank canva
   const drawn = ring.map((v, i) => (i === 10 * 24 + 10 ? '200,10,10,255' : v))
   assert.equal(distinctColours(drawn), 2, 'a mark in the middle is a frame')
 })
+test('#855: a canvas that could not be pinned says so instead of "no first frame drawn"', () => {
+  assert.match(phoneProblems({ ...OK, firstFrame: false, covered: false }).join('\n'), /could not be pinned/)
+  assert.match(phoneProblems({ ...OK, firstFrame: false }).join('\n'), /no first frame drawn/)
+})
