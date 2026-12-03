@@ -36,6 +36,8 @@ A project lists its docs per type in `PREGATE-DOCS.md` at the root of its projec
 
 Reviewers run after code; `security-reviewer` on auth, payments and user input (moved here from `CLAUDE.md`, S11a).
 
+**While GitHub Actions cannot run (minutes or billing out, the job "was not started").** yskills' decision "lokal reicht": check 1 passes on a local run of exactly the commands the repo's `.github/workflows/ci.yml` runs, on the head SHA, plus a green `Workers Builds: <worker>`. The gate quotes the commands and their result in the merge comment ("CI not started: billing; local run green: ..."). A job that started and failed is still red. Paying for minutes is yskills' call, never a blocker.
+
 ## Gate size
 
 The PR's size decides which checks run; the headline names it: `Gate 5/5 (S, round <n>)`.
