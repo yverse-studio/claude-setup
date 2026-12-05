@@ -99,7 +99,7 @@ the fps over 10 s of walking there, and the first-load MB against `game-3d` (Per
 line or a failed boot is a FAIL, as is a game PR that changes play with no playtest report on its commit. A first load over 20 MB
 with no streaming plan (what loads after first play, named in the PR) is a FAIL, and so is an fps under the floor of 20 on the phone profile
 (a floor on SwiftShader, not a target). The three lines are the output of `npm run phone` (`publish/templates/new-game`, `scripts/phone.mjs`;
-an older game copies it). [guard: test .claude/skills/publish/templates/new-game/test/phone-verdict.test.mjs, scripts/new-project.test.mjs] A game PR that adds a player-facing system (people, vehicles, crowd, camera, weather) under `Level: n/a` is a FAIL at
+an older game copies it). [guard: tests .claude/skills/publish/templates/new-game/test/phone-verdict.test.mjs and phone-frame.test.mjs (real Chromium fixtures in CI), scripts/new-project.test.mjs] A game PR that adds a player-facing system (people, vehicles, crowd, camera, weather) under `Level: n/a` is a FAIL at
 the gate whatever its size: the brief check cannot tell, the gate can ([`TEAMS.md`](../../../docs/TEAMS.md), A level). [advisory]
 
 ## Scored gates (the score rule)
