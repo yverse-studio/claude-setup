@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectFromBranch, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
@@ -205,8 +205,10 @@ test('a game project is a static Vite + three.js Worker without a database or lo
   assert.equal(pkg.scripts.play, 'node scripts/play.mjs')
   assert.equal(pkg.scripts.shots, 'node scripts/shots.mjs')
   assert.equal(pkg.scripts.phone, 'node scripts/phone.mjs')
-  for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
+  for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'scripts/phone-frame.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
   assert.ok(pkg.devDependencies['playwright-core'])
+  // A game's check (`node --test test/*.test.mjs`, vitest) and its Workers Builds have no Chromium: no browser test may sit in that glob (#861).
+  for (const f of readdirSync(join(dir, 'test')).filter((n) => n.endsWith('.test.mjs'))) assert.ok(!/chromium|launch\(/.test(readFileSync(join(dir, 'test', f), 'utf8')), `test/${f} needs a browser, so it breaks the game's check`)
   rmSync(dir, { recursive: true, force: true })
 })
 
