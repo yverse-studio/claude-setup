@@ -145,7 +145,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
   (`scripts/play.mjs` + `scripts/lib.mjs`, copy all three into an older game; the url comes first; a Worker Preview or the live url plays as is, no url builds and serves `dist/`) plays a whole round,
   keeps three screenshots and fails on a page error, a round that never ends or a score under
   `min`. Rewrite `game.mjs` together with `rules.ts`: `min` is about 60 % of what the bot scores; a bot that dies is fine, one that cannot move is not. Run it on the Worker Preview before every gate; add each new state a bot needs to the text.
-  `npm run phone -- [url] [--streaming "<plan>"]` (`scripts/phone.mjs`) is the gate's phone line as a command: boots `devices['iPhone 13']`, prints WebGL, first frame, console errors, fps over 10 s of walking and first-load MB, exit 1 on a first load over 20 MB without a streaming plan or fps under 20 (an older game copies `phone.mjs`, `phone-verdict.mjs` and `lib.mjs`).
+  `npm run phone -- [url] [--streaming "<plan>"]` (`scripts/phone.mjs`) is the gate's phone line as a command: boots `devices['iPhone 13']`, prints WebGL, first frame, console errors, fps over 10 s of walking and first-load MB, exit 1 on a first load over 20 MB without a streaming plan or fps under 20 (an older game copies `phone.mjs`, `phone-verdict.mjs`, `phone-frame.mjs` and `lib.mjs`).
   QA after every slice, not at the end (idea from OpusGameLabs/game-creator, written in our words).
   `play` and `shots` build first when they have no url; a Preview or live url is shown as deployed.
 - **Perf budget per scene** (`tests/perf`, reads `renderer.info` after one frame): under 300

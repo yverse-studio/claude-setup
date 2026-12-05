@@ -1,4 +1,4 @@
-// The first-frame read of scripts/phone.mjs, a function of a page so test/phone-frame.test.mjs can run it on fixtures in real Chromium (#861).
+// The first-frame read of scripts/phone.mjs, a function of a page so test/browser/phone-frame.fixtures.mjs can run it on fixtures in real Chromium (#861).
 // Expects the game's WebGL contexts recorded in window.__phoneGls (phone.mjs adds that init script).
 export const GL_RECORDER = () => {
   const get = HTMLCanvasElement.prototype.getContext
