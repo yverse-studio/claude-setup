@@ -6,7 +6,7 @@
 // pre: refuses (exit 2) an Agent call or thread start without `model` (2026-10-26: every thread ran on Opus), and a thread start before TEAMS.md was read
 // or whose brief breaks the team rules: stamp, kit, size, role on the kit's team, model tier, Tester at size L, Prior art at M or L, the brief block's lines
 // (wrongModel, badTeam, missingLines; blind test 2026-10-27).
-// CLAUDE_SETUP_TEAM_GUARD=off turns it off. It never breaks a tool call on its own errors.
+// CLAUDE_SETUP_TEAM_GUARD=off turns it off. #885: the pre mode fails closed (a crash blocks the call, and onFailure "block" covers a timeout); other modes never break a call on their own errors.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -580,6 +580,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
   process.stdin.on('data', (c) => { raw += c })
   process.stdin.on('end', () => {
     try {
+      if (mode === 'pre' && process.env.CLAUDE_SETUP_TEAM_GUARD === 'off') return // #885: the off switch is the recovery path, so it comes before the parse
       const { tool_name: tool = '', tool_input: input, cwd = process.cwd(), transcript_path: transcript, session_id: session, model, source } = JSON.parse(raw || '{}')
       const mark = (kind) => join(dir, 'booted', `${String(session).replace(/\W/g, '')}.${kind}`)
       if (source === 'compact' || source === 'clear') personaReset?.(session) // #755: the persona text left the context too, the next prompt prints it in full
@@ -616,8 +617,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const board = THREAD_START.test(tool) && transcript ? boardThreads(text(transcript)) : []
       const out = decide(tool, input, [join(cwd, '.claude', 'agents'), join(home, '.claude', 'agents')], unread, teams, checklists, board)
       if (out.block) { process.stderr.write(out.block); process.exitCode = 2 }
-    } catch {
-      // A guard must never break a tool call.
+    } catch (e) {
+      // #885: SessionStart stays soft. The pre hook (model tier, brief lines) fails closed: a crash blocks the call, like the timeout does through onFailure.
+      if (mode === 'pre') { process.stderr.write(`team-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
     }
   })
 }
