@@ -14,6 +14,11 @@ const RULE = /\b(never|must|always)\b|\bno\b[^.]*\bwithout\b/i
 // counted as rules for this; it only proves a fall in the budget is a real cut (the wide count must fall with it).
 const WIDE = /\b(never|must|always|only|not|no|don'?t|doesn'?t|cannot|can'?t|without|stay(s)? out|forbid\w*|banned?|instead of)\b/i
 const GUARD = /\[guard:([^\]]*)\]/
+// #913: a guarded rule keeps one line; the guard's message holds the detail. Paragraphs (blank-line separated, code fences
+// left out) that carry a `[guard: ...]` tag and are over this size are counted per doc with their bytes; both only fall.
+const LONG = 600
+export const guardedLong = (text) => text.replace(/```[\s\S]*?```/g, '').split(/\n\s*\n/).map((p) => p.trim())
+  .filter((p) => GUARD.test(p) && Buffer.byteLength(p) > LONG).reduce((a, p) => ({ count: a.count + 1, bytes: a.bytes + Buffer.byteLength(p) }), { count: 0, bytes: 0 })
 
 // Same reading as check.mjs (Rule enforcement): deny|ask name a rule in global/settings.json, test|hook a .mjs file; a bare path is a file.
 // guardOk(kind, target): does that guard exist.
@@ -28,7 +33,10 @@ export function measure(files, guardOk) {
   const perFile = {}
   const wide = {}
   const badGuards = []
+  const long = {}
   for (const [f, text] of files) {
+    const g = guardedLong(text)
+    if (g.count) long[f] = g
     for (const b of blocks(text)) {
       if (/^#/.test(b)) continue
       const g = b.match(GUARD)?.[1]
@@ -47,7 +55,7 @@ export function measure(files, guardOk) {
       perFile[f] = (perFile[f] ?? 0) + 1
     }
   }
-  return { total: Object.values(perFile).reduce((a, n) => a + n, 0), perFile, wide, badGuards }
+  return { total: Object.values(perFile).reduce((a, n) => a + n, 0), perFile, wide, badGuards, guardedLong: long }
 }
 
 export function compare(m, baseline) {
@@ -59,6 +67,14 @@ export function compare(m, baseline) {
     if (n < was && wideFall < was - n) out.push(`${f}: fell to ${n} from ${was} but the lines with any prohibition wording fell only ${wideFall} (need ${was - n}): rewording is not a cut; delete the line, move it to its one home, or guard it`)
     else if (n < was) out.push(`${f}: fell to ${n} from ${was}; lock the gain in, run \`node scripts/rule-budget.mjs --freeze\` (else a new rule fits in the gap)`)
     if (n > was) out.push(`${f}: ${n - was} new prose rule line(s) (${n}, budget ${was}); give each a \`[guard: test|hook <existing file>]\` and its test, or drop one elsewhere (docs/MAP.md, Checks)`)
+  }
+  if (baseline.guardedLong) {
+    for (const f of new Set([...Object.keys(m.guardedLong ?? {}), ...Object.keys(baseline.guardedLong)])) {
+      const n = m.guardedLong?.[f] ?? { count: 0, bytes: 0 }
+      const was = baseline.guardedLong[f] ?? { count: 0, bytes: 0 }
+      if (n.count > was.count || n.bytes > was.bytes) out.push(`${f}: ${n.count} guarded paragraphs over ${LONG} B (${n.bytes} B), budget ${was.count} (${was.bytes} B): a guarded rule keeps what, one sentence why and its tag; the guard's message holds the detail (#913)`)
+      else if (n.count < was.count || n.bytes < was.bytes) out.push(`${f}: guarded paragraphs fell to ${n.count} (${n.bytes} B) from ${was.count} (${was.bytes} B); lock the gain in, run \`node scripts/rule-budget.mjs --freeze\``)
+    }
   }
   return out
 }
@@ -96,12 +112,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const m = measureRepo()
   if (process.argv.includes('--freeze')) {
     const was = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : {}
-    writeFileSync(BASELINE, `${JSON.stringify({ ...(was.claudeMdMaxBytes === undefined ? {} : { claudeMdMaxBytes: was.claudeMdMaxBytes }), perFile: m.perFile, wide: m.wide, maxBytes: Object.fromEntries(Object.entries(byteSizes()).map(([f, n]) => [f, Math.ceil(n / 1024) * 1024])), ...(was.topics === undefined ? {} : { topics: was.topics }), ...(was.topicAllow === undefined ? {} : { topicAllow: was.topicAllow }) }, null, 2)}\n`)
+    writeFileSync(BASELINE, `${JSON.stringify({ ...(was.claudeMdMaxBytes === undefined ? {} : { claudeMdMaxBytes: was.claudeMdMaxBytes }), perFile: m.perFile, wide: m.wide, guardedLong: m.guardedLong, maxBytes: Object.fromEntries(Object.entries(byteSizes()).map(([f, n]) => [f, Math.ceil(n / 1024) * 1024])), ...(was.topics === undefined ? {} : { topics: was.topics }), ...(was.topicAllow === undefined ? {} : { topicAllow: was.topicAllow }) }, null, 2)}\n`)
     console.log(`rule budget frozen: ${m.total} unguarded rule lines in ${Object.keys(m.perFile).length} files`)
   } else {
     const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : { perFile: {} }
     const problems = [...compare(m, baseline), ...capProblems(readFileSync(join(here, 'CLAUDE.md'), 'utf8'), baseline), ...byteProblems(byteSizes(), baseline)]
     console.log(`rule budget: ${m.total} unguarded rule lines (baseline ${Object.values(baseline.perFile).reduce((a, n) => a + n, 0)}) in ${Object.keys(m.perFile).length} files`)
+    const gl = Object.entries(m.guardedLong)
+    console.log(`guarded paragraphs over ${LONG} B: ${gl.reduce((a, [, g]) => a + g.count, 0)} (${gl.reduce((a, [, g]) => a + g.bytes, 0)} B); ${gl.map(([f, g]) => `${f} ${g.count}/${g.bytes}`).join(', ')}`)
     if (problems.length) { console.error(problems.map((p) => `x ${p}`).join('\n')); process.exit(1) }
   }
 }
