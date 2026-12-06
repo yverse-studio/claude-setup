@@ -2524,6 +2524,42 @@ test('split guard (#876): a Done post that names Gate with an open plan item: pr
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(once, { force: true }); rmSync(log, { force: true }) }
 })
 
+test('split guard (#876): a rejected brief naming a real role gets no role stamp from either half, in either order, and the lock is set', () => {
+  for (const order of [['pre-form', 'pre-safety'], ['pre-safety', 'pre-form']]) {
+    const dir = mkdtempSync(join(tmpdir(), 'split-stamp-'))
+    const id = `splitstamp${process.pid}${order[0]}`.replace(/\W/g, '')
+    const files = ['role', 'badbrief', 'start', 'startpending', 'card'].map((k) => join(tmpdir(), `claude-setup-${k}-${id}`))
+    try {
+      for (const f of files) rmSync(f, { force: true })
+      const t = join(dir, 't.jsonl')
+      writeFileSync(t, JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Reviewer</wake>' } })) // a role and nothing else: the brief check rejects it
+      for (const mode of order) spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: t, tool_name: 'Write', tool_input: { file_path: join(dir, 'a.txt'), content: 'x' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_HOME: dir } })
+      assert.equal(existsSync(files[1]), true, `${order}: the brief lock is set`)
+      assert.equal(existsSync(files[0]) ? readFileSync(files[0], 'utf8').trim() : '', '', `${order}: a rejected brief gets no role stamp`)
+    } finally { rmSync(dir, { recursive: true, force: true }); for (const f of files) rmSync(f, { force: true }) }
+  }
+})
+
+test('split guard (#876): the gate probe: a raised timeout on a gate post is refused by pre-form and pre-safety issues no grant; without it the grant is issued', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'split-probe-'))
+  const id = `splitprobe${process.pid}`
+  const rolefile = join(tmpdir(), `claude-setup-role-${id}`)
+  try {
+    writeFileSync(rolefile, 'Reviewer')
+    const t = join(dir, 't.jsonl')
+    writeFileSync(t, JSON.stringify({ type: 'assistant', message: { model: 'sonnet-test', content: [] } }))
+    const body = join(dir, 'body.md'); writeFileSync(body, 'Gate 4/5 (S, round 1)\n1 CI pass\n')
+    const cmd = `node ~/.claude/claude-setup/gate-rounds.mjs record split_probe_asset --body-file ${body}`
+    const run = (mode, tool_input) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: t, tool_name: 'Bash', tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), OS: 'Windows_NT' } })
+    const grants = () => (existsSync(join(dir, 'gate', 'grants')) ? readdirSync(join(dir, 'gate', 'grants')) : [])
+    assert.equal(run('pre-form', { command: cmd, timeout: 300000 }).status, 2, 'long-timeout refuses in pre-form')
+    assert.equal(run('pre-safety', { command: cmd, timeout: 300000 }).status, 0, 'pre-safety passes the call')
+    assert.deepEqual(grants(), [], 'pre-safety asked the form checks (probe) and issued no grant for a call pre-form refuses')
+    assert.equal(run('pre-safety', { command: cmd }).status, 0)
+    assert.equal(grants().length, 1, 'the same call without the raised timeout issues the grant')
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(rolefile, { force: true }) }
+})
+
 test('split guard (#876): both modes are installed with the right onFailure', () => {
   const { home, settings } = installedHooks()
   try {

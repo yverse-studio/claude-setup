@@ -3853,7 +3853,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
         const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
-        await soft(() => stampFromTranscript(session, transcript, cwd))
+        if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd)) // safety half only: it sets the brief lock first, so a rejected brief gets no role stamp (#876 gate round 2); a first reply before the stamp exists misses the receipt check: #894
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
         let rebriefNote = ''
