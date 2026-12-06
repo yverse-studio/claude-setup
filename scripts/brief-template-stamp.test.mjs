@@ -164,3 +164,19 @@ test('table: an untouched placeholder is dropped from the typed note and stays i
   const gate = await check(`${REVIEWER}\n**Round:** 3\n**Asset:** \`yverse-studio/claude-setup#902\``)
   assert.ok(gate.split('\n').includes('Round: 3') && gate.split('\n').includes('Asset: `yverse-studio/claude-setup#902`'), gate)
 })
+
+test('round 5: an all-bold stamp line gives the plain Role line, the filled Gate and no Sheet row in a size M lock', async () => {
+  const brief = without(built()).replace('Role: Programmer · Kit: setup · Size: S', '**Role:** Programmer · **Kit:** setup · **Size:** M').replace(/^Item:.*\n/m, '') + '\nGate: Reviewer · x before owner'
+  const lock = await check(brief)
+  assert.match(lock, /^Brief check/)
+  assert.ok(lock.split('\n').includes('Role: Programmer · Kit: setup · Size: M'), lock)
+  assert.ok(lock.split('\n').includes('Gate: Reviewer · x before owner'), 'the Gate value is in place')
+  assert.ok(!lock.split('\n').some((l) => /^Sheet:/.test(l)), 'no Sheet row')
+})
+
+test('round 5: a CRLF brief renders the same typed block and the same lock as an LF brief', async () => {
+  const lf = without(built())
+  assert.equal(await check(lf.replace(/\n/g, '\r\n')), (await check(lf)).replace(/\r/g, ''))
+  const lock = lf.replace('Size: S', 'Size: M').replace(/^Item:.*\n/m, '')
+  assert.equal((await check(lock.replace(/\n/g, '\r\n'))).replace(/\r/g, ''), (await check(lock)).replace(/\r/g, ''))
+})

@@ -477,10 +477,10 @@ const splitLine = (line, key = '[A-Za-z][\\w -]*?') => {
   return { key: k, value: v.replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work') }
 }
 export const templateFor = (guard, role, size = 'M', found = '', bare = false) => {
-  const lines = found.split('\n')
+  const lines = found.split(/\r?\n/)
   const first = (key) => lines.map((l) => splitLine(l, key)).find(Boolean)
   const roleLine = lines.map((l) => splitLine(l, 'Role')).find((x) => x && /Kit:.*Size:/.test(x.value))
-  const stamp = roleLine && `Role: ${roleLine.value}`
+  const stamp = roleLine && `Role: ${roleLine.value.replace(/[*_`]/g, '')}` // the stamp holds no path: marks around Kit and Size go too
   const plain = stamp ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
   const mine = (f) => { const x = first(f.key.replace(/\W/g, '\\$&')); return x?.value && !/^<[^>\n]*>$/.test(x.value) ? `${f.key}: ${x.value}` : null }
   const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
