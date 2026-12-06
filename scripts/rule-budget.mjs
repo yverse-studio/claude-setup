@@ -81,9 +81,9 @@ export const measureRepo = (root = here) => {
   const guardOk = (kind, target) => kind === 'deny' ? (perm.deny ?? []).includes(target) : kind === 'ask' ? (perm.ask ?? []).includes(target) : existsSync(join(root, target))
   return measure(budgetFiles(root).map((f) => [f, readFileSync(join(root, f), 'utf8')]), guardOk)
 }
-// #877: byte budget for the guards and the three big boot docs. A budget is the frozen size rounded up to 1 KB; a guard
+// #877: byte budget for the guards, the three big boot docs and the coordinator playbook (#907). A budget is the frozen size rounded up to 1 KB; a guard
 // script without one fails, so a new guard has to say what it costs. Raise a budget only on purpose: --freeze.
-export const BYTE_FILES = (root = here) => [...readdirSync(join(root, 'global')).filter((f) => f.endsWith('.mjs')).map((f) => `global/${f}`), 'docs/TEAMS.md', 'docs/MAP.md', '.claude/skills/operator/gate.md']
+export const BYTE_FILES = (root = here) => [...readdirSync(join(root, 'global')).filter((f) => f.endsWith('.mjs')).map((f) => `global/${f}`), 'docs/TEAMS.md', 'docs/MAP.md', '.claude/skills/operator/gate.md', '.claude/skills/operator/roles/project-manager.md']
 export const byteSizes = (root = here) => Object.fromEntries(BYTE_FILES(root).map((f) => [f, statSync(join(root, f)).size]))
 export const byteProblems = (sizes, baseline) => {
   if (!baseline.maxBytes) return []

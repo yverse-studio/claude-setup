@@ -23,6 +23,14 @@ test('the pre-flight carries the masterplan duty (roles/project-manager.md, Mast
   for (const s of ['ISSUES.md', 'Item: new', 'Stand', 'write_custom_view']) assert.ok(pre.includes(s), s)
 })
 
+test('#907 G2.1: the Plan line pulls the Next item the same turn, state comes only from the view, and the card says where knowledge lives', () => {
+  const pre = buildCard({ hash: 'x', date: 'd' }).split('## Thread brief')[0]
+  assert.equal(CARD_MAX, 7400, 'CARD_MAX unchanged')
+  assert.match(pre, /^- [^\n]*`## Next`[^\n]*the same turn/m, 'pull line')
+  assert.match(pre, /^- [^\n]*state only from the view[^\n]*time stamp/m, 'state from the view')
+  for (const s of ['rules: claude-setup', 'state: the plan and ISSUES.md', "recipes: the project's proven/", 'history: the project files']) assert.ok(pre.includes(s), s)
+})
+
 test('the card carries a pointer to the rendered brief files, not a template, and the two refusal and device lines (M50 slice B)', () => {
   const card = buildCard({ hash: 'x', date: 'd' })
   assert.equal(card.split('```').length, 3, 'one short fenced block on the card: the brief files hold the long form (#761)')
