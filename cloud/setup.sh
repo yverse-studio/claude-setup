@@ -1965,7 +1965,7 @@ CARD
 # rules that were text only become checks on tool calls and notes on yskills' messages.
 cat > "$HOME/.claude/claude-setup/rule-guard.mjs" <<'RULE'
 #!/usr/bin/env node
-// Rule guard. Usage: rule-guard.mjs pre|prompt|stop (hook entries PreToolUse, UserPromptSubmit, Stop),
+// Rule guard. Usage: rule-guard.mjs pre-safety|pre-form|prompt|stop (hook entries PreToolUse x2, UserPromptSubmit, Stop; `pre` runs both halves, #876),
 // or rule-guard.mjs read <url> [max chars] to read a whole web page as text without an Allow prompt.
 // Turns CLAUDE.md rules that were text only into checks; each check below names its rule. stop: a thread that posted `Done:` resolves itself.
 // prompt: a bare "stop" gets its CLAUDE.md line, a brief gets its checks and its role's card (yskills 2026-10-27). pre also warns, never blocks, on a PR without its `## Jetzt` update.
@@ -3853,7 +3853,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
         const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
-        if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd))
+        await soft(() => stampFromTranscript(session, transcript, cwd))
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
         let rebriefNote = ''
@@ -3891,7 +3891,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         // Commit the gate round only now, when no other guard refused the post. The safety script cannot see the form script's verdict (a parallel process), so for a gate verdict
         // post it asks the form checks without logging or capping (probe) and does not commit when one of them would refuse.
         if (!block && doSafety) {
-          const formRefuses = !doForm && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(formSteps, { session, probe: true })
+          // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
+          const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill', 'blender-docs'].includes(id))
+          const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
           if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath)
         }
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)

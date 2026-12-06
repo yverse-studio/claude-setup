@@ -2508,6 +2508,22 @@ test('split guard (#876): pre-safety crash blocks and refuses a safety call, pre
   assert.equal(run('pre-form', post).status, 2, 'the form script refuses it')
 })
 
+test('split guard (#876): a Done post that names Gate with an open plan item: pre-safety writes no once-mark, pre-form refuses and marks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'split-plan-'))
+  const id = `splitplan${process.pid}`
+  const once = join(tmpdir(), `claude-setup-plan-${id}`), log = join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`)
+  try {
+    mkdirSync(join(dir, 'claude-setup'), { recursive: true })
+    writeFileSync(join(dir, 'PLAN.json'), JSON.stringify({ items: [{ id: 'M7', status: 'open' }] }))
+    const t = join(dir, 't.jsonl')
+    writeFileSync(t, JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S\nItem: M7</wake>' } }))
+    const run = (mode) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, agent_id: 'a1', transcript_path: t, tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Done: Gate PASS https://github.com/o/r/pull/1 (◕‿◕)' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_HOME: dir, PLAN_FILE: join(dir, 'PLAN.json') } })
+    run('pre-safety')
+    assert.equal(existsSync(once), false, 'pre-safety never spends a form check\'s once-mark')
+    assert.equal(run('pre-form').status, 2, 'pre-form still refuses the open plan item'); assert.equal(existsSync(once), true)
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(once, { force: true }); rmSync(log, { force: true }) }
+})
+
 test('split guard (#876): both modes are installed with the right onFailure', () => {
   const { home, settings } = installedHooks()
   try {
