@@ -57,7 +57,8 @@ GUARDS="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
 console.log((j.plugins?.["setup-guards@claude-setup-mods"] || []).map((e) => e.installPath).filter(Boolean).pop() || "")
 ' "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null)"
-if [ -n "$GUARDS" ] && node "$GUARDS/team-guard.mjs" mirror "$GUARDS"; then :; else
+MIRROR_OK=0
+if [ -n "$GUARDS" ] && node "$GUARDS/team-guard.mjs" mirror "$GUARDS"; then MIRROR_OK=1; else
   echo "claude-setup: NO GUARDS: setup-guards did not install or mirror, so no claude-setup hook runs in this environment (tell the coordinator)"
 fi
 
@@ -72,13 +73,14 @@ if [ "$MARKET_OK" = 1 ]; then node "$CS/skill-overrides.mjs" $HIDE || echo "clau
 # Meant to give built-in subagents Sonnet instead of the parent's model; in a claude.ai project thread it did not (tested
 # 2026-10-26), so the team guard makes every Agent call name its `model`. Kept for plain sessions. Same key as global/settings.json.
 # #880: the hooks now come from setup-guards' hooks.json, so the entries an older copy of this script wrote into settings.json go
-# (they would run every guard twice); a hook of the person's own stays.
-node -e '
+# (they would run every guard twice); a hook of the person's own stays. Only once the plugin is mirrored: without it the old
+# entries (and the files a previous image left) are the only guards there are, so they stay (fail closed).
+MIRROR_OK="$MIRROR_OK" node -e '
 const fs = require("fs"), p = require("os").homedir() + "/.claude/settings.json"
 let s = {}; if (fs.existsSync(p)) s = JSON.parse(fs.readFileSync(p, "utf8"))
 s.env = { ...(s.env || {}), CLAUDE_CODE_SUBAGENT_MODEL: "sonnet" }
 const ours = /\/\.claude\/claude-setup\/((context|compact|attempt|team|rule)-guard\.mjs|team-brief\.mjs|permissions-sync\.sh|plugins-refresh\.sh)"/
-for (const [event, list] of Object.entries(s.hooks || {})) {
+if (process.env.MIRROR_OK === "1") for (const [event, list] of Object.entries(s.hooks || {})) {
   const kept = (list || []).filter((h) => !(h.hooks || []).some((c) => ours.test(String(c.command))))
   if (kept.length) s.hooks[event] = kept; else delete s.hooks[event]
 }

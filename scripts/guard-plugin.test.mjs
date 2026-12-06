@@ -160,13 +160,16 @@ test('setup.sh mirrors the installed plugin and drops the hook entries an older 
   assert.deepEqual(s.hooks.PreToolUse, [mine], "a person's own hook stays")
 })
 
-test('setup.sh says so loudly when setup-guards did not install', (t) => {
+test('setup.sh says so loudly when setup-guards did not install, and keeps the old hook entries (the only guards left)', (t) => {
   const home = tmp(t), bin = join(home, 'bin')
-  mkdirSync(bin)
+  mkdirSync(bin); mkdirSync(join(home, '.claude'), { recursive: true })
+  const old = { PreToolUse: [{ hooks: [{ type: 'command', command: `node "${home}/.claude/claude-setup/rule-guard.mjs" pre`, timeout: 5 }] }] }
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: old }))
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in *"install setup-guards"*) exit 1;; esac\nexit 0\n')
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 1\n')
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
   const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /NO GUARDS/)
+  assert.deepEqual(JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')).hooks, old)
 })
