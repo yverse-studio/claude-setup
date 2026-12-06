@@ -908,10 +908,10 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
 }
 // #880: the guard set changes only through plugins-refresh.sh from the plugin root that installed_plugins.json records, so neither a hand-run
 // mirror nor a hand edit of that file passes. A shell-text check (gate.md, Rounds, Limits: tricks around a word are not caught).
-const PLUGINS_FILE = /installed_plugins\.json/
+const PLUGINS_FILE = /installed_plugins\.json/i
 export const guardMirror = (tool, input = {}) => {
   const c = String(input.command ?? ''), f = String(input.file_path ?? '')
-  const hit = /^(Write|Edit|MultiEdit)$/.test(tool) ? PLUGINS_FILE.test(f) : /^(Bash|PowerShell)$/.test(tool) && ((/team-guard/.test(c) && /\bmirror\b/.test(c)) || (PLUGINS_FILE.test(c) && !/^\s*(cat|grep|head|tail|less|jq|ls|wc)\b[^>|;&]*$/.test(c)))
+  const hit = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) ? PLUGINS_FILE.test(f + String(input.notebook_path ?? '')) : /^(Bash|PowerShell)$/.test(tool) && ((/team-guard/.test(c) && /\bmirror\b/.test(c)) || (PLUGINS_FILE.test(c) && !/^\s*(cat|grep|head|tail|less|jq|ls|wc)\b[^>|;&\n\r`$()<\\]*$/.test(c)))
   return hit ? 'rule-guard: the installed guards and the plugin record (installed_plugins.json) are mirrored only by plugins-refresh.sh from the setup-guards plugin, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 }
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {

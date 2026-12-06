@@ -143,7 +143,7 @@ test('rule-guard refuses a Bash call that runs the mirror by hand', () => {
   }
   assert.equal(pre('node ~/.claude/claude-setup/team-guard.mjs check Programmer -').status, 0)
   // the record the mirror trusts is not edited by hand either (security review, round 2)
-  for (const command of ['echo {} > ~/.claude/plugins/installed_plugins.json', 'sed -i s/a/b/ ~/.claude/plugins/installed_plugins.json', 'cat ~/.claude/plugins/installed_plugins.json > /tmp/x; cp /tmp/y ~/.claude/plugins/installed_plugins.json'])
+  for (const command of ['echo {} > ~/.claude/plugins/installed_plugins.json', 'sed -i s/a/b/ ~/.claude/plugins/installed_plugins.json', 'cat ~/.claude/plugins/installed_plugins.json > /tmp/x; cp /tmp/y ~/.claude/plugins/installed_plugins.json', 'cat ~/.claude/plugins/installed_plugins.json\ncp /tmp/y ~/.claude/plugins/INSTALLED_PLUGINS.json', 'cat $(cp /tmp/y ~/.claude/plugins/installed_plugins.json)'])
     assert.equal(pre(command).status, 2, command)
   assert.equal(pre('cat ~/.claude/plugins/installed_plugins.json').status, 0, 'a plain read passes')
   const write = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre-safety'], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '/root/.claude/plugins/installed_plugins.json', content: '{}' }, session_id: `mirror-w-${process.pid}` }), encoding: 'utf8' })
