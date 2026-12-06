@@ -408,14 +408,14 @@ function loadItem(ref, cwd, env) {
   }
   return { ref, repo, error: `could not fetch ${repo}#${num}` }
 }
-// S2 (#543): the open and recent `plan` issues of the repo, for the coordinator's ISSUES.md. null when nothing could be fetched.
-export function planIssues(cwd) {
-  deadline = Date.now() + 1500
+// S2 (#543): open and recent `plan` issues for ISSUES.md; null when nothing was fetched.
+export function planIssues(cwd, budget = 1500) {
+  deadline = Date.now() + budget
   const repo = originRepo(cwd)
   if (!repo) return { repo: '', issues: [] }
   const get = (path) => {
     for (const [cmd, args] of [['gh', ['api', path]], ['curl', ['-fsS', '--max-time', '0.8', `https://api.github.com/${path}`]]]) {
-      const t = cmd === 'gh' ? left(1100) : left(800)
+      const t = cmd === 'gh' ? left(budget - 400) : left(800)
       if (t < 100) break
       try {
         const list = JSON.parse(execFileSync(cmd, args, { encoding: 'utf8', timeout: t, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] }))
@@ -1996,7 +1996,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (doSafety && session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
-        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
+        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd, 4000)) } catch { /* same */ } }
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.

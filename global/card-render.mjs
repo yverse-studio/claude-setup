@@ -39,7 +39,7 @@ export function ruleRows(map) {
   })
 }
 
-// team-guard's coordinatorCard() is the source (Spawn rule, Models, Sizes, Roster, Kits, ~9,000 characters);
+// team-guard's coordinatorCard() is the source;
 // squeezed to what a start_thread needs (CARD_MAX); ROSTER.md holds the rows unclipped.
 const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 const flat = (t) => t.replace(/\s+/g, ' ').replace(/\[`?([^\]]*?)`?\]\([^)]*\)/g, '$1').trim()
@@ -60,7 +60,7 @@ export function compact(full) {
   ].join('\n\n')
 }
 
-// #761: from BRIEF_FIELDS. Short form: stamp, Model, the coordinator's rows at size M; kit lines live in briefs/<role>.md.
+// #761: from BRIEF_FIELDS; kit lines live in briefs/<role>.md.
 const SAMPLE_M = 'Role: Programmer · Kit: web · Size: M'
 export function briefSection(fields = BRIEF_FIELDS) {
   const own = (f) => !f.applies && f.strict !== false
@@ -190,7 +190,7 @@ export const briefFileName = (role) => `${role.toLowerCase().replace(/[^a-z0-9]+
 // A base: a claude-setup checkout (global/, docs/) or the installed copy ~/.claude/claude-setup.
 const guardDir = (base) => (existsSync(join(base, 'global')) ? join(base, 'global') : base)
 const read = (f) => (existsSync(f) ? readFileSync(f, 'utf8').replace(/\r/g, '') : '')
-// One hash over everything rendered: the card is stale when a guard, TEAMS.md or MAP.md changed.
+// One hash over everything rendered; a changed guard, TEAMS.md or MAP.md makes the card stale.
 export function cardHash(base) {
   const h = createHash('sha256')
   for (const f of [...GUARD_FILES.map((g) => join(guardDir(base), g)), join(base, 'docs', 'TEAMS.md'), join(base, 'docs', 'MAP.md')]) h.update(`${f.split(/[\\/]/).pop()}\0${read(f)}`)
@@ -212,10 +212,10 @@ function safeWrite(to, text, name = to) {
   const tmp = `${to}.${randomBytes(6).toString('hex')}.new`
   try { writeFileSync(tmp, text, { flag: 'wx' }); renameSync(tmp, to) } catch (e) { rmSync(tmp, { force: true }); throw e }
 }
-// Writes only what changed (temp, then rename): two threads leave a whole file; a second run writes nothing.
+// Writes only what changed (temp, then rename).
 export function writeAll(dir, files) {
   let written = 0
-  // The card is refreshCard's marker, so it goes last: a killed write is repaired at the next start.
+  // The card is the marker: last, so a killed write is repaired next start.
   for (const [name, text] of [...files].sort(([a], [b]) => (a === 'COORDINATOR-CARD.md') - (b === 'COORDINATOR-CARD.md'))) {
     const to = join(dir, name)
     if (existsSync(to) && readFileSync(to, 'utf8') === text) continue
@@ -224,14 +224,14 @@ export function writeAll(dir, files) {
   }
   return written
 }
-// The shared folder: /mnt/project-files in a cloud thread; absent on a laptop: nothing to refresh.
-// Under `node --test` only CLAUDE_SETUP_PROJECT_FILES counts: a test never writes the real folder.
+// The shared folder: /mnt/project-files in the cloud.
+// Under `node --test` only CLAUDE_SETUP_PROJECT_FILES counts.
 export function projectFolder(env = process.env) {
   if (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES) return null
   for (const d of [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files']) if (d && existsSync(d)) return join(d, 'claude-setup')
   return null
 }
-// Thread start: rewrites the folder when the card is missing or stale. Returns the hash written, or null.
+// Thread start: rewrites a missing or stale folder; returns the hash or null.
 // A failure never stops the start (the card stays as it was).
 export function refreshCard(base, out = projectFolder()) {
   try {
@@ -244,7 +244,7 @@ export function refreshCard(base, out = projectFolder()) {
   } catch { return null }
 }
 
-// ---- #906: a thread's post_message hook renders ISSUES.md, the one live view (the chat has no hooks).
+// ---- #906: post_message renders ISSUES.md, the live view.
 // ready: todo, every dep closed (one not listed counts as closed); by number.
 const OVER = /^(done|drop)$/, num = (i) => parseInt(String(i.id).replace(/\D/g, ''), 10)
 export const ready = (items) => {
@@ -272,14 +272,19 @@ function planRows(out) {
   return { repo: 'PLAN.json', issues: p.items.map((it) => ({ number: it.id, title: it.title, state: OVER.test(it.status) ? 'closed' : 'open', status: it.status, deps: it.deps, waits: it.waits_on, who: it.waits_owner, fb: it.fallback, since: it.waits_since, owner: it.owner, updated: p.updated, milestone: { title: p.goal, open: n, closed: p.items.length - n } })) }
 }
 const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at)) } catch { return [] } }
-// fetchIssues() -> { repo, issues } | null. Skipped under 60 s; an empty list rewrites only a same-repo file.
+const markStale = (file, now) => { // #937
+  const [h, ...r] = (existsSync(file) ? readFileSync(file, 'utf8') : '').split('\n')
+  if (h.startsWith('# Plan issues of ')) safeWrite(file, [`${h.replace(/ · fetch failed .*$/, '')} · fetch failed ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, ...r].join('\n'), 'ISSUES.md')
+}
+// fetchIssues() -> { repo, issues } | null. Skipped under 60 s.
 export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date()) {
   try {
     if (!out) return null
     const file = join(out, 'ISSUES.md')
     if (existsSync(file) && now - statSync(file).mtime < 60_000) return null
-    let got = fetchIssues()
-    if (!got?.issues) return null // a dead fetch keeps the file
+    let got = null
+    try { got = fetchIssues() } catch { /* dead */ }
+    if (!got?.issues) { markStale(file, now); return null } // dead fetch: old rows, marked
     if (!got.issues.some((i) => i.state === 'open')) got = planRows(out) ?? got // no open plan issue: PLAN.json
     if (!got.issues.length && !(existsSync(file) && readFileSync(file, 'utf8').split('\n', 1)[0].startsWith(`# Plan issues of ${got.repo},`))) return null
     safeWrite(file, renderIssues({ ...got, now, starts: started(out, now) }), 'ISSUES.md')
@@ -289,7 +294,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every start is counted (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json`; one writer per file.
-// Outcomes: wrong-model means restart; duplicate is reserved; typed has no Template stamp (#872).
+// Outcomes: wrong-model means restart; duplicate reserved; typed = no Template stamp (#872).
 export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's and the model check's text.
@@ -321,12 +326,12 @@ export function logStart(info, out = projectFolder(), now = new Date()) {
     writeLog(file, { at: now.toISOString(), project: '', role: '', kit: '', size: '', guard: '', card: '', outcome: 'clean', reasons: [], relays: 0, lifted: false, ...info })
     return file
   } catch (e) {
-    // B3 #730: the start goes on, but an unwritable log is said once on stderr, never swallowed.
+    // B3 #730: an unwritable log is said once on stderr; the start goes on.
     console.error(`card-render: start log not written (${e?.code ?? 'error'}): ${String(e?.message ?? e).split('\n')[0].slice(0, 160)}`)
     return null
   }
 }
-// #729 (c): one line per guard decision, appended to `guard-log/<date>-<session>.jsonl`. Never stops a call.
+// #729 (c): one line per guard decision in `guard-log/<date>-<session>.jsonl`.
 export function logDecision(entry, out = projectFolder(), now = new Date()) {
   try {
     if (!out || !isRealSession(entry?.session)) return null
