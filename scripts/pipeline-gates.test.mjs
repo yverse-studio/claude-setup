@@ -859,3 +859,33 @@ test('R1.6 retired: a decisions file that is itself a rule file is not a standin
   const r = retiredCli(dec, join(d, 'other'), '--rules', d)
   assert.equal(r.status, 0, r.stdout)
 }))
+
+// #713 gate round 2
+test('R2.1 retired: a decisions file with CRLF line endings is read like LF', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'))
+  const dec = join(d, 'DECISIONS.md')
+  writeFileSync(dec, `- 2026-11-20 x. Retired: "${RPHRASE}"\r\n- 2026-11-21 other\r\n`)
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /PLAN\.md:1 still carries/)
+}))
+test('R2.2 retired: a phrase list that continues on the next line is RED', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'))
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  for (const text of [`- 2026-11-20 x. Retired: "some other long wording here ok";\n  "${RPHRASE}"\n`, `- 2026-11-20 x. Retired: "some other long wording here ok",\n- more\n`, `- 2026-11-20 x. Retired: "some other long wording here ok"\n   "${RPHRASE}"\n`]) {
+    const dec = join(d, 'DECISIONS.md')
+    writeFileSync(dec, text)
+    const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1, text)
+    assert.match(r.stdout, /RED .*keep the Retired: phrases on one line/)
+  }
+}))
+test('R2.3 retired: a --rules root without CLAUDE.md gives a RED or an OK, never a stack trace', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'), { recursive: true }); mkdirSync(join(d, '.claude', 'skills', 'operator'), { recursive: true })
+  writeFileSync(join(d, 'docs', 'a.md'), 'x\n'); writeFileSync(join(d, '.claude', 'skills', 'operator', 'SKILL.md'), 'x\n')
+  const dec = rdec(d)
+  writeFileSync(join(d, 'PLAN.md'), 'fine\n')
+  const r = retiredCli(dec, join(d, 'PLAN.md'), '--rules', d)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+}))

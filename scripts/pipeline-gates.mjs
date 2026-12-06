@@ -216,18 +216,20 @@ function norm(text) {
 }
 export function retiredPhrases(text) {
   const out = [], problems = []
-  for (const l of text.split('\n')) {
+  const all = text.split(/\r?\n/)
+  all.forEach((l, i) => {
     const m = l.match(/Retired:\s*(.*)$/)
-    if (!m) continue
+    if (!m) return
     const date = l.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? 'undated'
     const quoted = [...m[1].matchAll(/"([^"]*)"/g)].map((q) => q[1])
-    if ((m[1].match(/"/g) ?? []).length % 2) { problems.push(`decision ${date}: unclosed quote after "Retired:"; keep the Retired: phrases on one line`); continue }
+    const open = (m[1].match(/"/g) ?? []).length % 2 || /[;,]$/.test(m[1].trim()) || /^\s*"/.test(all[i + 1] ?? '')
+    if (open) { problems.push(`decision ${date}: unclosed quote, or the Retired: list runs past its line; keep the Retired: phrases on one line`); return }
     if (!quoted.length) problems.push(`decision ${date}: "Retired:" names no "quoted phrase"`)
     for (const q of quoted) {
       if (squash(q).length < MIN_RETIRED) problems.push(`decision ${date}: retired phrase "${q}" is shorter than ${MIN_RETIRED} characters; name the whole wording that ends`)
       else out.push({ phrase: q, key: squash(q), date })
     }
-  }
+  })
   return { phrases: out, problems }
 }
 const docFiles = (path, skip) => {
@@ -260,7 +262,7 @@ export function retiredCheck(decisionsFile, paths, rulesRoot) {
   const root = resolve(rulesRoot)
   let rules = []
   try { rules = [...budgetFiles(root).map((f) => join(root, f)), ...skills(root)] } catch { /* a root without docs/ has no rules */ }
-  rules = [...new Set(rules)].filter((f) => f !== dec)
+  rules = [...new Set(rules)].filter((f) => f !== dec && existsSync(f))
   if (!rules.length) problems.push(`no standing rule files under ${root} (--rules <claude-setup root>): the boundary cannot be checked`)
   else for (const ph of phrases) for (const f of rules) { const n = hitAt(f, ph.key); if (n) { problems.push(`"${ph.phrase}" is a standing rule (${relative(root, f).replace(/\\/g, '/')}:${n}); it changes only by a PR to claude-setup`); break } }
   return { problems, ok: `retired: ${phrases.length} phrase(s), ${files.length} file(s); rules ${root}, ${rules.length} file(s)` }
@@ -320,7 +322,7 @@ function main([cmd, ...args]) {
       return `${s.dir}: thumb.jpg is older than ${s.finals.join(', ')} (run with --fix)`
     }).filter(Boolean),
   }
-  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows|retired <file or dir> [--fix | --inventory <measure.json>] [--fix]'); return 2 }
+  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows|retired <file or dir> [--rules <root>] [--fix | --inventory <measure.json>] [--fix]'); return 2 }
   let note = ''
   const problems = jobs[cmd]()
   for (const p of problems) console.log(`RED ${p}`)
