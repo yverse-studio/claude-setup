@@ -2274,9 +2274,9 @@ async function receiptParts(tool, input, session, cwd, agentId, transcript) {
   const status = checkout ? skillStatus(names, { root, cwd }) : { loaded: [], missing: [], unknown: true }
   const line = threadReceipt(role, brief, t, rules, status, cardOnDisk())
   const sent = receiptSent(t), mark = join(tmpdir(), `claude-setup-receipt-${String(session).replace(/\W/g, '')}`)
-  const note = sent || existsSync(mark) || String(input?.text ?? '').trimStart().startsWith(line) ? '' : `rule-guard: your first reply to yskills opens with this start receipt, verbatim, so he sees the role loaded (docs/TEAMS.md): ${line}`
+  const note = sent || read(mark) === line || String(input?.text ?? '').trimStart().startsWith(line) ? '' : `rule-guard: your first reply to yskills opens with this start receipt, verbatim, so he sees the role loaded (docs/TEAMS.md): ${line}`
   const block = sent || tool !== 'mcp__hearthbot__post_message' ? null : fallbackUnread(status, t) ?? playbookUnread(checkout && found, path ? read(join(root, path)) : '', t) ?? skillsUnloaded(tool, input, names.filter((n) => !status.missing.some((m) => m.name === n && !m.path)), t, status.listed)
-  return { note, block, mark }
+  return { note, block, mark, line }
 }
 
 // M48: a Reviewer brief with a valid `Topic:` is given that topic's checklist plus the Scored gates section of gate.md instead of the code playbook.
@@ -2960,9 +2960,8 @@ export function kaomojiMissing(tool, input) {
 
 // The thread's start receipt (yskills 2026-11-12: "every thread says its role loaded, with its skills, enforced by a hook, not just text").
 // The line is built here from what the transcript really shows: the brief's Role/Kit/Size, the Skill tool calls so far, and a hash of
-// the rule files. The model only copies it; a first reply without it is blocked once with the
-// exact line. It proves the role card was injected and which skills were called, not that the model heeds them. Only a post_message
-// is checked: a thread whose first visible act is a decision card shows no receipt there (accepted, documented in docs/MAP.md).
+// the rule files. The model only copies it; #875: it is injected as a note at the first checklist or reply call (again when a Skill call changed it since), never a refusal.
+// It shows the role card was injected and the skills called up to that call, not that the model heeds them or loaded more later (docs/MAP.md).
 // The skills a role must load (#615): the names in the `Load:` and `By kit:` parts of its playbook's `Uses:` line (the brief's Kit picks the kit part),
 // kept to names claude-setup really has: a skill folder, an agent file or a global plugin. The brief's `Skills:` line adds nothing.
 export function wanted(root, playbook, brief) {
@@ -3031,7 +3030,8 @@ export function threadReceipt(role, brief, transcript, rules, status = { loaded:
 }
 
 // Until one reply carried a receipt and went out (a blocked try has a hook error as its result).
-const receiptSent = (transcript) => toolCalls(transcript).some((c) => c.name === 'mcp__hearthbot__post_message' && c.result && !/rule-guard:|hook error/i.test(c.result) && String(c.input.text ?? '').trimStart().startsWith('Thread · '))
+// #875: the first-reply phase ends with ANY delivered reply (the receipt is a note now, no longer forced), so the real-work checks never run on a second reply.
+const receiptSent = (transcript) => toolCalls(transcript).some((c) => c.name === 'mcp__hearthbot__post_message' && c.result && !/rule-guard:|hook error/i.test(c.result))
 
 export function toolCalls(transcript) {
   const calls = []
@@ -3947,7 +3947,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
         if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
-        const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript), {}) : {}
+        const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
         const allSteps = [
@@ -3988,7 +3988,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
           const note = [rebriefNote, startNote, receipt.note ?? '', doForm ? await soft(() => jetztWarning(tool, input ?? {}, cwd)) : ''].filter(Boolean).join('\n')
-          if (receipt.note && receipt.mark) await soft(() => writeFileSync(receipt.mark, ''))
+          if (receipt.note && receipt.mark) await soft(() => writeFileSync(receipt.mark, receipt.line))
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }))
         }
       } catch (e) {

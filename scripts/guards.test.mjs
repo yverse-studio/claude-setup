@@ -1583,26 +1583,34 @@ test('rule-guard: the receipt check runs only in a spawned thread', () => {
   try {
     writeFileSync(rolefile, 'Programmer')
     const run = (transcript) => { writeFileSync(join(dir, 't.jsonl'), transcript); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 't.jsonl'), tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Hi (◕‿◕)' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
-    const spawned = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S</wake>' } })
-    assert.equal(run(JSON.stringify({ type: 'user', message: { content: 'Role: Programmer · Kit: setup · Size: S' } })).stdout, '', 'a pasted brief in a project chat is no thread')
+      assert.equal(run(JSON.stringify({ type: 'user', message: { content: 'Role: Programmer · Kit: setup · Size: S' } })).stdout, '', 'a pasted brief in a project chat is no thread')
   } finally { rmSync(rolefile, { force: true }); rmSync(join(tmpdir(), `claude-setup-receipt-${id}`), { force: true }); rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }); rmSync(dir, { recursive: true, force: true }) }
 })
 
 // #875: the start receipt is injected, not demanded. #894: the role comes from the brief when no stamp exists yet (the form half ran first).
-test('rule-guard: the first reply is not refused for a missing receipt; the line arrives as a note, once (#875, #894)', () => {
+test('rule-guard: the first reply is not refused for a missing receipt; the line arrives as a note, fresh when a skill ran, and a second reply is never checked (#875, #894)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'receipt-inject-')), id = `ri${process.pid}`, tfile = join(dir, 't.jsonl')
   const files = [join(tmpdir(), `claude-setup-role-${id}`), join(tmpdir(), `claude-setup-receipt-${id}`), join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), join(tmpdir(), `claude-setup-badbrief-${id}`)]
   const spawned = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S</wake>' } })
-  const run = (tool, mode = 'pre-form', text = 'Hi (◕‿◕)') => { writeFileSync(tfile, spawned); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: tfile, tool_name: tool, tool_input: { text } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
+  const game = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Game Designer · Kit: game · Size: M</wake>' } })
+  const call = (id2, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: id2, name, input }] } })
+  const result = (id2, content) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id2, content }] } })
+  const run = (tool, transcript = spawned, mode = 'pre-form', text = 'Hi (◕‿◕)') => { writeFileSync(tfile, transcript); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: tfile, tool_name: tool, tool_input: { text } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
   const note = (r) => JSON.parse(r.stdout || '{}').hookSpecificOutput?.additionalContext ?? ''
   try {
     const first = run('mcp__hearthbot__update_progress_checklist')
     assert.equal(first.status, 0)
-    assert.match(note(first), /start receipt[\s\S]*Thread · Programmer · setup · S/, 'no stamp yet: the role comes from the brief')
-    const reply = run('mcp__hearthbot__post_message')
-    assert.equal(reply.status, 0, `the first reply is not refused: ${reply.stderr}`)
-    assert.doesNotMatch(note(reply), /start receipt/, 'the note came once')
+    assert.match(note(first), /start receipt[\s\S]*Thread · Programmer · setup · S[\s\S]*skills: none/, 'no stamp yet: the role comes from the brief')
     assert.equal(existsSync(files[0]), false, 'the form half stamps nothing (#894)')
+    const same = run('mcp__hearthbot__post_message')
+    assert.equal(same.status, 0, `the first reply is not refused: ${same.stderr}`)
+    assert.doesNotMatch(note(same), /start receipt/, 'unchanged line: no second note')
+    const withSkill = [spawned, call('s1', 'Skill', { skill: 'ponytail' }), result('s1', 'ok')].join('\n')
+    assert.match(note(run('mcp__hearthbot__post_message', withSkill)), /skills: ponytail/, 'a Skill call after the first note gives a fresh line')
+    // a second reply after a delivered first one that skipped its skills (kit game) is no first reply
+    writeFileSync(files[0], 'Game Designer')
+    const delivered = [game, call('p1', 'mcp__hearthbot__post_message', { text: 'skills skipped: game-3d, game-ux, because none here (◕‿◕)' }), result('p1', '{"message_id":"cmsg_1"}')].join('\n')
+    assert.equal(run('mcp__hearthbot__post_message', delivered, 'pre', 'Zweite (◕‿◕)').status, 0, 'a second reply is never refused for skills or the playbook')
   } finally { for (const f of files) rmSync(f, { force: true }); rmSync(dir, { recursive: true, force: true }) }
 })
 
