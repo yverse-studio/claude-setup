@@ -3506,11 +3506,16 @@ async function startFromTranscript(session, transcript, cwd) {
   // #728: a cancelled prompt hook may have left the start mark and the role stamp without the card (live 2026-11-22: 2 of 2 starts hit the 5 s limit). The card is
   // sent at the next matching tool call, once, unless the transcript shows it arrived; a thread that already worked still gets it, the brief check only before work.
   if (!brief || t.split('\n').some((l) => l.includes('"attachment"') && l.includes('rule-guard: you are the '))) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
-  const fresh = !existsSync(startMark(session)) && !toolCalls(t).some((c) => c.result && !c.error) // a refused call (our own block) is no work: its retry checks the brief again (gate round 2); a thread that already worked (new container, no temp files) keeps going
+  // Director plan, PR 887 round 4: the transcript cannot tell "already worked" from "was refused, then read a file", so a pending mark decides: it is written before the check
+  // and removed after the lock is set; a crash or a killed hook leaves it, and the retry checks the brief again. A thread that already worked (new container, no temp files) keeps going.
+  const pending = join(tmpdir(), `claude-setup-startpending-${String(session).replace(/\W/g, '')}`)
+  const fresh = !existsSync(startMark(session)) && (existsSync(pending) || !toolCalls(t).some((c) => c.result && !c.error))
+  if (fresh) writeFileSync(pending, '') // not guarded: an unwritable mark blocks the call
   // #885 (gate round 1): the brief lock is a safety check, so a crash in briefCheck or updateLock reaches the outer catch (the call is blocked). The once-marks come after
   // it, so a retry checks the brief again. Only the role card is a note: its crash is swallowed and the stamp restored.
   const check = fresh ? await briefCheck(brief, cwd, knownModel(session, t)) : ''
   if (fresh) updateLock(session, check)
+  rmSync(pending, { force: true })
   try { writeFileSync(again, ''); writeFileSync(startMark(session), '') } catch { /* a mark that cannot be written only repeats the card */ }
   const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`), kept = read(stamp) // roleContext writes it only once
   let card = ''
