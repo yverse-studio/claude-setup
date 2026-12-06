@@ -552,5 +552,32 @@
       "open": "first run (before any role fix)",
       "costUsd": 4.4928116
     }
+  },
+  "project-manager": {
+    "hash": "45177ef8d3233d6eb035a3eb7f6c1322e9db65e3b694618935beffbe497b8b10",
+    "model": "opus-5-5",
+    "claude": "2.1.337",
+    "date": "2026-12-06",
+    "pass": 2,
+    "cases": {
+      "done-starts-next": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "old-wait": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      },
+      "stand-from-view": {
+        "role": 3,
+        "baseline": 3,
+        "runs": 3
+      }
+    },
+    "needsRole": "no",
+    "open": "#874 cases next; baseline also passes (follow-up)",
+    "costUsd": 1.0821383999999998
   }
 }
