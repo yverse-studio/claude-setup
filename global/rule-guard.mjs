@@ -3,7 +3,7 @@
 // or rule-guard.mjs read <url> [max chars] to read a whole web page as text without an Allow prompt.
 // Turns CLAUDE.md rules that were text only into checks; each check below names its rule. stop: a thread that posted `Done:` resolves itself.
 // prompt: a bare "stop" gets its CLAUDE.md line, a brief gets its checks and its role's card (yskills 2026-10-27). pre also warns, never blocks, on a PR without its `## Jetzt` update.
-// CLAUDE_SETUP_RULE_GUARD=off turns it off. It never breaks a tool call on its own errors.
+// CLAUDE_SETUP_RULE_GUARD=off turns it off. #885: the pre mode fails closed (a crash blocks the call, and onFailure "block" covers a timeout); other modes never break a call on their own errors.
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'

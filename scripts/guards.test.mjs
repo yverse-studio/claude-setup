@@ -2479,15 +2479,16 @@ test('fail closed: a crashing pre guard blocks, a crashing form check passes, a 
   assert.match(await runChecks([['kaomoji', boom], ['gate', () => 'gate says no']]) ?? '', /gate says no/, 'the chain goes on after a form crash')
 })
 
-test('fail closed: every PreToolUse entry of the guards is registered with onFailure block', () => {
-  for (const f of ['install.mjs', 'cloud/setup.sh']) {
-    const src = readFileSync(join(root, f), 'utf8')
-    assert.match(src, /onFailure/, `${f}: no onFailure at all`)
-    for (const g of ['rule-guard', 'team-guard']) {
-      // the PreToolUse registrations of this guard: the line that adds the `pre` mode entry and its hook object builder
-      const builder = src.match(new RegExp(`const ${g === 'rule-guard' ? 'rule' : 'team'} = \\([^\\n]*`))?.[0] ?? ''
-      assert.match(builder, /onFailure/, `${f}: ${g} hook builder has no onFailure`)
-      assert.match(builder, /"?block"?/, `${f}: ${g} onFailure is not block`)
-    }
-  }
+test('fail closed: installed PreToolUse guards carry onFailure block, no other guard entry does', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const entries = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, ...x }))))
+    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule|team)-guard\.mjs" pre$/.test(e.command))
+    assert.equal(pre.length, 2, 'rule-guard pre and team-guard pre are installed')
+    for (const e of pre) assert.equal(e.onFailure, 'block', `${e.command}: a failed or timed-out PreToolUse guard must block`)
+    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two pre guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+  // cloud/setup.sh registers the same two entries with the same field, only for mode pre (text check: the script is not run here)
+  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
+  for (const b of ['team', 'rule']) assert.match(sh, new RegExp(`const ${b} = \\(mode\\) =>[^\\n]*\\.\\.\\.\\(mode === "pre" \\? \\{ onFailure: "block" \\} : \\{\\}\\)`), `cloud/setup.sh ${b} builder`)
 })

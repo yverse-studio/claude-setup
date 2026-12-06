@@ -6,7 +6,7 @@
 // pre: refuses (exit 2) an Agent call or thread start without `model` (2026-10-26: every thread ran on Opus), and a thread start before TEAMS.md was read
 // or whose brief breaks the team rules: stamp, kit, size, role on the kit's team, model tier, Tester at size L, Prior art at M or L, the brief block's lines
 // (wrongModel, badTeam, missingLines; blind test 2026-10-27).
-// CLAUDE_SETUP_TEAM_GUARD=off turns it off. It never breaks a tool call on its own errors.
+// CLAUDE_SETUP_TEAM_GUARD=off turns it off. #885: the pre mode fails closed (a crash blocks the call, and onFailure "block" covers a timeout); other modes never break a call on their own errors.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
