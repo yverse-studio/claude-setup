@@ -656,6 +656,9 @@ export const BRIEF_FIELDS = [
   { key: 'Owner correction', strict: false, tpl: 'Owner correction: <link of his message; delete otherwise>', ok: () => true, cls: () => 'judgment' },
   { key: 'Tester', strict: false, tpl: 'Tester: <Tester thread; size L Programmer only>', applies: (p) => /^[ \t>-]*Role:[ \t]*Programmer\b/im.test(p), ok: (p) => !needsTester(p), cls: () => 'judgment' },
 ]
+// #872: the stamp hash over the `tpl` cells; a PR that changes a `tpl` moves the old value to [1] (a test fails until it does).
+export const templateHash = (fields = BRIEF_FIELDS) => createHash('sha256').update(fields.map((f) => f.tpl).join('\n')).digest('hex').slice(0, 8)
+export const TEMPLATE_HASHES = ['612f5fca', '612f5fca'] // [current, previous]
 // #761: only the gaps the coordinator must decide (class judgment); what follows from Role, Kit and Size or what the thread fetches itself is no refusal.
 // Acceptance stays a gap at size M and L whenever its own line is not ok, also next to a filled Done when (as before #761); classify (briefCheck) treats the two as one datum.
 export function missingLines(text) {
@@ -1613,7 +1616,7 @@ cat > "$HOME/.claude/claude-setup/card-render.mjs" <<'CARD'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
+import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, TEMPLATE_HASHES, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
 import { GATE_ROLES, roleOf } from './rule-guard.mjs'
 
 export const CARD_MAX = 7400 // 7,200 until B3 #730 (the 7-day start line, +130), 7,050 until F1 #613 (the compaction line, +116: the summary must carry the re-read order, the card itself is dropped by a compaction), 7,000 until #601 (the "root clean" proof), 6,800 until #604 (the first-reply header carries plan and board, and says what they count, +160), 6,600 until #430, 8,000 until 2026-11-12 (M27 step 6: rules a hook enforces left the card, the brief template came in)
@@ -1626,7 +1629,7 @@ const PREFLIGHT = `## Before every reply
 - How we work, one loop (docs/TEAMS.md#the-workflow): every thread has a role from the Roster (only a mini or unclear task has \`Role: none\`); the role loads its playbook, skills and workflows from claude-setup; what it lacks a Researcher finds; what holds for every project goes back to claude-setup. a brief with no Role line, an unknown role or an unknown kit starts a thread that locks itself; the start receipt's \`card #<hash>\` differing from this header means Read this card again.
 - Luna: German always, also if he writes English; cute e-girl, a kaomoji, result first, max 15 lines.
 - Facts (code, PR, device, model, plan) only from a source read this turn and linked: ISSUES.md, PLAN.json, NOW.md, list_threads, a thread's last reply. None in reach: "prüfe ich", ask the owning thread; silent for a thread until it answered; a dropped device is one line the same turn.
-- Every start_thread passes \`model\` and a brief copied from briefs/<role>.md (section Thread brief). Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
+- Every start_thread passes \`model\` and a brief copied from briefs/<role>.md. Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
 - A finished thread (done, failed, stopped, or review_ready idle 2 h with Done:/hand-off) gets set_thread_resolved or a nudge before you stop; relist when your board is 2 h old; "root clean": quote root-check.mjs OK.
 - Every ask or pointer carries its clickable link ([title](#cmsg_…), URL, [Project settings](#project-settings/resources)); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), never a propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
@@ -1683,6 +1686,7 @@ Role: <role> · Kit: <kit> · Size: <S|M|L>
 ${[...short, 'Prior art: <source> -> copy|adapt|reuse|build, because <why>', '<the task: goal, done when, stop when>'].join('\n')}
 \`\`\`
 Long form (kit lines: ${kit.join(', ')}): briefs/<role>.md of this folder; pass its Model as \`model\`.
+Planned slice: its plan issue's \`## Brief\`, as is.
 A refusal names every gap at once: send those lines to the same thread with message_thread, never a new thread.
 A device thread passes \`message_id\` (yskills' message or your own project-chat post), never \`project_post_id\` or \`auto_attach=false\`.`
 }
@@ -1778,7 +1782,7 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
   const keys = [...ORDER.filter((k) => rows.has(k) || k === 'Topic'), ...fields.map((f) => f.key).filter((k) => !ORDER.includes(k))]
   const at = keys.indexOf('Done when')
   const keyed = [...keys.filter((k) => ORDER.includes(k)).slice(0, at < 0 ? undefined : at), ...keys.filter((k) => !ORDER.includes(k)), ...keys.filter((k) => ORDER.includes(k)).slice(at < 0 ? keys.length : at)]
-  const lines = [`Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`]
+  const lines = [`Template: ${role} ${TEMPLATE_HASHES[0]}`, `Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`]
   for (const key of keyed) {
     if (key === 'Done when' && gateRole) lines.push(...GATE_ROUND_LINES)
     const f = rows.get(key)
@@ -1879,8 +1883,8 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every thread start is counted, so the false-start rate is a number (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json` in the project's rulebook folder; one writer per file, so two threads never overwrite each other.
-// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved: the start was not needed).
-export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate']
+// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved), typed (#872: no valid Template stamp).
+export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's text (rule-guard briefCheck) and the model check's text.
 export function startOutcome(check = '', modelCheckText = '') {
@@ -1889,9 +1893,11 @@ export function startOutcome(check = '', modelCheckText = '') {
   if (/^Brief check\b/.test(check)) return { outcome: full.some((i) => /ask the coordinator to restart it on that model/.test(i)) ? 'wrong-model' : 'refused', reasons: full.map((i) => i.split(' (found')[0].slice(0, 80)) }
   // Any repair text counts, whatever it repairs: a `Brief fill:` line alone (a derived gap) is clean.
   const repair = String(check).match(/Brief repair \(no block\): ([^\n]*)/)
-  if (!repair) return { outcome: 'clean', reasons: [] }
-  const lacks = repair[1].match(/^the brief lacks ([^.]*?)\. Work as if/)?.[1]
-  return { outcome: 'repaired', reasons: lacks ? lacks.split(', ') : [repair[1].slice(0, 60)] }
+  const typed = /^Brief typed\b/m.test(check) // #872
+  if (!repair && !typed) return { outcome: 'clean', reasons: [] }
+  const lacks = repair?.[1].match(/^the brief lacks ([^.]*?)\. Work as if/)?.[1]
+  const why = lacks ? lacks.split(', ') : repair ? [repair[1].slice(0, 60)] : []
+  return typed ? { outcome: 'typed', reasons: ['no valid Template line', ...why] } : { outcome: 'repaired', reasons: why }
 }
 // A real session id is a UUID. A hand-run hook, a probe or a test names its session anything else; those never reach the log or its count (B3 #730).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -1951,13 +1957,13 @@ export function statsLine(out = projectFolder(), since = null) {
   const top = [...reasons].sort((a, b) => b[1] - a[1])[0]
   const pct = entries.length ? Math.round((100 * bad) / entries.length) : 0
   // #780: a repaired start began work, so the line says `started` (clean plus repaired) and how many of those filled lines themselves.
-  return `starts ${entries.length}: started ${count.clean + count.repaired} (${count.repaired} self-filled), ${OUTCOMES.slice(2).map((o) => `${o} ${count[o]}`).join(', ')} (false starts ${bad}, ${pct}%); top reason: ${top ? `${top[0]} (${top[1]}x)` : 'none'}`
+  return `starts ${entries.length}: started ${count.clean + count.repaired + count.typed} (${count.repaired} self-filled${count.typed ? `, ${count.typed} typed` : ''}), ${OUTCOMES.slice(2, 5).map((o) => `${o} ${count[o]}`).join(', ')} (false starts ${bad}, ${pct}%); top reason: ${top ? `${top[0]} (${top[1]}x)` : 'none'}`
 }
 // The line the coordinator card carries: the last 7 days of real starts in this folder, rendered when the card is. '' without a folder.
 export function startsWeek(out = projectFolder(), now = new Date()) {
   if (!out) return ''
-  const m = statsLine(out, new Date(now - 7 * 864e5)).match(/^starts (\d+): started (\d+) \((\d+) self-filled\), refused (\d+), wrong-model (\d+), duplicate \d+ \(false starts \d+, (\d+)%\)/)
-  return m ? `Thread starts, last 7 days (as of ${now.toISOString().slice(0, 10)}): ${m[1]}, started ${m[2]} (${m[3]} self-filled), refused ${m[4]}, wrong-model ${m[5]} (false starts ${m[6]}%).` : ''
+  const m = statsLine(out, new Date(now - 7 * 864e5)).match(/^starts (\d+): started (\d+) \((\d+) self-filled(?:, (\d+) typed)?\), refused (\d+), wrong-model (\d+), duplicate \d+ \(false starts \d+, (\d+)%\)/)
+  return m ? `Thread starts, last 7 days (as of ${now.toISOString().slice(0, 10)}): ${m[1]}, started ${m[2]} (${m[3]} self-filled${m[4] ? `, ${m[4]} typed` : ''}), refused ${m[5]}, wrong-model ${m[6]} (false starts ${m[7]}%).` : ''
 }
 CARD
 
@@ -2431,10 +2437,27 @@ export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 
 export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
-// The template a refusal carries, so the coordinator needs no file: the stamp with the role filled in, then one line per applicable row of BRIEF_FIELDS.
-export const templateFor = (guard, role, size = 'M') => {
-  const plain = `Role: ${role} · Kit: <kit> · Size: ${size}`
-  return [`Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => f.tpl)].join('\n')
+// The template a refusal carries: the stamp, one line per applicable row of BRIEF_FIELDS. #872: `found` (a typed brief) fills the rows with its values and keeps its gate-round lines; `bare` drops untouched placeholders.
+// One split for every found line (#872): open marks, key, close marks, rest; the value's first character is never looked at. Marks right after the colon belong to the key
+// only when marks also open before it (`**Key:** v`); with none (`Key: **v**`) they belong to the value. `**Key: v**` loses its closing run, nothing else loses a character.
+const splitLine = (line, key = '[A-Za-z][\\w -]*?') => {
+  const m = line.match(new RegExp(`^[ \\t>-]*([*_\`]*)(${key})([*_\`]*):([*_\`]*)[ \\t]*(.*)$`, 'i'))
+  if (!m) return null
+  const [, open, k, close, after, rest] = m
+  let v = (open ? rest : after + rest).trim()
+  if (open && !close && !after && v.endsWith(open)) v = v.slice(0, -open.length).trim()
+  return { key: k, value: v.replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work') }
+}
+export const templateFor = (guard, role, size = 'M', found = '', bare = false) => {
+  const lines = found.split(/\r?\n/)
+  const first = (key) => lines.map((l) => splitLine(l, key)).find(Boolean)
+  const roleLine = lines.map((l) => splitLine(l, 'Role')).find((x) => x && /Kit:.*Size:/.test(x.value))
+  const stamp = roleLine && `Role: ${roleLine.value.replace(/[*_`]/g, '')}` // the stamp holds no path: marks around Kit and Size go too
+  const plain = stamp ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
+  const mine = (f) => { const x = first(f.key.replace(/\W/g, '\\$&')); return x?.value && !/^<[^>\n]*>$/.test(x.value) ? `${f.key}: ${x.value}` : null }
+  const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
+  const rounds = found ? lines.map((l) => splitLine(l, 'Round|Asset|Picture card|Topic')).filter(Boolean).map((x) => `${x.key}: ${x.value}`) : []
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
@@ -2489,7 +2512,9 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   // #712: three or more template lines gone means the brief was not copied from briefs/<role>.md; the sentence goes last so startOutcome's reasons stay one text per field.
   const gone = sorted.judgment.length + sorted.recoverable.length + sorted.derived.length
   const notCopied = gone >= 3 && role?.name ? ` ${gone} of this role's template lines are missing: this brief was not copied from briefs/${role.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md.` : ''
-  if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1])}${notCopied ? `\n${notCopied.trim()}` : ''}`
+  // #872: a line `Template: <role> <hash8>` with a hash of TEMPLATE_HASHES is rendered; any other brief is typed.
+  const typed = !!role?.row && !guard.TEMPLATE_HASHES.includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
+  if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], typed ? brief : '')}${notCopied ? `\n${notCopied.trim()}` : ''}`
   // Nothing the coordinator must decide is missing: the thread closes the rest itself and says so in its first checklist line.
   const mine = [...sorted.derived, ...sorted.recoverable]
   // #780: a gap that follows from Role, Kit and Size is filled, not repaired: a short `Brief fill:` line, no demand to name it, and the start counts as clean.
@@ -2504,6 +2529,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const absent = targetAbsent(brief, cwd)
   if (absent) notes.push(`Target check: ${absent} is not on this machine. Open the target first (read it from the project files or the device) or ask the coordinator one line; do no work before you have seen it.`)
   if (role && /\bSize:[ \t]*[ML]\b/i.test(plain)) notes.push(`Title check (docs/TEAMS.md, Roster "Runs as"): this thread's title starts with \`${role.name} · \`; if it does not, rename_thread to \`${role.name} · <what>\` first.`)
+  if (typed) notes.push(`Brief typed (no valid Template line, #872): this brief was typed, not rendered from briefs/<role>.md. The block below is its lines rendered from BRIEF_FIELDS; the task text and every other line of the brief still hold. Say "typed" in your first checklist line:\n${templateFor(guard, role.name, plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], brief, true)}`)
   return notes.join('\n')
 }
 
