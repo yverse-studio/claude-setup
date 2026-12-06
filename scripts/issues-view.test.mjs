@@ -242,3 +242,42 @@ test('#909 G4.2: the Waits body line fills owner and fallback, a waits label wit
   assert.match(sec(md, 'Waits'), /M5 Item \(waits on his hands, owner yskills, fallback none, his card, 48 h\)/)
   for (const since of ['soon', '2026-11-14T09:00Z']) assert.match(renderIssues({ repo: 'PLAN.json', now: NOW, issues: [{ number: 'M6', title: 'X', state: 'open', status: 'wartet', waits: 'w', since }] }), /M6 X \(waits on w, owner \?, fallback \?, age \?\)/, `a Since of ${since} claims no age`)
 })
+
+// #937: a dead fetch kept the old ISSUES.md without a sign, so the view aged for 76 minutes while threads posted.
+test('#937: a dead fetch marks the header "fetch failed <time> UTC" once, keeps the rows, and the next good fetch clears it', () => {
+  const out = folder()
+  refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, NOW)
+  const file = join(out, 'ISSUES.md')
+  const age = (t) => utimesSync(file, t, t)
+  const head = () => readFileSync(file, 'utf8').split('\n', 1)[0]
+  const rows = () => readFileSync(file, 'utf8').split('\n').slice(1).join('\n')
+  const body = rows()
+  const t1 = new Date(NOW.getTime() + 120_000), t2 = new Date(NOW.getTime() + 240_000)
+  age(new Date(NOW.getTime() - 1))
+  assert.equal(refreshIssues(() => null, out, t1), null)
+  assert.match(head(), /^# Plan issues of o\/r, 2026-11-13 09:00 UTC;.*do not edit.* · fetch failed 2026-11-13 09:02 UTC$/, 'the rendered time stays, the failure is named')
+  assert.equal(rows(), body, 'the rows are untouched')
+  age(new Date(NOW.getTime() - 1))
+  refreshIssues(() => { throw new Error('boom') }, out, t2)
+  assert.equal((head().match(/fetch failed/g) ?? []).length, 1, 'a second failure replaces the mark')
+  assert.match(head(), /fetch failed 2026-11-13 09:04 UTC$/)
+  age(new Date(NOW.getTime() - 1))
+  assert.ok(refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, t2))
+  assert.doesNotMatch(head(), /fetch failed/, 'a good fetch renders a clean header')
+  const none = folder()
+  assert.equal(refreshIssues(() => null, none, t1), null)
+  assert.equal(existsSync(join(none, 'ISSUES.md')), false, 'no file, nothing to mark')
+})
+
+test('#937: planIssues takes a budget; a 1.8 s gh answers inside 4 s and the post hook asks for 4 s', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'slowgh-'))
+  const repo = mkdtempSync(join(tmpdir(), 'slow-repo-'))
+  spawnSync('git', ['-C', repo, 'init', '-q'])
+  spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git'])
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nsleep 1.8\ncase "$2" in *state=closed*) echo \'[]\' ;; *) echo \'[{"number":1,"title":"Slow","state":"open","labels":[{"name":"plan"}],"updated_at":"2026-11-13T08:00:00Z","body":""}]\' ;; esac\n'); chmodSync(join(bin, 'gh'), 0o755)
+  writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 22\n'); chmodSync(join(bin, 'curl'), 0o755)
+  const run = (arg) => spawnSync(process.execPath, ['--input-type=module', '-e', `const { planIssues } = await import(${JSON.stringify(join(root, 'global/rule-guard.mjs'))}); process.stdout.write(JSON.stringify(planIssues(${JSON.stringify(repo)}${arg})?.issues?.length ?? null))`], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }).stdout
+  assert.equal(run(''), 'null', 'the default budget still gives up at 1.5 s (a blocking caller)')
+  assert.equal(run(', 6000'), '1', 'a 6 s budget lets the slow fetch finish')
+  assert.match(readFileSync(join(root, 'global/rule-guard.mjs'), 'utf8'), /refreshIssues\(\(\) => planIssues\(cwd, 4000\)\)/, 'the post_message hook (never blocks) asks for 4 s')
+})
