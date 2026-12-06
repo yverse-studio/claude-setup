@@ -25,7 +25,7 @@ test('the pre-flight carries the masterplan duty (roles/project-manager.md, Mast
 
 test('#907 G2.1: the Plan line pulls the Next item the same turn, state comes only from the view, and the card says where knowledge lives', () => {
   const pre = buildCard({ hash: 'x', date: 'd' }).split('## Thread brief')[0]
-  assert.equal(CARD_MAX, 7400, 'CARD_MAX unchanged')
+  assert.equal(CARD_MAX, 7600, 'CARD_MAX unchanged since #873')
   assert.match(pre, /^- [^\n]*`## Next`[^\n]*the same turn/m, 'pull line')
   assert.match(pre, /^- [^\n]*state only from the view[^\n]*time stamp/m, 'state from the view')
   for (const s of ['rules: claude-setup', 'state: the plan and ISSUES.md', "recipes: the project's proven/", 'history: the project files']) assert.ok(pre.includes(s), s)
@@ -90,9 +90,9 @@ test('a flag is never taken as the output path (#439: --help wrote a file named 
 
 test('#604: the card names the three-part first-reply header, plan and board numbers included', () => {
   const card = buildCard({ hash: 'x', date: 'd' })
-  assert.ok(card.includes('`Luna · card <hash> · plan <done>/<all> · board <n> open`'), 'the header')
+  assert.ok(card.includes('`Luna · card <hash> · plan <done>/<all> · board <n> open · settled <n>`'), 'the header')
   assert.match(card, /First reply: [^\n]*plan: the Plan count line of ISSUES\.md, or x\/y of plan\.mjs stand; board: threads of list_threads that are working, blocked or review_ready/, 'what the two numbers count')
-  assert.match(readFileSync(join(import.meta.dirname, '..', '.claude/skills/operator/roles/project-manager.md'), 'utf8'), /Session start[\s\S]*first reply of the session opens `Luna · card <hash> · plan <done>\/<all> · board <n> open`/, 'Session start names the header')
+  assert.match(readFileSync(join(import.meta.dirname, '..', '.claude/skills/operator/roles/project-manager.md'), 'utf8'), /Session start[\s\S]*first reply of the session opens `Luna · card <hash> · plan <done>\/<all> · board <n> open · settled <n>`/, 'Session start names the header')
 })
 
 test('Luna voice: the card says German in every reply even when he writes English, and a kaomoji', () => {
@@ -469,11 +469,11 @@ test('#730: an upper-case UUID is a real session and its file is counted', () =>
 })
 
 // ---- #743: the card is cut by use; CARD_MAX stays 7,400 (raising it again is the pattern the audit names). 2026-11-22 (#756): the who-builds paragraph of TEAMS.md rides on the card, so the free headroom bound went from 800 to 350 and the two bounds below moved with it.
-test('#743: the card with the 7-day line is at most 7,200 characters (the who-builds paragraph of TEAMS.md rides on the card, 2026-11-22; the owner-correction line, #868), CARD_MAX is still 7,400, 200 stay free', () => {
-  assert.equal(CARD_MAX, 7400)
+test('#743: the card with the 7-day line is at most 7,400 characters (the who-builds paragraph of TEAMS.md rides on the card, 2026-11-22; the owner-correction line, #868; the Settled line and header part, #873), CARD_MAX is 7,600, 200 stay free', () => {
+  assert.equal(CARD_MAX, 7600)
   const line = 'Thread starts, last 7 days (as of 2026-11-22): 7, started 6 (6 self-filled), refused 1, wrong-model 0 (false starts 14%).'
   const card = buildCard({ teams, hash: 'abc12345', date: '2026-11-22', startsLine: line })
-  assert.ok(card.length <= 7200, String(card.length))
+  assert.ok(card.length <= 7400, String(card.length))
   assert.ok(CARD_MAX - card.length >= 200, `free: ${CARD_MAX - card.length}`)
 })
 
