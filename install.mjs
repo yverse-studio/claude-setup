@@ -220,9 +220,10 @@ const teamHooks = [['SessionStart', 'startup|clear|compact', 'start'], ['PreTool
 for (const event of new Set(teamHooks.map(([e]) => e))) settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !/team-(brief|guard)\.mjs/.test(JSON.stringify(h)))
 for (const [event, matcher, mode] of teamHooks) settings.hooks[event].push({ matcher, hooks: [team(mode)] })
 // Rule guard (global/rule-guard.mjs): CLAUDE.md rules that were text only (no PR mails, short replies, one Artifact, conventional commits, no WebFetch in the cloud, stop notes, the repeats of docs/research/2026-10-27-repeats.md); one entry each, replaced on every install.
-const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre' ? { onFailure: 'block' } : {}) }) // #885
-for (const [event, matcher, mode] of [['PreToolUse', 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills', 'pre'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop']]) {
-  settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('rule-guard.mjs'))
+const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre-safety' ? { onFailure: 'block' } : {}) }) // #885; #876: the form half has none, so a slow form check never stops a call
+const RULE_PRE = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills'
+for (const [event, matcher, mode] of [['PreToolUse', RULE_PRE, 'pre-safety'], ['PreToolUse', RULE_PRE, 'pre-form'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop']]) {
+  if (mode !== 'pre-form') settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('rule-guard.mjs')) // once per event: the two PreToolUse entries sit side by side
   settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [rule(mode)] })
 }
 // Live frames of Roblox Studio and Blender for HQ (global/live-hook.mjs, studio skill): one entry, replaced on every install.
