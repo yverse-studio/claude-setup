@@ -9,6 +9,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pregateCheck } from '../global/rule-guard.mjs'
+import { inputsProblems } from './pipeline-gates.mjs'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
 const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>|<[a-z][\w -]*[ \t]>(?=[ \t]*$|[.,;:)])/i // a template slot like <why>, <the why> or <why >; `stride <2 m` and `<limit, needs >limit` are real text
@@ -87,8 +88,9 @@ export function planProblems(text) {
 }
 
 // The lock file before an expensive step (gate.md, Lock before an expensive step): `Lock: PASS`, `Reference:` and `Sheet:`
-// (the side-by-side sheet) as files that exist, and `Gate:` the verdict's link or path. base: the folder relative paths start from.
-export function lockProblems(text, { base = '.', exists = isFile } = {}) {
+// (the side-by-side sheet) as files that exist, `Gate:` the verdict's link or path, and (#910) `Inputs: <plan>` (pipeline-gates.mjs inputs)
+// or `Inputs: none, <why>`. base: the folder relative paths start from.
+export function lockProblems(text, { base = '.', exists = isFile, inputsRoot = process.env.STUDIO_ROOT } = {}) {
   const out = []
   const field = (k) => new RegExp(`^[ \\t>*_-]*${k}:(?:\\*\\*|__)?[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
   if (!/^[ \t>*_-]*Lock:(?:\*\*|__)?[ \t]*PASS[ \t*_]*$/im.test(text)) out.push('no `Lock: PASS` line: the gate has not passed the side-by-side compare')
@@ -103,6 +105,15 @@ export function lockProblems(text, { base = '.', exists = isFile } = {}) {
   }
   const g = field('Gate')
   if (!g || PLACEHOLDER.test(g) || /^(none|n\/a|-+|tbd|todo)\.?$/i.test(g)) out.push('no `Gate:` line with the verdict\'s link or path')
+  const inp = field('Inputs').replace(/^`|`$/g, ''), none = /^none\b[,:;. \t-]*(.*)$/i.exec(inp)
+  if (!inp || PLACEHOLDER.test(inp)) out.push('no `Inputs: <plan>` or `Inputs: none, <why>` line: the job names the assets it builds on (#910)')
+  else if (none) { if (!why(none[1])) out.push('Inputs: none without a why') }
+  else {
+    const plan = isAbsolute(inp) ? inp : join(base, inp)
+    const t = exists(plan) ? readOr(plan, (p) => readFileSync(p, 'utf8')) : null
+    if (t === null) out.push(`Inputs: ${inp} not found`)
+    else out.push(...inputsProblems(t, resolve(inputsRoot || dirname(plan))).map((p) => `stale or missing input ${p}`))
+  }
   return out
 }
 

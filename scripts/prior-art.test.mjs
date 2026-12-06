@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { planProblems, lockProblems, expensiveJob, jobGateProblem } from './prior-art.mjs'
 
@@ -61,7 +62,7 @@ test('a plan that replaces a recipe carries every old step over or says why it i
 
 const dir = mkdtempSync(join(tmpdir(), 'prior-art-'))
 writeFileSync(join(dir, 'ref.png'), 'x'); writeFileSync(join(dir, 'side.png'), 'x')
-const LOCK = 'Lock: PASS\nReference: ref.png\nSheet: side.png\nGate: https://github.com/o/r/pull/1#issuecomment-2\n'
+const LOCK = 'Lock: PASS\nReference: ref.png\nSheet: side.png\nGate: https://github.com/o/r/pull/1#issuecomment-2\nInputs: none, a check strip of one pose only\n'
 
 test('a lock passes with PASS, an existing reference and side-by-side sheet, and a gate verdict', () => {
   assert.deepEqual(lockProblems(LOCK, { base: dir }), [])
@@ -285,4 +286,42 @@ test('#853 gate round 2: any indented line with its own pipe is its own line, wh
     assert.match(planProblems(PLAN.replace('| reuse 1:1', `| reuse 1:1\n  PIPE.md:3 bake | ${v}`)).join('\n'), /PIPE\.md:3 bake.*not a `- ` bullet/, `prior art: ${v}`)
   assert.match(planProblems(PLAN.replace(/^- .*\n?/gm, '').replace('## Steps', '- none found\n  PIPE.md:3 bake | maybe\n## Steps')).join('\n'), /PIPE\.md:3 bake/)
   assert.deepEqual(planProblems(PLAN.replace('different stride', 'different stride\n  (old | kept) and `a | b` and [x | y] differ')), [], 'a pipe inside brackets or backticks is text')
+})
+
+// #910 G5.2: the lock names its inputs (`Inputs: <plan>` or `Inputs: none, <why>`); a stale input blocks the job by name.
+const inputsSetup = () => {
+  const d = mkdtempSync(join(tmpdir(), 'lock-inputs-'))
+  mkdirSync(join(d, 'lib', 'clothes', 'CL_top'), { recursive: true })
+  writeFileSync(join(d, 'body.blend'), 'body v2')
+  const sha = createHash('sha256').update('body v2').digest('hex').slice(0, 12)
+  writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_female body.blend ${sha}\n`)
+  writeFileSync(join(d, 'PLAN.md'), `${PLAN}\nPre-gate: PREGATE.md\n## Inputs\n| Input | Base it must sit on |\n|---|---|\n| lib/clothes/CL_top | BT_female |\n`)
+  writeFileSync(join(d, 'ref.png'), 'r'); writeFileSync(join(d, 'side.png'), 's')
+  mkdirSync(join(d, 'plans'))
+  writeFileSync(join(d, 'plans', 'PLAN.md'), readFileSync(join(d, 'PLAN.md'), 'utf8'))
+  writeFileSync(join(d, 'LOCK.md'), LOCK.replace('Inputs: none, a check strip of one pose only\n', 'Inputs: PLAN.md\n'))
+  writeFileSync(join(d, 'SUB-LOCK.md'), LOCK.replace('Inputs: none, a check strip of one pose only\n', 'Inputs: plans/PLAN.md\n'))
+  return d
+}
+test('#910 G5.2: a lock without an Inputs: line is a problem; none needs a why; a named plan runs the inputs check', () => {
+  assert.match(lockProblems(LOCK.replace(/^Inputs:.*\n/m, ''), { base: dir }).join('\n'), /no `Inputs:/)
+  assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: none'), { base: dir }).join('\n'), /Inputs: none.*why/)
+  assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: <plan>'), { base: dir }).join('\n'), /no `Inputs:/)
+  assert.deepEqual(lockProblems(LOCK, { base: dir }), [])
+  const d = inputsSetup()
+  try {
+    assert.deepEqual(lockProblems(readFileSync(join(d, 'LOCK.md'), 'utf8'), { base: d, inputsRoot: d }), [])
+    writeFileSync(join(d, 'body.blend'), 'body v3')
+    assert.match(lockProblems(readFileSync(join(d, 'LOCK.md'), 'utf8'), { base: d, inputsRoot: d }).join('\n'), /CL_top.*BT_female/)
+    assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: nope.md'), { base: d }).join('\n'), /Inputs: nope\.md not found/)
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})
+test('#910 G5.2: the runner prints JOB BLOCKED naming the stale input before anything starts', () => {
+  const d = inputsSetup()
+  try {
+    writeFileSync(join(d, 'body.blend'), 'body v3')
+    const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'laptop-job.mjs'), '--no-gpu', '--no-progress', 'test of the refusal', '--plan', join(d, 'PLAN.md'), '--lock', join(d, 'SUB-LOCK.md'), '--root', d, '--', 'blender.exe', '-b'],
+      { encoding: 'utf8', env: { ...process.env, STUDIO_ROOT: d, LAPTOP_JOB_LOG: process.platform === 'win32' ? 'NUL' : '/dev/null', LAPTOP_JOB_LOCK_DIR: d } })
+    assert.match(r.stdout, /^JOB BLOCKED .*CL_top.*BT_female/m, r.stdout + r.stderr)
+  } finally { rmSync(d, { recursive: true, force: true }) }
 })

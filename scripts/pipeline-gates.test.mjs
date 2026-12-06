@@ -891,3 +891,80 @@ test('R2.3 retired: a --rules root without CLAUDE.md gives a RED or an OK, never
   const r = retiredCli(dec, join(d, 'PLAN.md'), '--rules', d)
   assert.equal(r.status, 0, r.stdout + r.stderr)
 }))
+
+// #910 G5.1: an asset names its base in STATUS.md (`Base: <id> <path> <sha12>`); a plan's `## Inputs` table is checked before work.
+const { inputsProblems } = await import('./pipeline-gates.mjs')
+const { manifest } = await import('./build-id.mjs')
+const { createHash: hash910 } = await import('node:crypto')
+const sha12 = (s) => hash910('sha256').update(s).digest('hex').slice(0, 12)
+const INPUTS_PLAN = '# Plan: top fit\n## Inputs\n| Input | Base it must sit on |\n|---|---|\n| `lib/clothes/CL_top` | BT_female |\n## Steps\n'
+const inputsRoot = () => {
+  const d = mkdtempSync(join(tmpdir(), 'inputs-'))
+  mkdirSync(join(d, 'lib', 'bases'), { recursive: true }); mkdirSync(join(d, 'lib', 'clothes', 'CL_top'), { recursive: true })
+  writeFileSync(join(d, 'lib', 'bases', 'body.blend'), 'body v2')
+  writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `State: approved\nBase: BT_female lib/bases/body.blend ${sha12('body v2')}\nNext: none\n`)
+  return d
+}
+test('#910 G5.1: inputs check is green when every input sits on the base the plan names, at its current hash', () => {
+  const d = inputsRoot()
+  try { assert.deepEqual(inputsProblems(INPUTS_PLAN, d), []) } finally { rmSync(d, { recursive: true, force: true }) }
+})
+test('#910 G5.1: a base that changed since the asset was built is red and names the input', () => {
+  const d = inputsRoot()
+  try {
+    writeFileSync(join(d, 'lib', 'bases', 'body.blend'), 'body v3')
+    assert.match(inputsProblems(INPUTS_PLAN, d).join('\n'), /CL_top.*BT_female.*now [0-9a-f]{12}.*says [0-9a-f]{12}/)
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| BT_male |'), d).join('\n'), /CL_top.*sits on BT_female.*plan needs BT_male/)
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})
+test('#910 G5.1: a missing Base: line, a missing input and a missing base file are each red, one line per file', () => {
+  const d = inputsRoot()
+  try {
+    const plan = INPUTS_PLAN.replace('## Steps', '| lib/clothes/CL_gone | BT_female |\n## Steps')
+    const two = inputsProblems(plan, d)
+    assert.equal(two.length, 1); assert.match(two[0], /CL_gone.*not found/)
+    writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), 'State: approved\n')
+    assert.match(inputsProblems(INPUTS_PLAN, d).join('\n'), /CL_top.*no `Base: <id> <path> <sha12>` line/)
+    writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), 'Base: BT_female lib/bases/gone.blend 0123456789ab\n')
+    assert.match(inputsProblems(INPUTS_PLAN, d).join('\n'), /CL_top.*gone\.blend not found/)
+    assert.match(inputsProblems('# Plan\n## Steps\n', d).join('\n'), /no `## Inputs` table/)
+    assert.match(inputsProblems('# Plan\n## Inputs\n| Input | Base it must sit on |\n|---|---|\n', d).join('\n'), /no rows/)
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})
+test('#910 G5.1: a base folder is hashed with build-id manifest; the CLI prints one RED per file and exits 1', () => {
+  const d = inputsRoot()
+  try {
+    writeFileSync(join(d, 'PLAN.md'), INPUTS_PLAN)
+    const cli = () => spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'pipeline-gates.mjs'), 'inputs', join(d, 'PLAN.md'), '--root', d], { encoding: 'utf8' })
+    let r = cli()
+    assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /OK inputs: 1 input/)
+    writeFileSync(join(d, 'lib', 'bases', 'body.blend'), 'body v3')
+    r = cli()
+    assert.equal(r.status, 1); assert.match(r.stdout, /^RED .*CL_top/m)
+    mkdirSync(join(d, 'lib', 'bases', 'rig')); writeFileSync(join(d, 'lib', 'bases', 'rig', 'a.txt'), 'a')
+    const id = manifest(join(d, 'lib', 'bases', 'rig')).id
+    writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_female lib/bases/rig ${id}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+    writeFileSync(join(d, 'lib', 'bases', 'rig', 'b.txt'), 'b')
+    assert.match(inputsProblems(INPUTS_PLAN, d).join('\n'), /CL_top.*BT_female.*now [0-9a-f]{12}.*says/, 'a file added to a base folder is stale')
+    writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_male lib/bases/rig ${id}\nBase: BT_female lib/bases/body.blend ${sha12('body v3')}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [], 'an asset on several bases: the Base: line of the plan\'s base counts (gate O1)')
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})
+test('#910 review: an empty base cell is red; dressed cells, upper-case hex, a backticked path and a ## Inputs: heading read as meant', () => {
+  const d = inputsRoot()
+  try {
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| |'), d).join('\n'), /CL_top: the plan names no base/)
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '|'), d).join('\n'), /the plan names no base/)
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| <base id> |'), d).join('\n'), /the plan names no base/)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| **BT_female** |'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| `BT_female` (v2) |'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('## Inputs', '## Inputs:'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('## Inputs\n', '## Inputs\n### note\n'), d), [])
+    const st = join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md')
+    writeFileSync(st, `Base: BT_female lib/bases/body.blend ${sha12('body v2').toUpperCase()}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+    writeFileSync(st, `Base: BT_female \`lib/bases/body.blend\` ${sha12('body v2')}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})

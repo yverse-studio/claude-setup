@@ -32,7 +32,8 @@ figure, garment or room.
   docs/WORKFLOW.md  path map only; rules live in PIPELINE.md
 ```
 
-- **Every asset has a `STATUS.md`:** state (draft, gated, approved), the live file's sha256, next step.
+- **Every asset has a `STATUS.md`:** state (draft, gated, approved), the live file's sha256, next step, and
+  `Base: <id> <path> <sha256, first 12>` for the base it sits on (checked by `pipeline-gates.mjs inputs`).
 - **A new game reuses the library and prefixes its own assets** (`<prefix>_...`); it never renames
   or edits shared ones.
 - **Approved assets are never edited in place.** A game copies one, versions the copy
