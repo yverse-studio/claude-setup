@@ -412,7 +412,7 @@ test('#689 test 3: none-rows and a project with no list file pass the plan, and 
     assert.equal(r.noList, true)
     const cli = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'pipeline-gates.mjs'), 'pregate', join(p.root, 'gate/bikini/PREGATE.md'), '--stage', 'plan', '--root', p.root], { encoding: 'utf8' })
     assert.equal(cli.status, 0, cli.stdout)
-    assert.match(cli.stdout, /^OK pregate plan \(no PREGATE-DOCS\.md: the doc set was the builder's choice\)$/m, 'the OK line says the builder chose the docs')
+    assert.match(cli.stdout, /^OK pregate plan \(no PREGATE-DOCS\.md: the doc set was the builder's choice; no OWNER-REGRESSIONS\.md\)$/m, 'the OK line says the builder chose the docs')
   } finally { p.done() }
 })
 
@@ -475,7 +475,7 @@ test('#689 test 7: the CLI exits 1 with the problem lines on a red file and prin
     p.put('gate/bikini/PREGATE.md', pgFile())
     const ok = spawnSync(process.execPath, [cli, 'pregate', join(p.root, 'gate/bikini/PREGATE.md'), '--stage', 'gate', '--root', p.root], { encoding: 'utf8' })
     assert.equal(ok.status, 0, ok.stdout)
-    assert.match(ok.stdout, /^OK pregate gate$/m)
+    assert.match(ok.stdout, /^OK pregate gate \(no OWNER-REGRESSIONS\.md\)$/m)
     p.put('gate/bikini/PREGATE.md', pgFile({ tick: '' }))
     const bad = spawnSync(process.execPath, [cli, 'pregate', join(p.root, 'gate/bikini/PREGATE.md'), '--stage', 'gate', '--root', p.root], { encoding: 'utf8' })
     assert.equal(bad.status, 1)
@@ -522,4 +522,172 @@ test('#689 gate round 1: every tool the hook checks is in the installed PreToolU
       assert.equal(run(prog, tool, 'Gate request: build\nfront.png\nPre-gate: n/a, a code PR').status, 0, `${tool}: a Programmer passes the whole chain untouched`)
     }
   } finally { p.done(); for (const id of [td, prog]) rmSync(join(osTmp(), `claude-setup-role-${id}`), { force: true }) }
+})
+
+// ---- #866 owner regression list: the shape check, the rows job, the rows block in the pre-gate check ----
+import { ownerRows, ownerRowProblems } from '../global/rule-guard.mjs'
+import { runOwnerRows } from './pipeline-gates.mjs'
+
+const H12 = 'a1b2c3d4e5f6'
+const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'
+const orRow = (id, o = {}) => `| ${id} | ${o.date ?? '2026-11-10'} | ${o.said ?? '"characters stand in A-pose, they look floating"'} | ${o.source ?? 'https://claude.ai/code/x#cmsg_01ABC'} | ${o.applies ?? 'all'} | ${o.check ?? 'eye: feet touch the floor'} | ${o.ref ?? 'mira/approval/pose.png'} | ${o.old ?? H12} | ${o.status ?? 'active'} |`
+const orList = (rows, scenes = '| s1 | none, no reference yet |') => ['## Rows', ORH, ...rows, '', '## Build scenes', '| Scene | Ref |', '|---|---|', scenes, ''].join('\n')
+const GOOD = orList([orRow('OR-01'), orRow('OR-02', { check: 'cmd: node ok.mjs', ref: 'none, a number check', old: 'none, nothing replaced', applies: 'scene, build' })])
+const red = (text, re, msg) => assert.ok(ownerRows(text).problems.some((p) => re.test(p)), `${msg}: ${JSON.stringify(ownerRows(text).problems)}`)
+
+test('#866 G1.1: each shape fault is one problem that names the row', () => {
+  red(orList([orRow('OR-01'), orRow('OR-01')]), /OR-01.*twice/i, 'doubled id')
+  red(orList([orRow('OR-01', { old: 'some old file' })]), /OR-01.*Old files/, 'old files cell')
+  red(orList([orRow('OR-01', { old: 'abc123' })]), /OR-01.*Old files/, 'hash under 12 characters')
+  red(orList([orRow('OR-01', { source: 'in chat' })]), /OR-01.*Source/, 'no source link')
+  red(orList([orRow('OR-01', { check: 'looks fine' })]), /OR-01.*Check/, 'check is neither cmd nor eye')
+  red(orList([orRow('OR-01', { ref: 'somewhere/pic.png' })]), /OR-01.*Ref/, 'eye row ref outside approval/')
+  red(orList([orRow('OR-01'), orRow('OR-03')]), /OR-02.*missing/i, 'deleted id between two others')
+  red(orList([orRow('OR-01', { said: '"short"' })]), /OR-01.*Owner said/, 'his words under 15 characters')
+  red(orList([orRow('OR-01', { applies: 'everywhere' })]), /OR-01.*Applies/, 'applies')
+  red(orList([orRow('OR-01', { status: 'done' })]), /OR-01.*Status/, 'status')
+  assert.equal(ownerRows(orList([orRow('OR-01'), orRow('OR-01')])).problems.filter((p) => /twice/i.test(p)).length, 1, 'one problem per fault')
+})
+
+test('#866 G1.2: a clean list parses with its counts and a list hash of 8 characters', () => {
+  const r = ownerRows(GOOD + '')
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.active.length, 2)
+  assert.match(r.sha8, /^[0-9a-f]{8}$/)
+  const withRetired = orList([orRow('OR-01'), orRow('OR-02', { status: 'retired https://claude.ai/x#cmsg_9' })])
+  assert.deepEqual([ownerRows(withRetired).active.length, ownerRows(withRetired).retired.length], [1, 1])
+  assert.notEqual(ownerRows(withRetired).sha8, r.sha8)
+})
+
+const orCli = join(dirname(fileURLToPath(import.meta.url)), 'pipeline-gates.mjs')
+test('#866 G1.2/G1.3: the rows job prints the OK line; --run names the row whose command fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orrows-'))
+  try {
+    writeFileSync(join(dir, 'OWNER-REGRESSIONS.md'), GOOD)
+    writeFileSync(join(dir, 'ok.mjs'), 'process.exit(0)')
+    const ok = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md'), '--run', '--root', dir], { encoding: 'utf8' })
+    assert.equal(ok.status, 0, ok.stdout)
+    assert.match(ok.stdout, /^OK rows: 2 active, 0 retired, list [0-9a-f]{8}, 1 commands run$/m)
+    writeFileSync(join(dir, 'OWNER-REGRESSIONS.md'), GOOD.replace('node ok.mjs', 'node nope.mjs'))
+    const bad = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md'), '--run', '--root', dir], { encoding: 'utf8' })
+    assert.equal(bad.status, 1)
+    assert.match(bad.stdout, /^RED OR-02.*exit/m)
+    const shapeOnly = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md')], { encoding: 'utf8' })
+    assert.equal(shapeOnly.status, 0, 'without --run no command is executed')
+    assert.match(shapeOnly.stdout, /^OK rows: 2 active, 0 retired, list [0-9a-f]{8}$/m, 'the shape check prints no commands count')
+    assert.deepEqual(runOwnerRows(ownerRows(GOOD).active, dir, () => ({ status: 0 })), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const blockOf = (rows, { list = ownerRows(GOOD).sha8, extra = '' } = {}) => `${extra}\nList: ${list}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n${rows.join('\n')}\n`
+const LISTED = ownerRows(GOOD)
+const files = new Set(['mira/gate/front.png'])
+const probs = (report, o) => ownerRowProblems(report, LISTED, { isFile: (p) => files.has(p), ...o })
+
+test('#866 G1.4/G1.6: stage plan wants a line for every active row, open is fine, retired rows need none', () => {
+  assert.ok(probs(blockOf(['| OR-01 | open | |']), { stage: 'plan', type: 'scene' }).some((p) => /OR-02.*no line/.test(p)))
+  assert.deepEqual(probs(blockOf(['| OR-01 | open | |', '| OR-02 | open | |']), { stage: 'plan', type: 'scene' }), [])
+  const r = ownerRows(orList([orRow('OR-01'), orRow('OR-02', { status: 'retired https://claude.ai/x#cmsg_9' })]))
+  assert.deepEqual(ownerRowProblems(blockOf(['| OR-01 | open | |'], { list: r.sha8 }), r, { stage: 'plan', type: 'scene', isFile: () => true }), [])
+})
+
+test('#866 G1.5: stage gate is red on open, fail, a missing evidence file, a wrong n/a and a stale list', () => {
+  const ok = ['| OR-01 | pass | mira/gate/front.png |', '| OR-02 | n/a: this garment has no scene to run in | |']
+  assert.deepEqual(probs(blockOf(ok), { stage: 'gate', type: 'garment' }), [])
+  const has = (rows, re, o) => assert.ok(probs(blockOf(rows, o?.b), { stage: 'gate', type: 'garment' }).some((p) => re.test(p)), rows.join('|'))
+  has(['| OR-01 | open | |', ok[1]], /OR-01.*open/)
+  has(['| OR-01 | fail | x |', ok[1]], /OR-01.*fail/)
+  has(['| OR-01 | pass | mira/gate/missing.png |', ok[1]], /OR-01.*evidence/)
+  has(['| OR-01 | n/a: not visible in this asset at all | |', ok[1]], /OR-01.*n\/a/)           // Applies: all, so it applies
+  has(['| OR-01 | n/a: short | |', ok[1]], /OR-01.*n\/a/)
+  has(ok, /List:.*older|stale/i, { b: { list: 'deadbeef' } })
+  assert.ok(probs(ok.join('\n'), { stage: 'gate', type: 'garment' }).some((p) => /List:/.test(p)), 'no List: line is red')
+  // a row whose Applies names other types may be n/a for this one
+  assert.deepEqual(probs(blockOf(['| OR-01 | pass | mira/gate/front.png |', '| OR-02 | n/a: only scenes and builds run this command | |']), { stage: 'gate', type: 'garment' }), [])
+})
+
+test('#866: the report types (build never n/a, code passes eye rows as n/a, plan is a line per row)', () => {
+  const eyeNa = ['| OR-01 | n/a: no picture in this result | |']
+  const cmdPass = `| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8}, 1 commands run |`
+  assert.deepEqual(probs(blockOf([...eyeNa, cmdPass]), { stage: 'gate', type: 'code' }), [])
+  assert.ok(probs(blockOf([...eyeNa, '| OR-02 | open | |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02/.test(p)))
+  assert.ok(probs(blockOf([...eyeNa, '| OR-02 | pass | fine |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02.*OK rows/.test(p)), 'a code PR cmd row quotes the rows --run OK line')
+  assert.ok(probs(blockOf(['| OR-01 | pass | mira/gate/front.png |', '| OR-02 | n/a: only scenes and builds run it | |']), { stage: 'gate', type: 'build' }).some((p) => /OR-02.*n\/a/.test(p)), 'build: never n/a')
+  assert.deepEqual(probs(blockOf(['| OR-01 | pass | mira/gate/front.png |', '| OR-02 | pass | OK |']), { stage: 'gate', type: 'build' }), [])
+  assert.deepEqual(probs(blockOf(['| OR-01 | open | |', '| OR-02 | open | |']), { stage: 'gate', type: 'plan' }), [], 'plan: open is green')
+  // the type may be named in the report: Type: of a pre-gate file or a Rows type: line
+  assert.deepEqual(probs(blockOf([...eyeNa, cmdPass], { extra: 'Rows type: code' }), { stage: 'gate' }), [])
+  assert.ok(probs(blockOf([...eyeNa, cmdPass]), { stage: 'gate' }).some((p) => /type/i.test(p)), 'no type anywhere is red')
+})
+
+test('#866 G1.4/G1.5: pregateCheck reads OWNER-REGRESSIONS.md from the first root only; no list says so', () => {
+  const p = pgProject({ list: LIST })
+  try {
+    const plain = pg(p, pgFile())
+    assert.equal(plain.noRows, true)
+    assert.deepEqual(plain.problems, [])
+    p.put('OWNER-REGRESSIONS.md', GOOD)
+    const planRed = pg(p, pgFile())
+    assert.equal(planRed.noRows, false)
+    assert.ok(planRed.problems.some((x) => /OR-01.*no line/.test(x)), JSON.stringify(planRed.problems))
+    const sha = ownerRows(GOOD).sha8
+    const withRows = (v) => pgFile() + `\nList: ${sha}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n${v.join('\n')}\n`
+    assert.deepEqual(pg(p, withRows(['| OR-01 | open | |', '| OR-02 | open | |'])).problems, [])
+    assert.ok(pg(p, withRows(['| OR-01 | open | |', '| OR-02 | open | |']), 'gate').problems.some((x) => /OR-01.*open/.test(x)))
+    assert.deepEqual(pg(p, withRows(['| OR-01 | pass | gate/bikini/front.png |', '| OR-02 | n/a: only scenes and builds run this command | |']), 'gate').problems, [])
+    p.put('OWNER-REGRESSIONS.md', orList([orRow('OR-01'), orRow('OR-01')]))
+    assert.ok(pg(p, pgFile()).problems.some((x) => /twice/.test(x)), 'a list with a shape fault is red in the pre-gate check too')
+  } finally { p.done() }
+  const q = pgProject({ list: LIST })
+  try {
+    q.put('gate/bikini/PREGATE.md', pgFile())
+    const r = spawnSync(process.execPath, [orCli, 'pregate', join(q.root, 'gate/bikini/PREGATE.md'), '--stage', 'plan', '--root', q.root], { encoding: 'utf8' })
+    assert.match(r.stdout, /^OK pregate plan \(no OWNER-REGRESSIONS\.md\)$/m, r.stdout)
+  } finally { q.done() }
+})
+
+test('#866 security: a pre-gate Type: wins over a Rows type: line, so a PREGATE.md cannot name itself plan to skip the gate', () => {
+  const r = probs(blockOf(['| OR-01 | open | |', '| OR-02 | open | |'], { extra: 'Type: garment\nRows type: plan' }), { stage: 'gate' })
+  assert.ok(r.some((x) => /OR-01.*open/.test(x)), JSON.stringify(r))
+})
+
+test('#866 gate r1 F1: a list with no ## Rows section, no header row, or rows outside it is not green', () => {
+  const row = orRow('OR-01')
+  const has = (text, re, msg) => assert.ok(ownerRows(text).problems.some((p) => re.test(p)), `${msg}: ${JSON.stringify(ownerRows(text).problems)}`)
+  has('', /## Rows/, 'empty file')
+  has(`## Owner rows\n${ORH}\n${row}\n`, /## Rows/, 'wrong heading')
+  has(`## Rows\n${row}\n`, /header/i, 'no header row')
+  has(`## Rows\n${ORH}\n### Characters\n${row}\n`, /outside/i, 'a sub-heading hides the rows')
+  assert.deepEqual(ownerRows(`## Rows\n${ORH}\n`).problems, [], 'a header-only list is a fresh list')
+})
+test('#866 gate r1 F2/F6: a huge id gap is one problem fast; a missing first row is seen; Applies takes pre-gate types and build only', () => {
+  const t = Date.now()
+  const r = ownerRows(orList([orRow('OR-01'), orRow('OR-20261110')]))
+  assert.ok(Date.now() - t < 1000 && r.problems.length < 5, `${r.problems.length} problems`)
+  assert.ok(r.problems.some((p) => /missing between OR-01 and OR-20261110/.test(p)))
+  red(orList([orRow('OR-02')]), /OR-01.*missing/, 'first row deleted')
+  red(orList([orRow('OR-01', { applies: 'code, plan' })]), /OR-01.*Applies/, 'applies code')
+})
+test('#866 gate r1 F3: eye evidence is a picture or video file, not any file', () => {
+  const t = new Set(['mira/gate/front.png', 'notes.txt', 'PREGATE.md'])
+  for (const e of ['notes.txt', 'PREGATE.md']) assert.ok(ownerRowProblems(blockOf([`| OR-01 | pass | ${e} |`, '| OR-02 | n/a: only scenes and builds run this command | |']), LISTED, { stage: 'gate', type: 'garment', isFile: (x) => t.has(x) }).some((x) => /OR-01.*picture/.test(x)), e)
+})
+test('#866 gate r1 F4: a code report cannot n/a a cmd: row and must quote the OK rows line of the current list', () => {
+  const eyeNa = '| OR-01 | n/a: no picture in this result | |'
+  const c = (v) => probs(blockOf([eyeNa, v]), { stage: 'gate', type: 'code' })
+  assert.ok(c('| OR-02 | n/a: only scenes and builds run this command | |').some((x) => /OR-02.*cmd/.test(x)))
+  assert.ok(c('| OR-02 | pass | not run, no OK rows line |').some((x) => /OR-02/.test(x)))
+  assert.ok(c(`| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8} |`).some((x) => /OR-02/.test(x)), 'the shape-check line has no commands count: nothing ran')
+  assert.ok(c('| OR-02 | pass | OK rows: 2 active, 0 retired, list 00000000, 1 commands run |').some((x) => /OR-02/.test(x)), 'another list hash')
+})
+test('#866 gate r1 F5: a command may hold | when written \\|', () => {
+  const r = ownerRows(orList([orRow('OR-01', { check: 'cmd: grep x f \\| wc -l', ref: 'none, number', old: 'none, nothing replaced' })]))
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.active[0].check, 'cmd: grep x f | wc -l')
+})
+
+test('#866 gate r2: one cell-count fault is one problem (not an outside-row and a gap too), and names the \\| hint', () => {
+  const r = ownerRows(orList([orRow('OR-01'), orRow('OR-02', { check: 'cmd: grep x f | wc -l', ref: 'none, n', old: 'none, n' }), orRow('OR-03')]))
+  assert.equal(r.problems.length, 1, JSON.stringify(r.problems))
+  assert.match(r.problems[0], /OR-02.*cells needed.*\\\|/)
 })
