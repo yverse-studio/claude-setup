@@ -73,8 +73,9 @@ export const guardSetManifest = (read) => Object.fromEntries(GUARD_FILES.map((f)
 export function vetSet(fetched) {
   const by = new Map(fetched.map((e) => [e.f, e]))
   let want = {}
-  try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) } catch { /* no manifest */ }
-  const whole = GUARD_FILES.every((f) => by.get(f)?.got && setHash(text(by.get(f).tmp)) === want[f])
+  try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) ?? {} } catch { /* no manifest */ }
+  // every guard passes its own checks here too, before any of them is renamed: one that fails after the others moved would leave a mixed set
+  const whole = GUARD_FILES.every((f) => { const t = by.get(f)?.got && text(by.get(f).tmp); return t && setHash(t) === want[f] && t.startsWith('#!/usr/bin/env node') && parses(by.get(f).tmp) })
   return fetched.map((e) => ((GUARD_FILES.includes(e.f) || e.f === SET) && !whole ? { ...e, got: false } : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
@@ -96,7 +97,7 @@ export function refresh(dir, only = null) {
 }
 function install(dir, fetched) {
   for (const { f, tmp, got, ok } of fetched) {
-    const whole = got && (f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
+    const whole = got && (f === SET ? true : f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
     if (whole) { renameSync(tmp, join(dir, f)); if (f === PREPUSH) chmodSync(join(dir, f), 0o755) }
     else rmSync(tmp, { force: true })
   }
@@ -121,7 +122,7 @@ export function guardVersion(dir) {
   for (const f of have) hash.update(`${f}\0${text(join(dir, f))}`)
   const missing = GUARD_FILES.filter((f) => !have.includes(f))
   let set = {}
-  try { set = JSON.parse(text(join(dir, SET)) || '{}') } catch { /* unreadable manifest */ }
+  try { set = JSON.parse(text(join(dir, SET)) || '{}') ?? {} } catch { /* unreadable manifest */ }
   const off = Object.keys(set).length ? have.filter((f) => setHash(text(join(dir, f))) !== set[f]) : []
   return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${off.length ? `, MIXED install: ${off.join(', ')} differ from guards.json: tell the coordinator` : ''}${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
 }
