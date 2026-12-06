@@ -15,8 +15,9 @@ git -C /home/user/claude-setup show origin/main:.claude/skills/operator/template
 
 0. Post `Tick <UTC time>` in this thread (its hook re-renders the view), then read ISSUES.md in the project's
    setup folder (`/mnt/project-files/claude-setup/`, same name in every project) and `list_threads`. Its line
-   `Goal: no open milestone`: switch your own task off (`update_trigger` `enabled: false`, name `Goal tick <project>`), stop.
-   No `Goal:` line, or a header over 2 h old: send only "Tick: view stale since <time>" and stop, task stays on.
+   `Goal: no open milestone`: switch your own task off (`list_triggers` for the id of `Goal tick <project>`, then
+   `update_trigger` with that `trigger_id`, `enabled: false`), go to End. No `Goal:` line, or a header over 2 h old:
+   the view is stale; send "Tick: view stale since <time>" only while the header is 2 to 3 h old, go to End, task stays on.
    A candidate thread of (b) or (c): `read_thread` for its brief's `Item:` and its last reply.
 This session cannot start threads: every action goes into ONE `message_coordinator` ("Tick: ..."), the coordinator does it.
 Only threads whose brief names an `Item:` count; builder threads are Programmer and the other builders of docs/TEAMS.md.
@@ -27,10 +28,12 @@ Only threads whose brief names an `Item:` count; builder threads are Programmer 
   resumed: one fresh thread starts from its handoff file; no handoff file: the item's brief plus branch and PR its
   last reply names. Either brief gets `Restart of: <link>`; the old one is resolved. A second stall starts nothing:
   a stalled thread whose brief has `Restart of:` is resolved, its item gets the wait "second stall, Planner
-  diagnosis" and its handoff files go to the Planner. An item already waiting so is skipped.
+  diagnosis" and its handoff files go to the Planner. An item already waiting so is skipped. A stalled thread
+  whose item has another open thread of that role is only resolved; a last reply with a `/handoff/` path is no stall.
 - (c) An `## In work` item with no open thread of that role: as (b), but only when that role's last thread
   did not end with a `Done:` line; after a `Done:` the mark ends.
 - (d) Nothing to do: no post in the chat, no message (no action from (a) to (c), both counts of (e) zero).
-- (e) The coordinator posts one chat line only when a count is above zero: items whose `ready since` is
-  over two hours, and threads whose last message is a question to the coordinator over 60 minutes old.
+- (e) The coordinator posts one chat line only when a count is above zero; each counts once: items whose `ready since` is
+  over two hours (2 to 3 h old, only while fewer than three builder threads run), and threads whose last message is
+  a question to the coordinator over 60 minutes old (60 to 120 minutes).
 End: `set_thread_resolved` on this thread.
