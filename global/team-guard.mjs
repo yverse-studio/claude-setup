@@ -578,6 +578,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
   process.stdin.on('data', (c) => { raw += c })
   process.stdin.on('end', () => {
     try {
+      if (mode === 'pre' && process.env.CLAUDE_SETUP_TEAM_GUARD === 'off') return // #885: the off switch is the recovery path, so it comes before the parse
       const { tool_name: tool = '', tool_input: input, cwd = process.cwd(), transcript_path: transcript, session_id: session, model, source } = JSON.parse(raw || '{}')
       const mark = (kind) => join(dir, 'booted', `${String(session).replace(/\W/g, '')}.${kind}`)
       if (source === 'compact' || source === 'clear') personaReset?.(session) // #755: the persona text left the context too, the next prompt prints it in full

@@ -1665,8 +1665,8 @@ export async function runChecks(steps, { session } = {}) {
   for (const [id, fn] of steps) {
     let text
     try { text = await fn() } catch (e) {
-      // #885: a check that crashes. A safety check fails closed (the call is refused); a form check is skipped, so a bug in a style rule never stops work.
-      if (GUARD_CHECKS[id] !== 'safety') { if (session) await logGuard(session, id, 'crash-pass'); continue }
+      // #885: a check that crashes. A form check is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
+      if (GUARD_CHECKS[id] === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
       if (session) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
     }

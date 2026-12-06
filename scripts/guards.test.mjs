@@ -2505,3 +2505,29 @@ test('fail closed: an unwritable Artifact ledger does not block the call', () =>
     assert.equal(r.status, 0, `the ledger write failed and blocked the call: ${r.stderr}`)
   } finally { rmSync(ledger, { recursive: true, force: true }) }
 })
+
+// #885, gate round 1: the note-only steps of the pre hook (here the role stamp) are not checks; a crash in one must not block the call.
+test('fail closed: a crashing note step (role stamp) does not block the call', () => {
+  const session = `stamp-${process.pid}-${Date.now()}`
+  const stamp = join(tmpdir(), `claude-setup-role-${session.replace(/\W/g, '')}`)
+  const dir = mkdtempSync(join(tmpdir(), 'stamp-'))
+  const transcript = join(dir, 't.jsonl')
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: '<wake reason="spawn">\nRole: Programmer · Kit: setup · Size: S\n</wake>' } })}\n`)
+  mkdirSync(stamp) // a directory where the stamp file belongs: writeFileSync throws EISDIR
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(r.status, 0, `a note step crashed and blocked the call: ${r.stderr}`)
+    assert.ok(!/crashed/.test(r.stderr), r.stderr)
+  } finally { rmSync(stamp, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('fail closed: the off switch still works on unreadable input, and an unregistered check id fails closed', async () => {
+  const { runChecks } = await import('../global/rule-guard.mjs')
+  for (const f of ['global/rule-guard.mjs', 'global/team-guard.mjs']) {
+    const env = { ...process.env, CLAUDE_SETUP_RULE_GUARD: 'off', CLAUDE_SETUP_TEAM_GUARD: 'off' }
+    assert.equal(spawnSync(process.execPath, [join(root, f), 'pre'], { input: 'x{', encoding: 'utf8', timeout: 5000, env }).status, 0, `${f}: off switch`)
+  }
+  assert.match(await runChecks([['not-registered', () => { throw new Error('boom') }]]) ?? '', /crashed/)
+})
