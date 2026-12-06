@@ -22,6 +22,7 @@ test('table test: a brief that lacks only one row gets exactly that row\'s class
   for (const f of BRIEF_FIELDS) {
     const stamp = f.key === 'Pre-gate' ? 'Animator · Kit: game · Size: M' : ['Sheet', 'Target image', 'Source'].includes(f.key) ? 'Programmer · Kit: game · Size: M' : ['Tester', 'Gate'].includes(f.key) ? 'Programmer · Kit: setup · Size: L' : 'Programmer · Kit: setup · Size: M'
     const brief = [`Role: ${f.key === 'Level' ? 'Programmer · Kit: game · Size: M' : stamp}`, f.key === 'Level' ? 'Research SOTA of the thing for the airport level.' : 'Research SOTA of the thing.', ...Object.entries(LINES).filter(([k]) => k !== f.key).map(([, l]) => l)].join('\n')
+    if (f.key === 'Owner correction') continue // optional (#868): a brief without the line behaves as before, rule-guard's ownerCorrectionMissing reads it at Done:
     const out = await check(brief)
     if (['Acceptance', 'Done when'].includes(f.key)) { assert.doesNotMatch(out, /^Brief (check|repair)[^\n]*(Acceptance|Done when)/, `${f.key}: the other one satisfies both`); continue }
     const cls = f.cls(brief.replace(/[*_`]/g, ''))
