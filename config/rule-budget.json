@@ -135,5 +135,20 @@
       "starts": "One asset or one character part per thread; at most one thread writes the same",
       "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
     }
-  ]
+  ],
+  "maxBytes": {
+    "global/attempt-guard.mjs": 5120,
+    "global/card-render.mjs": 33792,
+    "global/compact-guard.mjs": 1024,
+    "global/context-guard.mjs": 4096,
+    "global/gate-rounds.mjs": 56320,
+    "global/live-hook.mjs": 2048,
+    "global/rule-guard.mjs": 183296,
+    "global/skill-overrides.mjs": 4096,
+    "global/statusline.mjs": 2048,
+    "global/team-guard.mjs": 62464,
+    "docs/TEAMS.md": 34816,
+    "docs/MAP.md": 46080,
+    ".claude/skills/operator/gate.md": 44032
+  }
 }
