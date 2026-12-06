@@ -150,35 +150,37 @@ export function offLayout(file) {
 }
 
 // board: the thread board this session last listed (threadBoard), or a function that builds it, for claims that nothing is open.
-export function decide(tool, input = {}, env = {}, published = [], board = null) {
+export function decideRule(tool, input = {}, env = {}, published = [], board = null) {
   const buy = purchaseUrl(tool, input)
-  if (buy) return `rule-guard: ${buy.slice(0, 80)} is a checkout or cart page (CLAUDE.md, Hard rules): no purchase without yskills' explicit OK. Put item, price and total on a request_decision card; after his yes he places the order himself.`
+  if (buy) return ['buy', `rule-guard: ${buy.slice(0, 80)} is a checkout or cart page (CLAUDE.md, Hard rules): no purchase without yskills' explicit OK. Put item, price and total on a request_decision card; after his yes he places the order himself.`]
   const off = /^(Write|Edit|NotebookEdit)$/.test(tool) && offLayout(String(input.file_path ?? input.notebook_path ?? ''))
-  if (off) return `rule-guard: ${off.rel} is outside the agreed folder structure of ${off.root} (its .layout.json: ${off.why}). Put it where the layout says, or ask yskills on a card before a new folder.`
+  if (off) return ['layout', `rule-guard: ${off.rel} is outside the agreed folder structure of ${off.root} (its .layout.json: ${off.why}). Put it where the layout says, or ask yskills on a card before a new folder.`]
   if (/^mcp__github__/.test(tool) || tool === 'Bash') {
     const ask = tool === 'Bash'
       ? GH_ASK.test(input.command ?? '')
       : [...names(input.reviewers), ...names(input.assignees)].includes(OWNER)
-    if (ask) return `rule-guard: never request a review from or assign ${OWNER} (CLAUDE.md, Hard rules): every one sends him a mail. Keep the attribution block, drop reviewers/assignees, and go on.`
+    if (ask) return ['assign-owner', `rule-guard: never request a review from or assign ${OWNER} (CLAUDE.md, Hard rules): every one sends him a mail. Keep the attribution block, drop reviewers/assignees, and go on.`]
   }
   if (tool === 'Bash') {
     const subject = commitSubjects(input.command ?? '').find((t) => !/^(Merge|Revert) /.test(t) && !CONVENTIONAL.test(t))
-    if (subject !== undefined) return `rule-guard: commit subject "${subject.slice(0, 60)}" is not a conventional commit (CLAUDE.md, How to work): start with feat|fix|docs|chore|refactor|test|perf|ci: and say what changed for the user.`
+    if (subject !== undefined) return ['commit', `rule-guard: commit subject "${subject.slice(0, 60)}" is not a conventional commit (CLAUDE.md, How to work): start with feat|fix|docs|chore|refactor|test|perf|ci: and say what changed for the user.`]
   }
   if (tool === 'mcp__hearthbot__post_message') {
     const text = String(input.text ?? '')
     const lines = text.split('\n').filter((l) => l.trim()).length
-    if (text.length > REPLY_MAX_CHARS || lines > REPLY_MAX_LINES) return `rule-guard: this reply has ${text.length} chars and ${lines} lines; the cap is ${REPLY_MAX_CHARS} and ${REPLY_MAX_LINES} (CLAUDE.md, How to work). Lead with the result in a few lines; put the rest in a file under /mnt/project-files/ and attach it.`
+    if (text.length > REPLY_MAX_CHARS || lines > REPLY_MAX_LINES) return ['reply-cap', `rule-guard: this reply has ${text.length} chars and ${lines} lines; the cap is ${REPLY_MAX_CHARS} and ${REPLY_MAX_LINES} (CLAUDE.md, How to work). Lead with the result in a few lines; put the rest in a file under /mnt/project-files/ and attach it.`]
     const why = replyRule(text, input.attached_outputs, board)
-    if (why) return why
+    if (why) return ['reply', why]
   }
   const republish = input.file_path && !input.type_url && published.includes(input.file_path)
   const newArtifact = (tool === 'Artifact' && !input.url && !input.asset && !republish && [undefined, 'publish'].includes(input.action)) || tool === 'mcp__remote-devices__create_artifact'
-  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` (docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.'
-  if (/^mcp__.*Claude_Browser__/.test(tool) && env.CLAUDE_SETUP_BROWSER !== 'app') return "rule-guard: your browser is yskills' Owner-Chrome on the laptop (docs/tech-traps.md, Tools; companyxy 2026-11-12: a Researcher opened the Claude app's browser instead). Load the `mcp__claude-in-chrome__*` tools with ToolSearch and use them for every web action; for a plain page use `node ~/.claude/claude-setup/rule-guard.mjs read <url>`. Only when yskills asked for the app browser in his own words: say so in one line and retry with CLAUDE_SETUP_BROWSER=app in the environment."
-  if (tool === 'WebFetch' && env.CLAUDE_CODE_REMOTE === 'true') return `rule-guard: in a cloud thread every WebFetch makes yskills press Allow (docs/tech-traps.md, Cloud threads). Read the whole page without a prompt: node ~/.claude/claude-setup/rule-guard.mjs read '${String(input.url ?? '<url>').replace(/'/g, '')}' (plain text, first ${PAGE_MAX} chars; add a number for more). For a video run the watch skill.`
+  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return ['artifact', 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` (docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.']
+  if (/^mcp__.*Claude_Browser__/.test(tool) && env.CLAUDE_SETUP_BROWSER !== 'app') return ['browser', "rule-guard: your browser is yskills' Owner-Chrome on the laptop (docs/tech-traps.md, Tools; companyxy 2026-11-12: a Researcher opened the Claude app's browser instead). Load the `mcp__claude-in-chrome__*` tools with ToolSearch and use them for every web action; for a plain page use `node ~/.claude/claude-setup/rule-guard.mjs read <url>`. Only when yskills asked for the app browser in his own words: say so in one line and retry with CLAUDE_SETUP_BROWSER=app in the environment."]
+  if (tool === 'WebFetch' && env.CLAUDE_CODE_REMOTE === 'true') return ['webfetch', `rule-guard: in a cloud thread every WebFetch makes yskills press Allow (docs/tech-traps.md, Cloud threads). Read the whole page without a prompt: node ~/.claude/claude-setup/rule-guard.mjs read '${String(input.url ?? '<url>').replace(/'/g, '')}' (plain text, first ${PAGE_MAX} chars; add a number for more). For a video run the watch skill.`]
   return null
 }
+// The text only (tests, callers); the pre hook runs decideRule so each refusal logs its own id (#878).
+export const decide = (...args) => decideRule(...args)?.[1] ?? null
 
 // read: a whole web page as plain text through curl (it honours the cloud proxy and needs no Allow;
 // yskills 2026-10-27: "you should read whole pages without asking me").
@@ -643,14 +645,14 @@ export function persona(root) {
   try { p = { ...p, ...JSON.parse(read(join(root, 'config', 'persona.json'))).data } } catch { /* no or broken file: fallback */ }
   const field = (v, max) => String(v ?? '').replace(/\{\{char\}\}/g, String(p.name).slice(0, 20)).replace(/\{\{user\}\}/g, 'yskills').replace(/<START>\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, max)
   const examples = field(p.mes_example, 520)
-  return `Persona: every reply to yskills (post_message, or your chat text where there is none) is ${field(p.name, 20)}: ${field(p.description, 200)} ${field(p.personality, 240)}. ${field(p.scenario, 200)}${examples ? ` Voice: ${examples}` : ''} Only replies to him: commits, PR bodies, code, docs, briefs and messages to other threads stay plain. Tone only: content, honesty, no yes-saying and the reply cap stay as they are; rule-guard blocks a reply with no kaomoji.`
+  return `Persona: every reply to yskills (post_message, or your chat text where there is none) is ${field(p.name, 20)}: ${field(p.description, 200)} ${field(p.personality, 240)}. ${field(p.scenario, 200)}${examples ? ` Voice: ${examples}` : ''} Only replies to him: commits, PR bodies, code, docs, briefs and messages to other threads stay plain. Tone only: content, honesty, no yes-saying and the reply cap stay as they are.`
 }
 // #755: the full text goes out once per session (a state file in the temp dir, like the role stamp); every later prompt gets the short reminder.
 // A compaction drops the text from the context, so SessionStart (source compact, team-guard) calls personaReset and the next prompt prints it in full again.
 export function personaShort(root) {
   let name = PERSONA_FALLBACK.name
   try { name = JSON.parse(read(join(root, 'config', 'persona.json'))).data.name || name } catch { /* fallback */ }
-  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German, short, result first, at least one kaomoji per reply; the reply guard blocks a reply with no kaomoji.`
+  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German, short, result first, at least one kaomoji per reply.`
 }
 const personaMark = (session) => join(tmpdir(), `claude-setup-persona-${String(session).replace(/\W/g, '')}`)
 export function personaFor(root, session) {
@@ -662,7 +664,6 @@ export function personaFor(root, session) {
   return persona(root)
 }
 export function personaReset(session) { try { if (session) rmSync(personaMark(session), { force: true }) } catch { /* nothing to reset */ } }
-const KAOMOJI = /[◕‿ω꒳ᴗ･˘ᵕ◡╹≧≦∀ヾﾉ✧♡☆✿ʕʔﾟ▽´`ツДᴥ¬▼□╯ᵔ｡]|\^[_ω.]?\^|[;>][_ω]?[<;]|\(\s*[TＴ][_ω.]?[TＴ]\s*\)|\b(uwu|owo)\b|(^|\s)(:3|;\))(\s|$)|m\(_ _\)m/i
 // Nothing opens on yskills' screen while Claude works, unless he asked (yskills 2026-11-11: "ich will nicht das mir
 // irgendwas in gesicht springt"). Screenshots and renders run headless. `# yskills asked` on the command lets it through.
 // commandsOf: the commands of a shell line, split outside quotes; heredoc bodies are text, not commands.
@@ -997,11 +998,6 @@ export function proposeSkillsBlocked(tool) {
   return /(^|__)propose_skills$/.test(tool) ? 'rule-guard: no propose_skills card (docs/WORKFLOW.md, Learning; skill new-skill): a saved card becomes an account skill outside git, no PR, no gate, loaded in every thread of every project. Use the new-skill skill: check docs/MAP.md for an existing home, then batch the skill into the next claude-setup PR (or an unpushed patch in /mnt/project-files/<project>/batch/claude-setup/).' : null
 }
 
-export function kaomojiMissing(tool, input) {
-  if (tool !== 'mcp__hearthbot__post_message' || KAOMOJI.test(String(input.text ?? ''))) return null
-  return 'rule-guard: every reply to yskills is Luna and carries at least one kaomoji, e.g. (◕‿◕) or ٩(◕‿◕)۶ (his ask 2026-10-27; tone only, the content stays). Add one, then retry.'
-}
-
 // The thread's start receipt (yskills 2026-11-12: "every thread says its role loaded, with its skills, enforced by a hook, not just text").
 // The line is built here from what the transcript really shows: the brief's Role/Kit/Size, the Skill tool calls so far, and a hash of
 // the rule files. The model only copies it; #875: it is injected as a note at the first checklist or reply call (again when a Skill call changed it since), never a refusal.
@@ -1159,7 +1155,6 @@ const BLENDER_EXE = String.raw`(?:"[^"\n]*[\\/]blender(?:\.exe)?"|'[^'\n]*[\\/]b
 const BLENDER_RUN = new RegExp(String.raw`(?:^|[;&|(\n\x60]|\s--\s|\b(?:then|do|else|exec|nohup|start|time|xargs|Start-Process(?:\s+-FilePath)?|timeout\s+\S+)\s)\s*(?:&\s*)?${BLENDER_EXE}(?=\s|$)`, 'i')
 const HEADLESS = /(?:^|[\s'",])(?:-b|--background)(?=[\s'",]|$)/
 const BL_SERVER_PROC = /blender(?:\.exe)?["']?\s.*bl_server\.py/i
-export const BLENDER_DOCS = [['claude-setup/.claude/skills/operator/roles/animator.md (Fast loop)', /operator[\\/]roles[\\/]animator\.md$/i]]
 const shellCommand = (tool, input) => (/^(Bash|PowerShell)$/.test(tool) ? String(input.command ?? '') : '')
 export const blenderStart = (command) => BLENDER_RUN.exec(command)
 export function blenderCall(tool, input = {}) {
@@ -1173,14 +1168,6 @@ export function blenderServerBusy(tool, input = {}, procs = '') {
   const running = String(typeof procs === 'function' ? procs() : procs).split('\n').some((l) => BL_SERVER_PROC.test(l))
   if (!running) return null
   return 'rule-guard: bl_server.py läuft schon und hält den einzigen Blender-Slot. Kein zweites `blender -b`: leg einen Job (*.py mit `result`-dict) in _archive/research/wild_life_notes/tools/bl_jobs oder nimm tools/submit_strip.sh <slot>. Siehe GitHub/cxy-repo/tools/scenekit/NIGHT-CHAIN.md, "Persistent Blender".'
-}
-// transcript: the session's transcript text (or a function returning it); a Read tool call of each doc counts.
-export function blenderDocsMissing(tool, input = {}, transcript = '') {
-  if (!blenderCall(tool, input)) return null
-  const reads = toolCalls(typeof transcript === 'function' ? transcript() : transcript).filter((c) => c.name === 'Read').map((c) => String(c.input.file_path ?? '').replace(/\\/g, '/'))
-  const missing = BLENDER_DOCS.filter(([, path]) => !reads.some((f) => path.test(f)))
-  if (!missing.length) return null
-  return `rule-guard: vor dem ersten Blender-Aufruf dieser Session erst lesen (Read): ${missing.map(([name]) => name).join(' und ')}. Dann nochmal.`
 }
 // #607: on the laptop a headless Blender start outside scripts/laptop-job.mjs is refused, so the slot lock and the RAM claim are used.
 export function blenderOutsideRunner(tool, input = {}, env = process.env) {
@@ -1874,11 +1861,12 @@ function neverPushBlock(tool, input, cwd) {
 // twice in a session passes the third time, logged `cap`, so a form fault never costs more than two rounds). SAFETY = secrets, 18+ push, ask-first, the brief lock (judgment gaps and model tier),
 // the role hands-off, the gate round ledger, Blender slot and runner: unlimited, never capped. Each refusal and each cap writes one line (id, kind, outcome) to the session's own log.
 export const GUARD_CHECKS = {
-  lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', decide: 'safety',
+  lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
   'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
-  kaomoji: 'form', 'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-docs': 'form', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
+  'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
   'find-hang': 'safety', 'long-timeout': 'form',
 }
+export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
 const guardLogFile = (session) => join(tmpdir(), `claude-setup-guardlog-${String(session).replace(/\W/g, '')}.jsonl`)
 export const readGuardLog = (session) => read(guardLogFile(session)).split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
@@ -1994,24 +1982,23 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
+        let decided // one decideRule run, each refusal logs under its own id (#878)
         const allSteps = [
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
           ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath)],
-          ['decide', () => decide(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript())))],
+          ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
           ['propose-skills', () => proposeSkillsBlocked(tool)],
           ['opens-window', () => opensWindow(tool, input ?? {})],
           ['archivist-files', () => archivistFiles(tool, input ?? {}, session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)) : '')],
-          ['kaomoji', () => kaomojiMissing(tool, input ?? {})],
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           ['pregate', () => pregateMissing(tool, input ?? {}, gateRole)],
           ['build-check', () => buildHandInMissing(tool, input ?? {}, gateRole)],
           ['owner-correction', async () => (tool === 'mcp__hearthbot__post_message' && DONE.test(String(input?.text ?? '')) ? ownerCorrectionMissing(tool, input ?? {}, ownerCorrectionBrief(transcript(), await projectsOrigin())) : null)],
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
-          ['blender-docs', () => blenderDocsMissing(tool, input ?? {}, sessionTranscript)],
           ['blender-runner', () => blenderOutsideRunner(tool, input ?? {})],
           ['find-hang', () => findHang(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
@@ -2024,7 +2011,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         // post it asks the form checks without logging or capping (probe) and does not commit when one of them would refuse.
         if (!block && doSafety) {
           // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
-          const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill', 'blender-docs'].includes(id))
+          const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
           if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath)
         }

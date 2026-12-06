@@ -339,7 +339,7 @@ test('the "Three relays" note is not repeated as context on a lock-free call, an
   assert.equal(free.status, 0)
   assert.doesNotMatch(free.stdout, /Three relays/, 'a call the lock lets through gets no lock news as context')
   appendFileSync(c.transcript, c.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('Role: Programmer · Kit: setup · Size: S'), origin: PROJECTS } }))
-  const refused = c.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'no kaomoji here' } })
+  const refused = c.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'x'.repeat(2000) } })
   assert.equal(refused.status, 2, 'another guard refuses this post')
   assert.match(refused.stderr, /correction accepted, lock lifted/, 'the news is not lost with the refusal')
 })
@@ -413,6 +413,8 @@ test('#573: the wrapper in front of the lead-in form lifts the prompt hook; a wr
 
 // #608: the prompt hook has a 5 s limit and is cancelled when it runs over (live 2026-11-13: hook_cancelled at 5,110 ms); then only the transcript holds the
 // spawn. The first tool call of such a thread runs the brief check and delivers the role card from the transcript, and the receipt waits for that card.
+// A post without a kaomoji is no longer refused (#878), and the start receipt is injected as context (#897): read what the hook said from either channel.
+const said = (r) => r.stderr || JSON.parse(r.stdout || '{}').hookSpecificOutput?.additionalContext || ''
 test('a spawn whose prompt hook never ran is checked and given its card from the transcript at its first tool call (#608)', () => {
   const startedOnlyInTranscript = (brief) => {
     const id = `rolelock${process.pid}x${++n}`
@@ -438,8 +440,8 @@ test('a spawn whose prompt hook never ran is checked and given its card from the
 
   const reply = startedOnlyInTranscript(`Role: Programmer · Kit: setup · Size: S\n${BLOCKS}`)
   const post = tool(reply, 'mcp__hearthbot__post_message', { text: 'Thread · nothing' })
-  assert.equal(post.status, 2, 'the receipt is demanded')
-  assert.match(post.stderr, /you are the Programmer of this task/, 'and the card it is demanded for arrives in the same call')
+  assert.equal(post.status, 0, 'the receipt is injected, not demanded (#897)')
+  assert.match(said(post), /you are the Programmer of this task/, 'and the card it is demanded for arrives in the same call')
 })
 
 // #617 gate round 1: a thread that already worked (new container, no temp files) is never locked on its old start brief, and a stamp the cancelled
@@ -472,8 +474,8 @@ test('#603 B: a thread lifted by a relay with `Item: new` prints `item new` in i
   appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('Item: new\nPlan: docs/plans/x.md\nAcceptance: the test passes'), origin: PROJECTS } }))
   assert.equal(a.bash(), 0, 'the relay lifts the lock')
   const post = a.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'hi' } })
-  assert.equal(post.status, 2, 'the receipt is demanded')
-  assert.match(post.stderr, /Thread · Programmer · setup · M · item new · /, 'with the item of the relay')
+  assert.equal(post.status, 0, 'the receipt is injected, not demanded (#897)')
+  assert.match(said(post), /Thread · Programmer · setup · M · item new · /, 'with the item of the relay')
 })
 
 // #621: the receipt's Kit and Size come from the stamp line, not from the first `Kit:` or `Size:` anywhere in the relays and the brief.
@@ -482,8 +484,8 @@ test('#621: a prose relay that names another thread\'s Kit and Size does not cha
   deliver(id, spawn(`Role: Programmer · Kit: setup · Size: S\n${BLOCKS}`))
   appendFileSync(sessionTranscripts.get(id), `${JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('The other thread runs with Kit: game and Size: L, not you.'), origin: PROJECTS } })}\n`)
   const post = tool(id, 'mcp__hearthbot__post_message', { text: 'hi' })
-  assert.equal(post.status, 2, 'the receipt is demanded')
-  assert.match(post.stderr, /Thread · Programmer · setup · S · item M30 · /, 'with the Kit and Size of the stamp')
+  assert.equal(post.status, 0, 'the receipt is injected, not demanded (#897)')
+  assert.match(said(post), /Thread · Programmer · setup · S · item M30 · /, 'with the Kit and Size of the stamp')
 })
 
 // #621 gate round 1: a Kit or Size counts when it opens a line (a relay's own correction line) or sits on a line that opens with `Role:`; newest brief first.
@@ -492,11 +494,11 @@ test('#621: a size corrected by a BRIEF-FIX line reaches the receipt, a stamp qu
   assert.equal(a.bash(), 2, 'a Planner at size S is locked')
   appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('BRIEF-FIX: Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes'), origin: PROJECTS } }))
   assert.equal(a.bash(), 0, 'the relay lifts the lock')
-  assert.match(a.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'hi' } }).stderr, /Thread · Planner · setup · M · /, 'the corrected size is printed')
+  assert.match(said(a.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'hi' } })), /Thread · Planner · setup · M · /, 'the corrected size is printed')
   const id = `rolelock${process.pid}x${++n}`
   deliver(id, spawn(`Role: Reviewer · Kit: setup · Size: S\n${BLOCKS}`))
   appendFileSync(sessionTranscripts.get(id), `${JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('The other thread was started with Role: Programmer · Kit: game · Size: L, not you.'), origin: PROJECTS } })}\n`)
-  assert.match(tool(id, 'mcp__hearthbot__post_message', { text: 'hi' }).stderr, /Thread · Reviewer · setup · S · /, 'a quoted foreign stamp changes nothing')
+  assert.match(said(tool(id, 'mcp__hearthbot__post_message', { text: 'hi' })), /Thread · Reviewer · setup · S · /, 'a quoted foreign stamp changes nothing')
 })
 
 // A5 replays (#618): #516 (gate director on Fable) and #503 part 1 (spawn inside the session-context row, hook cancelled), shapes from the issues.
@@ -536,7 +538,7 @@ test('#615: the role file names the skills to load; the first reply is refused u
   const start = () => {
     const id = `rolelock${process.pid}x${++n}`
     const card = deliver(id, spawn(`Role: Researcher · Kit: setup · Size: M\n${BLOCKS}`)).stdout
-    return { id, card, line: tool(id, POST, { text: 'hi' }).stderr.match(/TEAMS\.md\): (Thread · [^\n]*)/)?.[1] }
+    return { id, card, line: said(tool(id, POST, { text: 'hi' })).match(/TEAMS\.md\): (Thread · [^\n]*)/)?.[1] }
   }
   const a = start()
   assert.match(a.card, /Load before your first reply[^\n]*toolbox/, 'the role card names the list')
@@ -544,7 +546,7 @@ test('#615: the role file names the skills to load; the first reply is refused u
   rmSync(join(tmpdir(), `claude-setup-guardlog-${a.id}.jsonl`), { force: true }) // #729: the receipt is a form check and passes its third hit; this test is about the skill list, so it starts the count over
   assert.equal(tool(a.id, POST, { text: `${a.line}\nhi (◕‿◕)` }).status, 2)
   appendFileSync(sessionTranscripts.get(a.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Skill', input: { skill: 'toolbox' } }] } })}\n`)
-  const loaded = tool(a.id, POST, { text: 'hi' }).stderr.match(/TEAMS\.md\): (Thread · [^\n]*)/)?.[1]
+  const loaded = said(tool(a.id, POST, { text: 'hi' })).match(/TEAMS\.md\): (Thread · [^\n]*)/)?.[1]
   assert.match(loaded, /skills: toolbox /, 'the receipt says what was loaded')
   assert.equal(tool(a.id, POST, { text: `${loaded}\nhi (◕‿◕)` }).status, 0, 'loaded: the reply goes out')
   const gameCard = deliver(`rolelock${process.pid}x${++n}`, spawn(`Role: Programmer · Kit: game · Size: S\n${BLOCKS}`)).stdout
