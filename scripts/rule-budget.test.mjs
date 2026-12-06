@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { measure, compare, capProblems, byteProblems, BYTE_FILES } from './rule-budget.mjs'
+import { measure, compare, capProblems, byteProblems, BYTE_FILES, freezeBytes } from './rule-budget.mjs'
 
 const guards = { 'test scripts/x.test.mjs': 1, 'hook global/h.mjs': 1, 'deny Bash(rm *)': 1 }
 const has = (kind, target) => `${kind} ${target}` in guards
@@ -114,4 +114,36 @@ test('#907 G2.2: the Project Manager playbook has a byte budget under 9 KB and s
   const base = JSON.parse(readFileSync(new URL('../config/rule-budget.json', import.meta.url), 'utf8'))
   assert.ok(BYTE_FILES().includes(f), 'BYTE_FILES lists the playbook')
   assert.ok(base.maxBytes[f] <= 9216, String(base.maxBytes[f]))
+})
+
+// #913 G8: a paragraph of a capped doc that carries a [guard: ...] tag and is over 600 B is counted with its bytes; count and bytes only fall.
+const para = (n) => `${'x'.repeat(n)} [guard: test scripts/x.test.mjs]`
+test('#913 G8.1: guarded paragraphs over 600 B are counted per doc and may only fall', () => {
+  const m = measure([['a.md', [para(700), '', para(100), '', 'x'.repeat(900), '', '```', para(900), '```'].join('\n')]], has)
+  assert.deepEqual(m.guardedLong['a.md'], { count: 1, bytes: Buffer.byteLength(para(700)) })
+  const base = { perFile: {}, guardedLong: { 'a.md': { count: 1, bytes: 2000 } } }
+  assert.deepEqual(compare(m, { ...base, guardedLong: { 'a.md': { count: 1, bytes: Buffer.byteLength(para(700)) } } }), [])
+  const grown = compare(measure([['a.md', [para(700), '', para(650)].join('\n')]], has), base).join('\n')
+  assert.match(grown, /a\.md: 2 guarded paragraphs over 600 B \(\d+ B\), budget 1 \(2000 B\)/)
+  assert.match(compare(measure([['a.md', para(2100)]], has), base).join('\n'), /a\.md: 1 guarded paragraphs over 600 B \(2\d{3} B\), budget 1 \(2000 B\)/)
+  assert.match(compare(m, base).join('\n'), /a\.md: guarded paragraphs fell to 1 \(\d+ B\) from 1 \(2000 B\); lock the gain in/)
+  assert.match(compare(measure([['new.md', para(700)]], has), base).join('\n'), /new\.md: 1 guarded paragraphs over 600 B .*budget 0 \(0 B\)/)
+  assert.deepEqual(compare(measure([['a.md', para(700)]], has), { perFile: {} }), [], 'a baseline without guardedLong checks nothing')
+})
+
+test('#913 G8.2: gate.md is 3 KB under its start, its guarded paragraphs fell below 9 / 21,784 B, its cap fell with it', () => {
+  const base = JSON.parse(readFileSync(new URL('../config/rule-budget.json', import.meta.url), 'utf8'))
+  const f = '.claude/skills/operator/gate.md'
+  const size = readFileSync(new URL(`../${f}`, import.meta.url)).length
+  assert.ok(size <= 43861 - 3072, `gate.md ${size} B`)
+  assert.ok(base.maxBytes[f] <= 40736 && base.maxBytes[f] >= size, `cap ${base.maxBytes[f]}: fell by the bytes removed (#913)`)
+  assert.ok(base.guardedLong[f].count < 9 && base.guardedLong[f].bytes < 21784, JSON.stringify(base.guardedLong[f]))
+})
+
+test('#913 gate r1 fix 5: --freeze keeps an existing lower byte cap the file fits in, never rounds it up', () => {
+  assert.deepEqual(freezeBytes({ 'gate.md': 40508 }, { 'gate.md': 40679 }), { 'gate.md': 40679 })
+  assert.deepEqual(freezeBytes({ 'gate.md': 40508 }, { 'gate.md': 44032 }), { 'gate.md': 40960 }, 'a shrunk file still lowers a looser cap')
+  assert.deepEqual(freezeBytes({ 'gate.md': 41000 }, { 'gate.md': 40679 }), { 'gate.md': 41984 }, 'a raise on purpose rounds up')
+  assert.deepEqual(freezeBytes({ 'new.mjs': 100 }, {}), { 'new.mjs': 1024 })
+  assert.match(readFileSync(new URL('./rule-budget.mjs', import.meta.url), 'utf8'), /maxBytes: freezeBytes\(byteSizes\(\), was\.maxBytes\)/)
 })
