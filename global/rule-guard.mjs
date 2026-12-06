@@ -1506,18 +1506,24 @@ export function buildHandInMissing(tool, input = {}, role = '', env = process.en
   const text = String(input.text ?? '')
   if (!DONE.test(text)) return null
   const refs = Array.isArray(input.attached_outputs) ? input.attached_outputs.map((a) => String(a?.ref ?? '')).join('\n') : ''
-  // a web address is never a build (a *.vercel.app preview, a CI page with /builds/); a Build: line counts with an id or a path, not with a status word
-  const hay = `${text.replace(/^[\s>*_-]*Build check:.*$/gim, '')}\n${refs}`.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ')
-  const FILE = /\w\.(zip|apk|exe|app|dmg)(?![\w.\/-])/i
-  const buildLine = hay.match(/^[\s>*_-]*Build:[ \t*_`]*(\S+)/im)?.[1] ?? ''
-  if (!(/^[0-9a-f]{12}\b/i.test(buildLine) || /[\\/]/.test(buildLine) || FILE.test(buildLine) || /(^|[\s(\[`'"])builds[\\/]\S/i.test(hay) || FILE.test(hay))) return null
-  const path = text.match(/^\s*Build check:[ \t*_`]*(\S+?)[ \t*_`]*$/im)?.[1]
+  const CHECK_LINE = /^[\s>*_-]*Build check\**:\**[ \t*_`]*([^\s`*]+)/im
+  // a web address is never a build (a *.vercel.app preview, a CI page with /builds/); a Build: line counts with an id or a path, not with a status word.
+  // .zip .apk .dmg count anywhere; .exe and .app only as a path or an attachment, so a host (myproj.vercel.app) or a tool name (node.exe) is no build
+  const hay = `${text.replace(new RegExp(CHECK_LINE.source, 'gim'), '')}\n${refs}`.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ')
+  const end = '(?![\\w-]|[.\\/\\\\]\\w)'
+  const ARCHIVE = new RegExp(`\\w\\.(zip|apk|dmg)${end}`, 'i'), PROGRAM = new RegExp(`[\\\\/][^\\s\\\\/]*\\w\\.(exe|app)${end}`, 'i')
+  const buildLine = hay.match(/^[\s>*_-]*Build\**:\**[ \t*_`]*([^\s`*]+)/im)?.[1] ?? ''
+  const postId = /^[0-9a-f]{12}\b/i.test(buildLine) ? buildLine.slice(0, 12).toLowerCase() : ''
+  const named = postId || /[\\/]/.test(buildLine) || ARCHIVE.test(buildLine) || /\.(exe|app)$/i.test(buildLine) || /(?<![\w-])builds[\\/]\S/i.test(hay) || ARCHIVE.test(hay) || PROGRAM.test(hay) || /\.(exe|app)(\s|$)/im.test(refs)
+  if (!named) return null
+  const path = text.match(CHECK_LINE)?.[1]?.replace(/[.,;:)]+$/, '')
   const how = 'node scripts/build-check.mjs check <BUILD-CHECK.md> --root <project files folder> --build <build dir> --run'
   if (!path) return `rule-guard: this Done: names a build, so it carries \`Build check: <path>\`: the Playtester (game) or Tester plays the build and writes BUILD-CHECK.md beside it (gate.md, Build check). Check it first: ${how}.`
   const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
   const rel = path.replace(/\\/g, '/').replace(/^\.\//, '')
   const file = roots.map((r) => join(r, rel)).find((f) => existsSync(f)) ?? (existsSync(path) ? path : '')
-  const { problems } = file ? buildCheckFile(file, roots) : { problems: [`${path}: no such file below the project files`] }
+  const { problems, id } = file ? buildCheckFile(file, roots) : { problems: [`${path}: no such file below the project files`] }
+  if (!problems.length && postId && id && id.toLowerCase() !== postId) problems.push(`this post names build ${postId}, the report ${path} checked build ${id}: play the build you hand in and write its own report`)
   if (!problems.length) return null
   return `rule-guard: the build check ${path} is red. Run ${how} and fix it first; the first problems:\n${problems.slice(0, 3).map((p) => `  - ${p}`).join('\n')}`
 }

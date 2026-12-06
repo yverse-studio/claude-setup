@@ -105,6 +105,11 @@ test('G4.4 check --build names an old file of an active row; a retired row is ig
   try { assert.deepEqual(red(r, { build: r.build }), []) } finally { r.done() }
 })
 
+test('check --build on a missing folder is RED, not a crash', () => {
+  const p = project()
+  try { assert.ok(red(p, { build: join(p.root, 'nope') }).some((x) => /no such folder/.test(x))) } finally { p.done() }
+})
+
 test('G4.5 stamp writes build-check.json only on a green check', () => {
   const p = project()
   try {
@@ -145,6 +150,18 @@ test('G4.6 a build hand-in from a builder or Playtester needs a green Build chec
     assert.equal(call('Done: PR https://github.com/a/b/pull/3\nBuild: green, tests 40/40'), null, 'a Build: status word is no build')
     assert.match(call('**Done:** game.zip is ready'), /Build check:/, 'a bold Done: is a hand-in too')
     assert.match(call('Done: shipped\nBuild: out\\game'), /Build check:/, 'a Build: path counts')
+    // gate round 1 (PR 893): a builds/ path after anything, a full stop after the archive, a bare host and a tool name
+    p.put(`${p.dir}/market.png`, 'shot market')   // green again after the red-report case above
+    assert.match(call('Done: files in /mnt/project-files/builds/x/'), /Build check:/, 'an absolute builds/ path')
+    assert.match(call('Done: zipped at work\\builds\\x\\game'), /Build check:/, 'a Windows builds\\ path')
+    assert.match(call('Done: see proj/builds/x/'), /Build check:/, 'a relative path with builds/ inside')
+    assert.match(call('Done: here', 'Programmer', 'mcp__hearthbot__post_message', { attached_outputs: [{ kind: 'file', ref: '/mnt/project-files/builds/x/index.html' }] }), /Build check:/, 'an attached file below builds/')
+    assert.match(call('Done: game.zip.'), /Build check:/, 'a full stop after the archive')
+    assert.match(call('Done: the Windows build is out/Game.exe'), /Build check:/, 'an .exe as a path')
+    assert.equal(call('Done: PR https://github.com/a/b/pull/3, live at myproj.vercel.app'), null, 'a bare .app host is no build')
+    assert.equal(call('Done: PR https://github.com/a/b/pull/3 fixes the path of node.exe on Windows'), null, 'a tool name is no build')
+    assert.equal(call(`Done: the build is ready\nBuild: ${p.id}\n- **Build check:** ${p.dir}/BUILD-CHECK.md (green)`), null, 'a bullet, bold label and a note after the path')
+    assert.match(call(`Done: the build is ready\nBuild: abcdef123456\nBuild check: ${p.dir}/BUILD-CHECK.md`), /checked build/, 'a report of another build')
     assert.equal(call(`Done: the build is ready\nBuild: ${p.id}`, 'Reviewer'), null, 'a Reviewer is not checked here (slice 2 holds)')
     assert.equal(call(`working on it, Build: ${p.id}`), null, 'only Done: is a hand-in')
     assert.equal(buildHandInMissing('Bash', { command: 'echo Done: game.zip' }, 'Programmer', env), null)

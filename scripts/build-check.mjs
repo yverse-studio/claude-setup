@@ -10,7 +10,7 @@
 //                                         writes <build dir>/build-check.json only when check --build is green
 // Each prints OK or RED lines and exits 1 on any RED. --root falls back to CLAUDE_SETUP_PROJECT_FILES.
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCheckFile } from '../global/rule-guard.mjs'
@@ -34,7 +34,8 @@ export function check(file, { root, build, run = false, exec } = {}) {
   if (!roots.length) return { problems: ['--root <project files folder> is needed (it holds OWNER-REGRESSIONS.md)'], ok: '' }
   const { problems, list, id } = buildCheckFile(resolve(file), roots)
   if (!list) return { problems, ok: '' }
-  if (build) {
+  if (build && !existsSync(resolve(build))) problems.push(`--build ${build}: no such folder`)
+  else if (build) {
     const m = manifest(resolve(build))
     if (m.id !== id) problems.push(`Build: ${id || '(none)'}, but the build folder is now ${m.id}: the build changed after it was played; play it again`)
     for (const row of list.active) {
