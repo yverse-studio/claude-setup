@@ -430,7 +430,7 @@ export function planIssues(cwd) {
   const since = new Date(Date.now() - 86_400_000).toISOString()
   const closedGot = get(`repos/${repo}/issues?labels=plan&state=closed&per_page=100&since=${since}`)
   const closed = closedGot ?? []
-  const map = (i) => ({ number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at, deps: (i.body?.match(/^Depends on:.*$/im)?.[0].match(/#\d+/g) ?? []).join(', '), brief: /^## Brief\b/m.test(i.body ?? ''), milestone: i.milestone && { title: i.milestone.title, open: i.milestone.open_issues, closed: i.milestone.closed_issues } })
+  const map = (i, _, __, w = i.body?.match(/^Waits:([^·\n]+)·\s*Owner:([^·\n]+)·\s*Fallback:([^·\n]+)(?:·\s*Since:\s*(\S+))?/m)) => ({ ...((w || i.labels?.some((l) => (l.name ?? l) === 'waits')) && { status: 'wartet', waits: w?.[1].trim() || '?', who: w?.[2].trim(), fb: w?.[3].trim(), since: w?.[4] }), number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at, deps: (i.body?.match(/^Depends on:.*$/im)?.[0].match(/#\d+/g) ?? []).join(', '), brief: /^## Brief\b/m.test(i.body ?? ''), milestone: i.milestone && { title: i.milestone.title, open: i.milestone.open_issues, closed: i.milestone.closed_issues } })
   return { repo, truncated: open.length >= 100, closedMissing: closedGot === null, issues: [...open, ...closed].filter((i) => !i.pull_request).map(map) }
 }
 async function itemContext(brief, cwd, session) {
