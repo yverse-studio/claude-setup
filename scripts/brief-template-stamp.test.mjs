@@ -136,3 +136,31 @@ test('a typed bold-key brief that locks: found values in place, the gap stays th
   assert.match(out, /^Acceptance: the test passes$/m)
   assert.match(out, /^Item: <issue #n, M<n> or new>$/m)
 })
+
+// Round 4 (plan 2026-12-06-pr902-round4-director.md): the found lines are split by one expression and never judged by their value's first character.
+const SHAPES = { plain: (k, v) => `${k}: ${v}`, boldIn: (k, v) => `**${k}:** ${v}`, boldOut: (k, v) => `**${k}**: ${v}`, dash: (k, v) => `- ${k}: ${v}`, quote: (k, v) => `> **${k}:** ${v}` }
+const VALUES = [['Done when', '`node --test scripts/x.test.mjs` passes'], ['Acceptance', '**must** pass on the phone'], ['Plan', '*n/a*, size S'], ['Skills', '_see_ .claude/skills/operator/roles/programmer.md'],
+  ['Start', 'read MEMORY.md first, then my_file_name.md'], ['Prior art', '`global/rule_guard.mjs` -> adapt, because it exists'], ['Acceptance', 'render the <div> and see it'], ['Done when', 'the <div> renders **bold**'], ['Stop when', '- 3 rounds']]
+
+test('table: every key shape times every value keeps the value byte for byte, as a typed start and as a lock', async () => {
+  for (const [shape, fmt] of Object.entries(SHAPES)) for (const [key, value] of VALUES) {
+    const swap = (b) => b.replace(new RegExp(`^${key}:.*$`, 'm'), fmt(key, value))
+    const typed = await check(swap(without(built())))
+    assert.match(typed, /^Brief typed\b/m, `${shape} ${key}`)
+    assert.ok(typed.split('\n').includes(`${key}: ${value}`), `typed ${shape} ${key}: ${value}\n${typed}`)
+    const lock = await check(swap(without(built()).replace('Size: S', 'Size: M').replace(/^Item:.*\n/m, '')))
+    assert.match(lock, /^Brief check/, `${shape} ${key}: locks`)
+    assert.ok(lock.split('\n').includes(`${key}: ${value}`), `lock ${shape} ${key}: ${value}\n${lock}`)
+    assert.ok(lock.split('\n').includes('Item: <issue #n, M<n> or new>'), `${shape} ${key}: the gap stays the placeholder`)
+  }
+})
+
+test('table: an untouched placeholder is dropped from the typed note and stays in the lock; **Item: M50** and bold round lines render plain', async () => {
+  const typed = await check(without(built()).replace(/^Threads:.*$/m, 'Threads: <list_threads result>'))
+  assert.ok(!typed.split('\n').some((l) => /^Threads:/.test(l)), 'dropped from the typed note')
+  const lock = await check(without(built()).replace('Size: S', 'Size: M').replace(/^Item:.*\n/m, '').replace(/^Threads:.*$/m, 'Threads: <list_threads result>'))
+  assert.ok(lock.split('\n').some((l) => /^Threads: </.test(l) && !/list_threads result/.test(l)), 'the lock shows the row\'s own placeholder')
+  assert.ok((await check(without(built()).replace(/^Item:.*$/m, '**Item: M50**'))).split('\n').includes('Item: M50'))
+  const gate = await check(`${REVIEWER}\n**Round:** 3\n**Asset:** \`yverse-studio/claude-setup#902\``)
+  assert.ok(gate.split('\n').includes('Round: 3') && gate.split('\n').includes('Asset: `yverse-studio/claude-setup#902`'), gate)
+})

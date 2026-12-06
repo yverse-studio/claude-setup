@@ -466,16 +466,26 @@ export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
 // The template a refusal carries: the stamp, one line per applicable row of BRIEF_FIELDS. #872: `found` (a typed brief) fills the rows with its values and keeps its gate-round lines; `bare` drops untouched placeholders.
-const MD = '[*_`]*' // markdown around a key: `**Item:** x`, `**Item**: x`
-const ROUND_LINE = new RegExp(`^[ \\t>-]*${MD}(?:Round|Asset|Picture card|Topic)${MD}:[^\\n]*$`, 'gim')
+// One split for every found line (#872): open marks, key, close marks, rest; the value's first character is never looked at. Marks right after the colon belong to the key
+// only when marks also open before it (`**Key:** v`); with none (`Key: **v**`) they belong to the value. `**Key: v**` loses its closing run, nothing else loses a character.
+const splitLine = (line, key = '[A-Za-z][\\w -]*?') => {
+  const m = line.match(new RegExp(`^[ \\t>-]*([*_\`]*)(${key})([*_\`]*):([*_\`]*)[ \\t]*(.*)$`, 'i'))
+  if (!m) return null
+  const [, open, k, close, after, rest] = m
+  let v = (open ? rest : after + rest).trim()
+  if (open && !close && !after && v.endsWith(open)) v = v.slice(0, -open.length).trim()
+  return { key: k, value: v.replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work') }
+}
 export const templateFor = (guard, role, size = 'M', found = '', bare = false) => {
-  const clean = (l) => l.replace(new RegExp(`^[ \\t>-]*${MD}([A-Za-z][\\w -]*?)${MD}:${MD}[ \\t]*`), '$1: ').replace(/\*\*$/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work')
-  const own = found.match(new RegExp(`^[ \\t>-]*${MD}Role${MD}:[^\\n]*Kit:[^\\n]*Size:[^\\n]*$`, 'im'))?.[0]
-  const stamp = own && clean(own).replace(/[*`]/g, '')
+  const lines = found.split('\n')
+  const first = (key) => lines.map((l) => splitLine(l, key)).find(Boolean)
+  const roleLine = lines.map((l) => splitLine(l, 'Role')).find((x) => x && /Kit:.*Size:/.test(x.value))
+  const stamp = roleLine && `Role: ${roleLine.value}`
   const plain = stamp ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
-  const mine = (f) => { const l = found.match(new RegExp(`^[ \\t>-]*${MD}${f.key.replace(/\W/g, '\\$&')}${MD}:${MD}[ \\t]*[^\\s*_\`][^\\n]*$`, 'im'))?.[0]; return l && !/^[^:]+:[ \t]*<[^>\n]*>$/.test(clean(l)) ? clean(l) : null }
+  const mine = (f) => { const x = first(f.key.replace(/\W/g, '\\$&')); return x?.value && !/^<[^>\n]*>$/.test(x.value) ? `${f.key}: ${x.value}` : null }
   const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
-  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...(found ? (found.match(ROUND_LINE) ?? []).map(clean) : [])].join('\n')
+  const rounds = found ? lines.map((l) => splitLine(l, 'Round|Asset|Picture card|Topic')).filter(Boolean).map((x) => `${x.key}: ${x.value}`) : []
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
