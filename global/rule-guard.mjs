@@ -408,8 +408,8 @@ function loadItem(ref, cwd, env) {
   }
   return { ref, repo, error: `could not fetch ${repo}#${num}` }
 }
-// S2 (#543): the open and recent `plan` issues of the repo, for the coordinator's ISSUES.md. null when nothing could be fetched.
-export function planIssues(cwd, budget = 1500) { // the post hook never blocks and asks for 4000 (#937)
+// S2 (#543): open and recent `plan` issues for ISSUES.md; null when nothing was fetched.
+export function planIssues(cwd, budget = 1500) {
   deadline = Date.now() + budget
   const repo = originRepo(cwd)
   if (!repo) return { repo: '', issues: [] }
