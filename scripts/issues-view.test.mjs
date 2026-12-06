@@ -216,3 +216,26 @@ test('#906: planIssues without an origin returns an empty list, so refreshIssues
   const { planIssues } = await import('../global/rule-guard.mjs')
   assert.deepEqual(planIssues(mkdtempSync(join(tmpdir(), 'noorigin-'))), { repo: '', issues: [] })
 })
+
+// #909 G4.2: a wait has owner, fallback and age; the issue body line `Waits: <what> · Owner: <who> · Fallback: <what>` fills them
+test('#909 G4.2: the Waits body line fills owner and fallback, a waits label without it shows owner ?, a PLAN.json wait shows its age', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'fakegh-'))
+  const repo = mkdtempSync(join(tmpdir(), 'issues-repo-'))
+  spawnSync('git', ['-C', repo, 'init', '-q'])
+  spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git'])
+  const at = '2026-11-12T09:00:00Z'
+  const list = [
+    { number: 1, title: 'Render', state: 'open', labels: [{ name: 'plan' }], updated_at: at, body: 'x\nWaits: laptop render · Owner: external · Fallback: cloud bpy\n' },
+    { number: 2, title: 'Domain', state: 'open', labels: [{ name: 'plan' }, { name: 'waits' }], updated_at: at, body: 'no line' },
+  ]
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in *state=closed*) echo '[]' ;; *) cat <<'EOF2'\n${JSON.stringify(list)}\nEOF2\n;; esac\n`); chmodSync(join(bin, 'gh'), 0o755)
+  writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 22\n'); chmodSync(join(bin, 'curl'), 0o755)
+  const code = `const { planIssues } = await import(${JSON.stringify(join(root, 'global/rule-guard.mjs'))}); const { renderIssues } = await import(${JSON.stringify(join(root, 'global/card-render.mjs'))}); process.stdout.write(renderIssues({ ...planIssues(${JSON.stringify(repo)}), now: new Date('2026-11-13T09:00:00Z') }))`
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  const waits = sec(r.stdout, 'Waits')
+  assert.match(waits, /^- #1 Render \(waits on laptop render, owner external, fallback cloud bpy, 24 h\)$/m, r.stdout + r.stderr)
+  assert.match(waits, /^- #2 Domain \(waits on \?, owner \?, fallback \?, 24 h\)$/m)
+  assert.doesNotMatch(sec(r.stdout, 'Next'), /#[12] /, 'a wait is not ready')
+  const md = renderIssues({ repo: 'PLAN.json', now: NOW, issues: [{ number: 'M5', title: 'Item', state: 'open', status: 'wartet', waits: 'his hands', who: 'yskills', fb: 'none, his card', since: '2026-11-11T09:00Z' }] })
+  assert.match(sec(md, 'Waits'), /M5 Item \(waits on his hands, owner yskills, fallback none, his card, 48 h\)/)
+})

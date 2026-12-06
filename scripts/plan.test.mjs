@@ -10,7 +10,7 @@ import { ready as viewReady } from '../global/card-render.mjs'
 const base = () => ({ goal: 'Ship X', updated: '2026-11-12', items: [
   { id: 'M1', title: 'Checkout', status: 'done', owner: 'Programmer · checkout', evidence: 'https://github.com/o/r/pull/14' },
   { id: 'M2', title: 'Store listing', status: 'doing', owner: '[Programmer · store](#cmsg_y)' },
-  { id: 'M3', title: 'Domain', status: 'wartet', owner: 'yskills', waits_on: 'his hands' },
+  { id: 'M3', title: 'Domain', status: 'wartet', owner: 'yskills', waits_on: 'his hands', waits_owner: 'yskills', fallback: 'none, only he can buy it', waits_since: '2026-11-12T08:00Z' },
   { id: 'M4', title: 'Launch video', status: 'todo' },
 ], decisions: [] })
 
@@ -55,7 +55,7 @@ test('#605: stand shows the time of the last change and a stale line after 2 h',
   assert.match(at('2026-11-15T22:30Z'), /stale: last change 12 h ago/)
   assert.doesNotMatch(stand({ ...base(), updated: undefined }, Date.parse('2026-11-15T22:30Z')), /stale/, 'no time, no claim')
   assert.ok(at('2026-11-16T10:00Z').split('\n').length <= 10)
-  const q = setItem(base(), 'M2', { status: 'wartet', waits_on: 'x' })
+  const q = setItem(base(), 'M2', { status: 'wartet', waits_on: 'x', waits_owner: 'external', fallback: 'none, test' })
   assert.match(q.updated, /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/, 'a change writes the minute')
 })
 
@@ -130,4 +130,18 @@ test('#906 G1.1: ready = todo with every dep done; a dep open, wartet and doing 
   const got = ready(items)
   assert.deepEqual(got.map((x) => x.id), ['M5', 'M9', 'M10'])
   assert.deepEqual(viewReady(items).map((x) => x.id), ['M5', 'M9', 'M10'], 'the ISSUES.md view uses the same rule')
+})
+
+test('#909 G4.1: a wait names its owner and its fallback ("none" needs a why); stand prints its age', () => {
+  const p = base()
+  p.items.push({ id: 'M5', title: 'a', status: 'wartet', waits_on: 'laptop' }, { id: 'M6', title: 'b', status: 'wartet', waits_on: 'card', waits_owner: 'yskills', fallback: 'none' })
+  const out = problems(p).join('\n')
+  assert.match(out, /M5: wartet needs waits_owner/)
+  assert.match(out, /M5: wartet needs fallback/)
+  assert.match(out, /M6: fallback "none" needs a why/)
+  assert.doesNotMatch(out, /M3:/)
+  const q = setItem(base(), 'M4', { status: 'wartet', waits_on: 'GPU', waits_owner: 'external', fallback: 'cloud bpy' }, '2026-11-15T10:00Z')
+  assert.equal(q.items[3].waits_since, '2026-11-15T10:00Z', 'the wait starts when the status turns wartet')
+  assert.equal(setItem(q, 'M4', { fallback: 'x' }, '2026-11-16T10:00Z').items[3].waits_since, '2026-11-15T10:00Z', 'a later change keeps the start')
+  assert.match(stand(q, Date.parse('2026-11-16T12:00Z')), /M4 [^;\n]*GPU, owner external, fallback cloud bpy, 26 h/)
 })

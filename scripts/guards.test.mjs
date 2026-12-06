@@ -2742,3 +2742,11 @@ test('#911: every Roster role has a Decides row; roleOf keeps it in its own fiel
   assert.match(roleCard(roleOf('Role: Programmer · Kit: setup · Size: S', teams), ''), /Decides alone: .*reversible/, 'the role card carries the row')
   assert.doesNotMatch(renderRoster({ teams, hash: 'x', date: 'd' }), /Decides alone/, 'ROSTER.md model fields stay clean')
 })
+
+test('#909 G4.3: the daily reader posts one chat line per wait of ISSUES.md ## Waits older than 24 h, with owner, age and fallback, without the tick', () => {
+  const t = readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), '.claude/skills/operator/templates/loop/routine.md'), 'utf8')
+  const step = t.split('\n').find((l) => /## Waits/.test(l) && /24 h/.test(l)) ?? ''
+  assert.ok(step, 'a step names ## Waits and 24 h')
+  for (const w of ['ISSUES.md', 'owner', 'age', 'fallback', 'ONE chat line']) assert.ok(step.includes(w), w)
+  assert.doesNotMatch(step, /tick/)
+})
