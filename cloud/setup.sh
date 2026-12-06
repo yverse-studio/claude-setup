@@ -1215,10 +1215,9 @@ export function rowsProblem(body, env = process.env) {
   const report = read(at)
   const ownType = (report.match(/^[ \t>*_-]*\**Type\**:\**[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
   if (pre && !(rules.PREGATE_TYPES ?? []).includes(ownType)) return `gate owner rows: this verdict names the pre-gate file ${pre}, but that file has no pre-gate "Type:" line (${(rules.PREGATE_TYPES ?? []).join(', ')}); a "Rows type:" report cannot stand in for a pre-gate file (gate.md, Owner regression rows).`
-  const type = (report.match(/^[ \t>*_-]*Rows type:[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
   const size = (p) => { try { return readFileSync(p).length } catch { return 0 } }
   const isFile = (p) => { const f = safe(p); return !!f && [...roots, join(at, '..')].some((d) => size(join(d, f)) > 0) }
-  const bad = rules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', isFile }) // a pre-gate file is read at the stage the verdict names; a Rows type: plan report is plan level by its type
+  const bad = rules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', type: pre ? ownType : '', isFile }) // a pre-gate file is read at the stage the verdict names and as the type checked above (a verdict's own "Pre-gate: plan" is trusted like a Rows type: plan label); a Rows type: plan report is plan level by its type
   return bad.length ? `gate owner rows: ${path} is red, first problem: ${bad[0]}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}. A pass is not counted until its rows block is green (gate.md, Owner regression rows).` : null
 }
 

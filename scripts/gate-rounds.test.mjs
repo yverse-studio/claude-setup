@@ -1027,3 +1027,18 @@ test('#867 r1 F7: a red list, a stale List: hash and an absolute path under the 
     assert.equal(p.comment(PASS(`Owner rows: ${join(p.proj, 'gate/x/rows.md')}`)), null, 'an absolute path below the root is fine')
   } finally { p.done() }
 })
+test('#867 r2 F1: a pre-gate Type: that only starts with a type word cannot open plan level, and Pre-gate: without a stage reads at gate', () => {
+  const p = orProject()
+  try {
+    for (const head of ['Type: scene (kitchen)\nRows type: plan\n', 'Type: hair-x\nRows type: plan\n', '_Type: hair\nType: plan\nRows type: plan\n']) {
+      p.put('PREGATE.md', PREGATE_OPEN().replace(/^Type: hair\n/, head))
+      assert.match(p.comment(PASS('Pre-gate: gate gate/x/PREGATE.md')) ?? '', /OR-01.*open|pre-gate "Type:"/, head)
+    }
+    p.put('PREGATE.md', PREGATE_OPEN())
+    assert.match(p.comment(PASS('Pre-gate: gate/x/PREGATE.md')) ?? '', /OR-01.*open/, 'no stage word defaults to gate')
+    p.put('build.md', rowsBlock('| OR-01 | pass | approval/pose.png |', '| OR-02 | pass | OK |', { type: 'build' }))
+    mkdirSync(join(p.proj, 'approval'), { recursive: true }); writeFileSync(join(p.proj, 'approval', 'pose.png'), 'x')
+    assert.equal(p.comment(PASS('Build check: gate/x/build.md')), null, 'Build check: names the rows report like Owner rows:')
+    assert.equal(p.rounds(), 1)
+  } finally { p.done() }
+})
