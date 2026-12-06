@@ -34,7 +34,7 @@ Root today = `C:\Studio`  (the only drive path allowed in this repo; this line c
 | `_archive/` | older states, never `_v2` beside the file |
 | `gen/<shot>/` | videos only: one AI result per shot with its `params.json` |
 | `edit/`, `render/` | videos only: the one edit file; generated, deletable intermediate renders |
-| `STATUS.md` | state, the active file, next step |
+| `STATUS.md` | state, the active file, next step, `Base: <id> <path> <sha12>` |
 
 No scripts inside an asset: data and at most one recipe file; build scripts live in `tools/`, scratch in `_claude/_work/`.
 

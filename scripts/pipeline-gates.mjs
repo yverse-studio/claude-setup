@@ -270,8 +270,7 @@ export function retiredCheck(decisionsFile, paths, rulesRoot) {
   return { problems, ok: `retired: ${phrases.length} phrase(s), ${files.length} file(s); rules ${root}, ${rules.length} file(s)` }
 }
 
-// #910 yskills point 8: an asset's STATUS.md names its base (`Base: <id> <path> <sha12>`, path from the root); a plan for asset work has
-// `## Inputs` (`| Input | Base it must sit on |`). Red per input: not found, no Base: line, another base, a base file gone or changed since.
+// #910: STATUS.md `Base: <id> <path> <sha12>` against the plan's `## Inputs` (`| Input | Base it must sit on |`), one RED per input.
 export function inputRows(text) {
   const m = /^##[ \t]+\**Inputs\**:?[ \t]*$/im.exec(text)
   if (!m) return null
@@ -280,16 +279,17 @@ export function inputRows(text) {
 }
 export function inputsProblems(text, root) {
   const rows = inputRows(text)
-  if (!rows) return ['no `## Inputs` table (`| Input | Base it must sit on |`): a plan for asset work names what it builds on']
-  if (!rows.length) return ['## Inputs has no rows: one per asset the work builds on']
+  if (!rows) return ['no `## Inputs` table (`| Input | Base it must sit on |`)']
+  if (!rows.length) return ['## Inputs has no rows']
   const at = (p) => (isAbsolute(p) ? p : join(root, p))
   return rows.flatMap(([input, want = '']) => {
     const dir = existsSync(at(input)) && statSync(at(input)).isFile() ? dirname(at(input)) : at(input)
     if (!existsSync(join(dir, 'STATUS.md'))) return [`${input}: not found (no STATUS.md at ${dir})`]
-    const b = /^[ \t>*_-]*Base:[ \t*_]*(\S+)[ \t]+(.+?)[ \t]+([0-9a-f]{12})\b/im.exec(readFileSync(join(dir, 'STATUS.md'), 'utf8'))
-    if (!b) return [`${input}: STATUS.md has no \`Base: <id> <path> <sha12>\` line`]
-    const [id, path, said] = [b[1], b[2].replace(/^`|`$/g, ''), b[3].toLowerCase()], need = want.split(/\s+/)[0].replace(/^[`*_]+|[`*_]+$/g, '')
+    const need = want.split(/\s+/)[0].replace(/^[`*_]+|[`*_]+$/g, '')
     if (!need || placeholder(want)) return [`${input}: the plan names no base`]
+    const all = [...readFileSync(join(dir, 'STATUS.md'), 'utf8').matchAll(/^[ \t>*_-]*Base:[ \t*_]*(\S+)[ \t]+(.+?)[ \t]+([0-9a-f]{12})\b/gim)]
+    if (!all.length) return [`${input}: STATUS.md has no \`Base: <id> <path> <sha12>\` line`]
+    const b = all.find((x) => x[1] === need) ?? all[0], [id, path, said] = [b[1], b[2].replace(/^`|`$/g, ''), b[3].toLowerCase()]
     if (id !== need) return [`${input}: sits on ${id}, the plan needs ${need}`]
     if (!existsSync(at(path))) return [`${input}: base ${id} ${path} not found`]
     const now = statSync(at(path)).isDirectory() ? manifest(at(path)).id : sha256(at(path)).slice(0, 12)

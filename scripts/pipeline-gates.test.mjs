@@ -945,6 +945,10 @@ test('#910 G5.1: a base folder is hashed with build-id manifest; the CLI prints 
     const id = manifest(join(d, 'lib', 'bases', 'rig')).id
     writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_female lib/bases/rig ${id}\n`)
     assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+    writeFileSync(join(d, 'lib', 'bases', 'rig', 'b.txt'), 'b')
+    assert.match(inputsProblems(INPUTS_PLAN, d).join('\n'), /CL_top.*BT_female.*now [0-9a-f]{12}.*says/, 'a file added to a base folder is stale')
+    writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_male lib/bases/rig ${id}\nBase: BT_female lib/bases/body.blend ${sha12('body v3')}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [], 'an asset on several bases: the Base: line of the plan\'s base counts (gate O1)')
   } finally { rmSync(d, { recursive: true, force: true }) }
 })
 test('#910 review: an empty base cell is red; dressed cells, upper-case hex, a backticked path and a ## Inputs: heading read as meant', () => {

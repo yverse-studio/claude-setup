@@ -88,8 +88,8 @@ export function planProblems(text) {
 }
 
 // The lock file before an expensive step (gate.md, Lock before an expensive step): `Lock: PASS`, `Reference:` and `Sheet:`
-// (the side-by-side sheet) as files that exist, `Gate:` the verdict's link or path, and (#910) `Inputs: <plan>`, whose `## Inputs` are checked
-// (pipeline-gates.mjs inputs; paths from inputsRoot, STUDIO_ROOT or the plan's folder), or `Inputs: none, <why>`. base: the folder relative paths start from.
+// (the side-by-side sheet) as files that exist, `Gate:` the verdict's link or path, and (#910) `Inputs: <plan>` (pipeline-gates.mjs inputs)
+// or `Inputs: none, <why>`. base: the folder relative paths start from.
 export function lockProblems(text, { base = '.', exists = isFile, inputsRoot = process.env.STUDIO_ROOT } = {}) {
   const out = []
   const field = (k) => new RegExp(`^[ \\t>*_-]*${k}:(?:\\*\\*|__)?[ \\t]*(.+)$`, 'im').exec(text)?.[1].trim() ?? ''
