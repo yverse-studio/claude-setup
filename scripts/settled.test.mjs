@@ -131,6 +131,16 @@ test('G8.2 a project that never had a list renders its decisions alone, and agai
   } finally { p.done() }
 })
 
+test('a decision line before a rule, a blank-looking line or an empty bullet stays a decision', () => {
+  const p = project({ rows: null, decisions: '- d1 copper hair\n---\n- d2 amber eyes\n  \n- d3 freckles\n- \n- d4 no bangs\n' })
+  try {
+    refreshSettled(p.out, NOW)
+    const text = readFileSync(p.file, 'utf8')
+    for (const d of ['d1 copper hair', 'd2 amber eyes', 'd3 freckles', 'd4 no bangs']) assert.match(text, new RegExp(`^- ${d} `, 'm'), d)
+    assert.match(head(text), /settled 4 /)
+  } finally { p.done() }
+})
+
 test('a decisions file kept as a table: its header row is not a settled line', () => {
   const p = project({ decisions: '| Date | Decision |\n|---|---|\n| 2026-12-01 | hair copper |\n' })
   try {
@@ -162,6 +172,7 @@ test('G8.3 a request_decision with no Read of SETTLED.md is refused and names th
     writeFileSync(other, text)
     assert.match(settledUnread(card, readOf(other, text), env), /SETTLED\.md/, 'a Read of another file holding the header does not count')
     assert.match(settledUnread(card, [use('b1', 'Bash', { command: `cat ${p.file}` }), res('b1', text)].join('\n'), env), /SETTLED\.md/, 'a non-Read call does not count')
+    assert.match(settledUnread(card, [use('g1', 'Grep', { file_path: p.file, pattern: 'rows' }), res('g1', text)].join('\n'), env), /SETTLED\.md/, 'a non-Read tool on the same file does not count')
     const errored = JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: 'e1', is_error: true, content: text }] } })
     assert.match(settledUnread(card, [use('e1', 'Read', { file_path: p.file }), errored].join('\n'), env), /SETTLED\.md/, 'an errored Read does not count')
     assert.equal(settledUnread('mcp__hearthbot__post_message', '', env), null, 'only the decision card is checked')
