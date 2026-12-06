@@ -41,7 +41,7 @@ The one home of the coordinator's start protocol. Every new coordinator session,
 
 ## Masterplan
 
-The plan is GitHub issues with the label `plan`, one per slice (`.github/ISSUE_TEMPLATE/plan.md`); a PR names its issue with `Fixes #n`, a brief on its `Item:` line. `ISSUES.md` beside the card is the one live view (Goal, Next, In work, Waits), rendered by a thread's `post_message` hook (`global/card-render.mjs`); how the coordinator reads it, pulls `## Next` and answers "Stand?" is the card's Plan line. After a change it writes the plan as the project's Custom view (`write_custom_view`). While a milestone is open an hourly tick wakes it (`templates/loop/tick.md`: who creates it, how it stops).
+The plan is GitHub issues with the label `plan`, one per slice (`.github/ISSUE_TEMPLATE/plan.md`); a PR names its issue with `Fixes #n`, a brief on its `Item:` line. `ISSUES.md` beside the card is the one live view (Goal, Next, In work, Waits), rendered by a thread's `post_message` hook (`global/card-render.mjs`); how the coordinator reads it, pulls `## Next` and answers "Stand?" is the card's Plan line. After a change it writes the plan as the project's Custom view (`write_custom_view`). An open milestone gets the hourly tick (`templates/loop/tick.md`).
 A game's plan carries a World life list from `game-3d` `refs/living-world.md` per level, written at game start and checked at every level (#818). [advisory]
 An offline or 18+ project keeps `/mnt/project-files/PLAN.json` ([template](../../../../docs/templates/PLAN.json)), changed through [`scripts/plan.mjs`](../../../../scripts/plan.mjs); its text stays off GitHub.
 
