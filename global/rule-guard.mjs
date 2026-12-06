@@ -906,6 +906,8 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
   }
   return null
 }
+// #880 gate round 1: the guard set changes only through plugins-refresh.sh (the plugin at main); a hand-run mirror could swap in any set.
+export const guardMirror = (tool, input = {}) => (/^(Bash|PowerShell)$/.test(tool) && /team-guard/.test(input.command ?? '') && /\bmirror\b/.test(input.command ?? '') ? 'rule-guard: the installed guards are mirrored only by plugins-refresh.sh from the setup-guards plugin, never by hand (#880); a guard change goes through a claude-setup PR.' : null)
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')
@@ -1876,7 +1878,7 @@ export const GUARD_CHECKS = {
   lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
   'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
   'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-  'find-hang': 'safety', 'long-timeout': 'form',
+  'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
 }
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
@@ -2013,6 +2015,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
           ['blender-runner', () => blenderOutsideRunner(tool, input ?? {})],
           ['find-hang', () => findHang(tool, input ?? {})],
+          ['guard-mirror', () => guardMirror(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
           ['grill', grill],
         ]

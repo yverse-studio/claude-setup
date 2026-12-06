@@ -91,7 +91,13 @@ export function refresh(dir, only = null) {
   if (only) return install(dir, get(guards, guardUrl, 1.5))
   const boot = get(BOOT_FILES, (f) => RAW + f, 2.5)
   if (boot.length) install(dir, boot) // TEAMS.md first: it names the playbooks of the last download
-  install(dir, get(roleFiles(dir), (f) => RAW + f, 1.5, true))
+  // Without setup-guards (the laptop, an image built before #880 or whose plugin failed) the guards still follow main: one vetted download.
+  const fresh = pluginRoot(dir) ? [] : vetSet(get([...guards, SET, PREPUSH], guardUrl, 1.5))
+  install(dir, [...fresh, ...get(roleFiles(dir), (f) => RAW + f, 1.5, true)])
+}
+// setup-guards' recorded installPath for the home that holds dir (<home>/.claude/claude-setup), or ''.
+export function pluginRoot(dir) {
+  try { return JSON.parse(text(join(dirname(dir), 'plugins', 'installed_plugins.json'))).plugins['setup-guards@claude-setup-mods'].map((e) => e.installPath).filter(Boolean).pop() ?? '' } catch { return '' }
 }
 // #880: plugins-refresh.sh and cloud/setup.sh copy these from the plugin root; the guards go in as one set (vetSet).
 export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
@@ -600,8 +606,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
     })()
   }
   if (mode === 'mirror') {
-    const ok = process.argv[3] && mirror(dir, resolve(process.argv[3]))
-    if (!ok) console.log(`claude-setup: guards not mirrored from ${process.argv[3]}; ${dir} unchanged`)
+    // only from setup-guards' recorded root: any other dir could swap the installed set, the gate counter included
+    const root = pluginRoot(dir), ok = root && resolve(process.argv[3] ?? '') === resolve(root) && mirror(dir, root)
+    if (!ok) console.log(`claude-setup: guards not mirrored from ${process.argv[3]} (setup-guards root: ${root || 'none'}); ${dir} unchanged`)
     process.exit(ok ? 0 : 1)
   }
   if (mode && !['start', 'pre', 'check'].includes(mode)) { console.error(`team-guard: unknown mode "${mode}" (modes: start, pre, check, mirror); an old installed copy knows no \`check\`, it refreshes at the next session start`); process.exit(2) }

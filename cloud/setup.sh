@@ -57,9 +57,23 @@ GUARDS="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
 console.log((j.plugins?.["setup-guards@claude-setup-mods"] || []).map((e) => e.installPath).filter(Boolean).pop() || "")
 ' "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null)"
-MIRROR_OK=0
+MIRROR_OK=0 FALLBACK=""
 if [ -n "$GUARDS" ] && node "$GUARDS/team-guard.mjs" mirror "$GUARDS"; then MIRROR_OK=1; else
-  echo "claude-setup: NO GUARDS: setup-guards did not install or mirror, so no claude-setup hook runs in this environment (tell the coordinator)"
+  # Gate round 1, point 2: no plugin (no GitHub access for the CLI, a failed install) must not mean no guards. Fetch main's global/
+  # by plain HTTPS, install it as one vetted set (the same mirror), and write its hooks.json entries into settings.json instead. Paths go in
+  # by env, not argv: team-guard runs its CLI when argv[1] names it.
+  # team-guard's start then keeps the set at main (its download runs where setup-guards is not installed).
+  T="$(mktemp -d)" RAW="https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global"
+  get() { mkdir -p "$(dirname "$T/$1")" && curl -fsSL --retry 2 --max-time 20 -o "$T/$1" "$RAW/$1"; }
+  if get team-guard.mjs && LIST="$(TG="$T/team-guard.mjs" node --input-type=module -e 'const t = await import(process.env.TG); console.log([...t.MIRROR_FILES, "hooks/hooks.json", "plugins-refresh.sh", "permissions-sync.sh"].join(" "))')" \
+    && for f in $LIST; do get "$f" || false; done && [ -s "$T/hooks/hooks.json" ] \
+    && TG="$T/team-guard.mjs" T="$T" CS="$CS" node --input-type=module -e 'const t = await import(process.env.TG); process.exit(t.mirror(process.env.CS, process.env.T) ? 0 : 1)' \
+    && cp "$T/plugins-refresh.sh" "$T/permissions-sync.sh" "$CS/"; then
+    MIRROR_OK=1 FALLBACK="$T/hooks/hooks.json" GUARDS="$CS"
+    echo "claude-setup: setup-guards did not install; the guards came from main by HTTPS and their hooks go into settings.json"
+  else
+    echo "claude-setup: NO GUARDS: setup-guards did not install or mirror and main's global/ could not be fetched, so no claude-setup hook runs in this environment (tell the coordinator)"
+  fi
 fi
 
 HIDE=""
@@ -75,7 +89,7 @@ if [ "$MARKET_OK" = 1 ]; then node "$CS/skill-overrides.mjs" $HIDE || echo "clau
 # #880: the hooks now come from setup-guards' hooks.json, so the entries an older copy of this script wrote into settings.json go
 # (they would run every guard twice); a hook of the person's own stays. Only once the plugin is mirrored: without it the old
 # entries (and the files a previous image left) are the only guards there are, so they stay (fail closed).
-MIRROR_OK="$MIRROR_OK" node -e '
+MIRROR_OK="$MIRROR_OK" FALLBACK="$FALLBACK" CS="$CS" node -e '
 const fs = require("fs"), p = require("os").homedir() + "/.claude/settings.json"
 let s = {}; if (fs.existsSync(p)) s = JSON.parse(fs.readFileSync(p, "utf8"))
 s.env = { ...(s.env || {}), CLAUDE_CODE_SUBAGENT_MODEL: "sonnet" }
@@ -83,6 +97,11 @@ const ours = /\/\.claude\/claude-setup\/((context|compact|attempt|team|rule)-gua
 if (process.env.MIRROR_OK === "1") for (const [event, list] of Object.entries(s.hooks || {})) {
   const kept = (list || []).filter((h) => !(h.hooks || []).some((c) => ours.test(String(c.command))))
   if (kept.length) s.hooks[event] = kept; else delete s.hooks[event]
+}
+// the fallback: the entries of hooks.json, with the installed copy as the plugin root
+if (process.env.FALLBACK) for (const [event, list] of Object.entries(JSON.parse(fs.readFileSync(process.env.FALLBACK, "utf8")).hooks)) {
+  s.hooks = s.hooks || {}
+  s.hooks[event] = [...(s.hooks[event] || []), ...JSON.parse(JSON.stringify(list).replaceAll("${CLAUDE_PLUGIN_ROOT}", process.env.CS))]
 }
 fs.mkdirSync(require("path").dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2))
 ' || echo "claude-setup: could not set CLAUDE_CODE_SUBAGENT_MODEL or drop the old hook entries"
