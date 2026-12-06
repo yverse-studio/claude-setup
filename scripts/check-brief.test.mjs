@@ -55,14 +55,14 @@ test('every rendered briefs/<role>.md template, filled in, passes the start chec
     const file = renderBrief(role, teams)
     if (!file) continue
     const block = file.match(/```\n([\s\S]*?)```/)[1].split('\n').filter(Boolean)
-    const stamp = block[0].match(/^Role: (.+?) · Kit: <(.+?)> · Size: <(.+?)>$/)
+    const stamp = block[1].match(/^Role: (.+?) · Kit: <(.+?)> · Size: <(.+?)>$/)
     assert.ok(stamp, `${role}: stamp line`)
     for (const cell of stamp[2].split(' | ')) {
       const kit = cell.replace(/ \(.*/, '')
       const sizes = cell.match(/size ([SML])(?: or ([SML]))? only/)?.slice(1).filter(Boolean) ?? stamp[3].split('|')
       const size = sizes.includes('S') ? 'S' : sizes[0]
-      const lines = [`Role: ${role} · Kit: ${kit} · Size: ${size}`]
-      for (const l of block.slice(1)) {
+      const lines = [block[0], `Role: ${role} · Kit: ${kit} · Size: ${size}`]
+      for (const l of block.slice(2)) {
         const key = l.match(/^([A-Z][\w -]*?):/)[1]
         if (['Round', 'Asset', 'Picture card', 'Topic', 'Target image', 'Source', 'Owner correction'].includes(key)) continue
         lines.push(key === 'Model' || key === 'Skills' ? l : key === 'Prior art' && !l.includes('<sources') ? l.replace(/<kit>/g, kit) : FILL[key] ?? assert.fail(`${role}: no fill for ${key}`))

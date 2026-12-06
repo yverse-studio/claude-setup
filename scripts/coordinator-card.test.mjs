@@ -136,7 +136,7 @@ test('M30: the CLI writes one rendered brief file per role next to the card, and
 
 const teams = readFileSync(new URL('../docs/TEAMS.md', import.meta.url), 'utf8')
 const keyOf = (l) => l.match(/^([A-Z][\w -]*?):/)?.[1]
-const EXTRA = ['Role', 'Round', 'Asset', 'Picture card', 'Topic']
+const EXTRA = ['Template', 'Role', 'Round', 'Asset', 'Picture card', 'Topic']
 
 // M50 slice B: card, ROSTER.md and every brief file are a function of BRIEF_FIELDS and docs/TEAMS.md; any drift fails here.
 test('every brief file is BRIEF_FIELDS: no line outside the table, every row that holds for the role inside, a new row appears by itself', () => {
@@ -240,6 +240,7 @@ test('ROSTER.md lists no role without a brief file as a thread role (the Project
 })
 
 // ---- M50 slice C: every thread start is counted (card-render.mjs: logStart, noteRelay, statsLine)
+import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
 import { logStart, noteRelay, startOutcome, statsLine, isRealSession, startsWeek } from '../global/card-render.mjs'
 // A real session id is a UUID (B3 #730): the log writes and counts only those, so a probe or a hand-run hook never reaches the number.
 const sid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -320,7 +321,7 @@ test('the hook writes the count: a spawn prompt with a refused brief logs refuse
 const ROOT = join(import.meta.dirname, '..')
 const modelId = (tier) => readFileSync(join(ROOT, 'docs/TEAMS.md'), 'utf8').match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`))[1]
 const [SONNET_ID, FABLE_ID] = [modelId('Sonnet'), modelId('Fable')]
-const spawned = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
+const spawned = (brief) => `<wake reason="spawn"><relay>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</relay></wake>` // #872: stamped like a rendered brief
 const BODY = '\nItem: M50\nPlan: p.md\nAcceptance: tests pass\nModel: x\nSkills: x\nDone when: tests pass\nStop when: 3 rounds\nStart: read MEMORY.md first\nThreads: list_threads checked, none open on this topic'
 test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is repaired, a wrong model next to another gap is wrong-model', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')

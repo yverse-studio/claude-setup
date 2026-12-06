@@ -5,13 +5,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { BRIEF_FIELDS } from '../global/team-guard.mjs'
+import { BRIEF_FIELDS, TEMPLATE_HASHES } from '../global/team-guard.mjs'
 import { briefCheck } from '../global/rule-guard.mjs'
 
 process.env.PLAN_FILE = '/nonexistent/PLAN.json' // X1a: an item's lines count as part of the brief, so the live PLAN.json must not fill these rows
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
-const check = (brief, model = null) => briefCheck(spawn(brief), root, model)
+// #872: a hand-written fixture is stamped like a rendered brief, so these tests keep proving the rows; the typed path has its own file (brief-template-stamp.test.mjs)
+const stamped = (brief) => (/^Template:/m.test(brief) ? brief : `Template: x ${TEMPLATE_HASHES[0]}\n${brief}`)
+const check = (brief, model = null) => briefCheck(spawn(stamped(brief)), root, model)
 const LINES = { Item: 'Item: M50', Plan: 'Plan: p.md', Acceptance: 'Acceptance: tests pass', Model: 'Model: sonnet', Skills: 'Skills: .claude/skills/operator/roles/programmer.md, game-3d, game-ux, game-study',
   'Done when': 'Done when: tests pass', 'Stop when': 'Stop when: 3 rounds', Start: 'Start: read MEMORY.md first', Threads: 'Threads: list_threads checked, none open on this topic',
   'Prior art': 'Prior art: obra/superpowers -> adapt, because it exists', Gate: 'Gate: Reviewer · x before owner', Sheet: 'Sheet: sheet.md', 'Target image': 'Target image: lib/characters/CH_x/approval/A.png', Source: 'Source: lib/characters/CH_x/source/A.blend',
@@ -38,7 +40,7 @@ test('table test: a brief that lacks only one row gets exactly that row\'s class
 // The templates and the guard read one source: every template line is a row, every row is in the template file.
 test('the template file, the generated brief files and the refusal carry exactly the rows of BRIEF_FIELDS', async () => {
   const keyOf = (l) => l.match(/^([A-Z][\w -]*?):/)?.[1]
-  const EXTRA = ['Role', 'Round', 'Asset', 'Picture card', 'Topic', 'Gate'] // stamp and gate-round lines the guard reads elsewhere
+  const EXTRA = ['Template', 'Role', 'Round', 'Asset', 'Picture card', 'Topic', 'Gate'] // stamp and gate-round lines the guard reads elsewhere
   const template = readFileSync(join(root, 'docs/templates/thread-brief.md'), 'utf8').match(/```\n([\s\S]*?)```/)[1].split('\n').filter(Boolean)
   const keys = BRIEF_FIELDS.map((f) => f.key)
   for (const l of template) assert.ok(keys.includes(keyOf(l)) || EXTRA.includes(keyOf(l)), `template line "${keyOf(l)}" is a BRIEF_FIELDS row`)

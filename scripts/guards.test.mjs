@@ -11,6 +11,7 @@ import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
+import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
 const privateTmp = sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
@@ -867,7 +868,7 @@ test('team guard: the version line names the guards in force and the ones missin
 // Routing test 2026-10-27: the project chat may run without hooks, so the thread checks its own start.
 test('rule guard: a thread checks its spawn brief against TEAMS.md and sends a bad start back', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')
-  const spawn = (brief) => `<wake reason="spawn"><message>${brief}</message></wake>`
+  const spawn = (brief) => `<wake reason="spawn"><message>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</message></wake>` // #872: stamped like a rendered brief
   assert.match(await briefCheck(spawn(`Role: Programmer · Kit: setup · Size: M${FULL}`), root), /^Title check[\s\S]*`Programmer · `[\s\S]*rename_thread/)
   assert.equal(await briefCheck(spawn(`Role: Programmer · Kit: setup · Size: S${FULL}`), root), '', 'size S needs no role title (yskills 2026-10-27)')
   assert.match(await briefCheck(spawn(`Role: none · Kit: setup · Size: S${FULL}`), root), /Brief check[\s\S]*names no role of the Roster/, 'no role is refused (yskills 2026-11-12), not waved through')
