@@ -2699,16 +2699,17 @@ test('fail closed: the brief lock is set on every retry, whatever the transcript
 })
 
 // #911 (plan #905, slice 6): every Roster role has a row in the Decides table of docs/TEAMS.md (Who checks): what it decides alone and what it never does.
-test('#911: every Roster role has a Decides row with a Decides alone and a Never cell', async () => {
+test('#911: every Roster role has a Decides row; roleOf keeps it in its own field and leaves row as the Roster says', async () => {
   const { rosterNames } = await import('../global/team-guard.mjs')
-  const { decidesOf } = await import('../global/card-render.mjs')
+  const { roleOf, roleCard } = await import('../global/rule-guard.mjs')
+  const { renderRoster } = await import('../global/card-render.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   for (const role of rosterNames(teams)) {
-    const d = decidesOf(teams, role)
-    assert.ok(d?.decides && d?.never, `${role} has no Decides row in docs/TEAMS.md, Who checks`)
+    const r = roleOf(`Role: ${role} · Kit: setup · Size: S`, teams)
+    assert.match(r.decides, /^Decides alone: .+\. Never: .+\.$/, `${role} has no Decides row in docs/TEAMS.md, Who checks`)
+    assert.doesNotMatch(r.row, /Decides alone/, `${role}: row is read to its end by modelCell and wrongModel, nothing is appended to it`)
   }
-  assert.ok(!decidesOf(teams, 'Nobody'), 'an unknown role has no row')
-  assert.match(decidesOf(teams, 'Programmer').decides, /reversible/, 'a builder decides the reversible details of its item')
-  const { roleOf } = await import('../global/rule-guard.mjs')
-  assert.match(roleOf('Role: Programmer · Kit: setup · Size: S', teams).row, /Decides alone: .*reversible.* Never: /, 'the role card carries the row')
+  assert.equal(roleOf('Role: Programmer · Kit: setup · Size: S', teams).decides.match(/reversible.*Never: re-plans/s)?.length, 1, 'a builder decides reversible details and never re-plans')
+  assert.match(roleCard(roleOf('Role: Programmer · Kit: setup · Size: S', teams), ''), /Decides alone: .*reversible/, 'the role card carries the row')
+  assert.doesNotMatch(renderRoster({ teams, hash: 'x', date: 'd' }), /Decides alone/, 'ROSTER.md model fields stay clean')
 })

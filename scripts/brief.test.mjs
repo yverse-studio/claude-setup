@@ -271,14 +271,14 @@ test('#702: brief.mjs exits 2 naming --target-image when a real sheet has no tar
 
 // #911: the brief file of a role carries its Decides row.
 test('#911: every rendered briefs/<role>.md names the role\'s Decides alone and Never cells', async () => {
-  const { renderBrief, decidesOf } = await import('../global/card-render.mjs')
+  const { renderBrief } = await import('../global/card-render.mjs')
+  const { roleOf } = await import('../global/rule-guard.mjs')
   let n = 0
   for (const role of rosterNames(teams)) {
     const file = renderBrief(role, teams)
     if (!file) continue
     n++
-    const d = decidesOf(teams, role)
-    assert.ok(file.includes(`Decides alone: ${d.decides}`) && file.includes(`Never: ${d.never}`), `${role}: brief file lacks its Decides row`)
+    assert.ok(file.includes(roleOf(`Role: ${role} · Kit: setup · Size: S`, teams).decides), `${role}: brief file lacks its Decides row`)
   }
   assert.ok(n > 10)
 })

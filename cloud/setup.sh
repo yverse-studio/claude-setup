@@ -1765,10 +1765,7 @@ const STANDING = {
   Planner: 'Standing, every project: PLAN.md has a `## Copy and do better` table from the Researcher\'s page, popularity numbers and user complaints included; hand the Researcher the owner\'s own words and this requirement (roles/planner.md, Copy and do better).',
   Designer: 'Standing, every project: the first card is a lettered gallery of existing projects, templates and effects, HUD, sound (popularity, user complaints) he picks letters from; your own proposals come after his pick; no gate round before he has seen them (roles/designer.md, Gallery first).',
 }
-// #911 Decides row
-export const decidesOf = (teams, role) => { const c = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((x) => x.trim())).find((r) => r[1]?.split(',').some((n) => n.trim() === role)); return c && { decides: c[2], never: c[3] } }
 export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
-  let d
   const info = roleOf(stub(role, 'setup', 'M'), teams)
   if (!tierOf(info.row)) return null // the Project Manager's model is set by yskills: no thread brief
   const kits = kitNames(teams).filter((kit) => sizesOf(role, kit, teams).length)
@@ -1793,7 +1790,7 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
     else if (key === 'Gate' && !new RegExp(`^${GATE_BUILDER_ROLES}$`).test(role)) continue
     else lines.push(f.tpl)
   }
-  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? `; size S ${modelFor(role, 'S', teams)}; size L or a hard task ${modelFor(role, 'L', teams)}, said as \`Model: <tier> (<why>)\`` : ''}). ${(d = decidesOf(teams, role)) ? `Decides alone: ${d.decides}. Never: ${d.never}. ` : ''}Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
+  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? `; size S ${modelFor(role, 'S', teams)}; size L or a hard task ${modelFor(role, 'L', teams)}, said as \`Model: <tier> (<why>)\`` : ''}). ${info.decides ? `${info.decides} ` : ''}Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
 }
 export const briefFileName = (role) => `${role.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`
 
@@ -2227,13 +2224,13 @@ export function roleOf(prompt, teams) {
   const link = row.match(/\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
   const cells = row.split('|').map((c) => c.trim())
   const name = cells[1].slice(0, cells[1].indexOf(' ('))
-  const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table, same read as team-guard decidesOf
-  return { name, path: link, row: `Job: ${cells[2]}. Runs as: ${cells[4]}. Model: ${cells[5]}.${d ? ` Decides alone: ${d[2]}. Never: ${d[3]}.` : ''}` }
+  const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table; its own field, never appended to row (modelCell and wrongModel read row to its end)
+  return { name, path: link, row: `Job: ${cells[2]}. Runs as: ${cells[4]}. Model: ${cells[5]}.`, decides: d ? `Decides alone: ${d[2]}. Never: ${d[3]}.` : '' }
 }
 
 export function roleCard(role, playbook, load = []) {
   if (!role.row) return `rule-guard: the brief names Role: ${role.name}, which is not in the Roster of claude-setup docs/TEAMS.md. Ask the coordinator which role you are (message_coordinator) before any work.`
-  const head = `rule-guard: you are the ${role.name} of this task, one role only (docs/TEAMS.md, Coordinator or thread). ${role.row} Write \`Role: ${role.name} · ${role.path ?? 'no playbook'}\` plus the skills you loaded as the first line of your first checklist, so yskills sees it.${load.length ? ` Load before your first reply (Skill tool): ${load.join(', ')}.` : ''}`
+  const head = `rule-guard: you are the ${role.name} of this task, one role only (docs/TEAMS.md, Coordinator or thread). ${role.row}${role.decides ? ` ${role.decides}` : ''} Write \`Role: ${role.name} · ${role.path ?? 'no playbook'}\` plus the skills you loaded as the first line of your first checklist, so yskills sees it.${load.length ? ` Load before your first reply (Skill tool): ${load.join(', ')}.` : ''}`
   if (playbook && head.length + playbook.length < CARD_MAX) return `${head} Your playbook, ${role.path}, follows; work by it.\n\n${playbook}`
   if (!role.path) return `${head} Your playbook is linked in that Roster row of claude-setup docs/TEAMS.md; Read it before any other work.`
   return `${head} Before any other work, Read your playbook ${role.path} of claude-setup${playbook ? '' : ' (add_repo it if it is not here)'}.`
