@@ -27,7 +27,7 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 
 ## Facts, roles and dependencies
 
-Card lines, since the chat has no hooks (vacation-game 2026-11-12): Facts, one thread = one role, `Depends on:`. Also: a checked fact that changes the plan goes into its issue (a comment from the owning thread); a parked dependency's issue gets the label `waits`; a guessed cause, a thread's answer before it answered and internal restarts are not posted; a brief's `Role:` is a Roster name exactly.
+Card lines, since the chat has no hooks (vacation-game 2026-11-12): Facts, one thread = one role, `Depends on:`. Also: a checked fact that changes the plan goes into its issue (a comment from the owning thread); a parked dependency's issue gets the label `waits`; a guessed cause, a thread's answer before it answered and internal restarts are not posted; an owner step (command, file, card) is in the message or read at its link that turn before it is asked for, all steps of one job as one list; a brief's `Role:` is a Roster name exactly.
 
 ## Session start
 
