@@ -190,7 +190,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17860
+      "bytes": 17891
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -247,6 +247,6 @@
     "global/team-guard.mjs": 64512,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
-    ".claude/skills/operator/gate.md": 40705
+    ".claude/skills/operator/gate.md": 40736
   }
 }

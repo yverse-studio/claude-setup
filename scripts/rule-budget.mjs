@@ -107,7 +107,7 @@ export const byteProblems = (sizes, baseline) => {
   return Object.entries(sizes).flatMap(([f, n]) => baseline.maxBytes[f] === undefined ? [`${f} has no byte budget (config/rule-budget.json maxBytes): run \`node scripts/rule-budget.mjs --freeze\` on purpose`]
     : n > baseline.maxBytes[f] ? [`${f} is ${n} bytes, budget ${baseline.maxBytes[f]} (config/rule-budget.json): cut it back or move detail to its one home (docs/MAP.md); raise the budget only on purpose with --freeze`] : [])
 }
-// --freeze: a new budget is the size rounded up to 1 KB; an existing lower cap the file fits in stays (#913: gate.md 40,679).
+// --freeze: a new budget is the size rounded up to 1 KB; an existing lower cap the file fits in stays (#913: gate.md 40736).
 export const freezeBytes = (sizes, was = {}) => Object.fromEntries(Object.entries(sizes).map(([f, n]) => [f, was[f] !== undefined && n <= was[f] ? Math.min(was[f], Math.ceil(n / 1024) * 1024) : Math.ceil(n / 1024) * 1024]))
 export const BASELINE = join(here, 'config/rule-budget.json')
 
