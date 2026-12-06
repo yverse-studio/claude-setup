@@ -2463,3 +2463,122 @@ test('rule-guard: a Skill call whose result is an error does not count as loaded
   assert.deepEqual(skillStatus(['ponytail', 'toolbox'], { root, home, cwd: home }).listed, { ponytail: 'setup-skills:ponytail' })
   rmSync(home, { recursive: true })
 })
+
+// #885: a guard that crashes or times out must not let the call through (hooks docs: a failed or timed-out PreToolUse hook does not block unless `onFailure: "block"`).
+test('fail closed: a crashing pre guard blocks, a crashing form check passes, a crashing safety check blocks', async () => {
+  const { runChecks } = await import('../global/rule-guard.mjs')
+  for (const f of ['global/rule-guard.mjs', 'global/team-guard.mjs']) {
+    const r = spawnSync(process.execPath, [join(root, f), 'pre'], { input: 'not json {', encoding: 'utf8', timeout: 5000 })
+    assert.equal(r.status, 2, `${f} pre: a crash (unreadable input) must block`)
+    assert.match(r.stderr, /crash|failed/i, `${f}: the refusal says why`)
+  }
+  const boom = () => { throw new Error('boom') }
+  assert.match(await runChecks([['neverpush', boom]]) ?? '', /neverpush.*(crash|failed)/i, 'a safety check that throws blocks')
+  assert.match(await runChecks([['gate', async () => { throw new Error('boom') }]]) ?? '', /gate.*(crash|failed)/i, 'also when async')
+  assert.equal(await runChecks([['kaomoji', boom], ['long-timeout', () => null]]), null, 'a form check that throws is skipped')
+  assert.match(await runChecks([['kaomoji', boom], ['gate', () => 'gate says no']]) ?? '', /gate says no/, 'the chain goes on after a form crash')
+})
+
+test('fail closed: installed PreToolUse guards carry onFailure block, no other guard entry does', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const entries = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, ...x }))))
+    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule|team)-guard\.mjs" pre$/.test(e.command))
+    assert.equal(pre.length, 2, 'rule-guard pre and team-guard pre are installed')
+    for (const e of pre) assert.equal(e.onFailure, 'block', `${e.command}: a failed or timed-out PreToolUse guard must block`)
+    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two pre guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+  // cloud/setup.sh registers the same two entries with the same field, only for mode pre (text check: the script is not run here)
+  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
+  for (const b of ['team', 'rule']) assert.match(sh, new RegExp(`const ${b} = \\(mode\\) =>[^\\n]*\\.\\.\\.\\(mode === "pre" \\? \\{ onFailure: "block" \\} : \\{\\}\\)`), `cloud/setup.sh ${b} builder`)
+})
+
+// #885, gate round 1: bookkeeping after the checks (the Artifact ledger write) is not a check; its failure must not block the call.
+test('fail closed: an unwritable Artifact ledger does not block the call', () => {
+  const session = `ledger-${process.pid}-${Date.now()}`
+  const ledger = join(tmpdir(), `claude-setup-artifacts-${session.replace(/\W/g, '')}`)
+  mkdirSync(ledger) // a directory where the ledger file should be: writeFileSync throws EISDIR
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, tool_name: 'Artifact', tool_input: { url: 'https://claude.ai/artifact/x', file_path: '/tmp/x.html' } }), encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(r.status, 0, `the ledger write failed and blocked the call: ${r.stderr}`)
+  } finally { rmSync(ledger, { recursive: true, force: true }) }
+})
+
+// #885, gate round 1: the note-only steps of the pre hook (here the role stamp) are not checks; a crash in one must not block the call.
+test('fail closed: a crashing note step (role stamp) does not block the call', () => {
+  const session = `stamp-${process.pid}-${Date.now()}`
+  const stamp = join(tmpdir(), `claude-setup-role-${session.replace(/\W/g, '')}`)
+  const dir = mkdtempSync(join(tmpdir(), 'stamp-'))
+  const transcript = join(dir, 't.jsonl')
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: '<wake reason="spawn">\nRole: Programmer · Kit: setup · Size: S\n</wake>' } })}\n`)
+  mkdirSync(stamp) // a directory where the stamp file belongs: writeFileSync throws EISDIR
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(r.status, 0, `a note step crashed and blocked the call: ${r.stderr}`)
+    assert.ok(!/crashed/.test(r.stderr), r.stderr)
+  } finally { const id = session.replace(/\W/g, ''); for (const f of ['role', 'card', 'start']) rmSync(join(tmpdir(), `claude-setup-${f}-${id}`), { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('fail closed: the off switch still works on unreadable input, and an unregistered check id fails closed', async () => {
+  const { runChecks } = await import('../global/rule-guard.mjs')
+  for (const f of ['global/rule-guard.mjs', 'global/team-guard.mjs']) {
+    const env = { ...process.env, CLAUDE_SETUP_RULE_GUARD: 'off', CLAUDE_SETUP_TEAM_GUARD: 'off' }
+    assert.equal(spawnSync(process.execPath, [join(root, f), 'pre'], { input: 'x{', encoding: 'utf8', timeout: 5000, env }).status, 0, `${f}: off switch`)
+  }
+  assert.match(await runChecks([['not-registered', () => { throw new Error('boom') }]]) ?? '', /crashed/)
+})
+
+// #885, gate round 1: the brief lock is set by the start step, a safety check: a crash there blocks the call, on every retry, and never spends the once-marks.
+test('fail closed: the brief lock is set on every retry, whatever the transcript shows (crash, blocked rows, a read, a killed hook); a healthy brief is not locked', () => {
+  const row = (type, content) => `${JSON.stringify({ type, message: { role: type, content } })}\n`
+  const spawn = (role) => row('user', `<wake reason="spawn"><relay>\nRole: ${role} · Kit: setup · Size: S${role === 'Programmer' ? FULL : ''}</relay></wake>`)
+  // what Claude Code appends: a call this hook blocked (call, then its error result), and a call that worked (a Read and its result)
+  const blocked = (n) => row('assistant', [{ type: 'tool_use', id: `b${n}`, name: 'Bash', input: { command: 'ls' } }]) + row('user', [{ type: 'tool_result', tool_use_id: `b${n}`, is_error: true, content: 'PreToolUse hook error: rule-guard: the pre guard crashed' }])
+  const read = (n) => row('assistant', [{ type: 'tool_use', id: `r${n}`, name: 'Read', input: { file_path: '/x' } }]) + row('user', [{ type: 'tool_result', tool_use_id: `r${n}`, content: 'file text' }])
+  const setup = (name, brief, { dangling = false, pending = false, rows = '' } = {}) => {
+    const session = `lock-${name}-${process.pid}-${Date.now()}`, id = session.replace(/\W/g, '')
+    const dir = mkdtempSync(join(tmpdir(), 'lock-')), transcript = join(dir, 't.jsonl')
+    const f = (kind) => join(tmpdir(), `claude-setup-${kind}-${id}`)
+    writeFileSync(transcript, brief + rows)
+    if (dangling) symlinkSync(join(dir, 'missing', 'lock'), f('badbrief')) // the lock file cannot be written, existsSync still says it is not there
+    if (pending) writeFileSync(f('startpending'), '')
+    const call = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
+    })
+    const append = (text) => writeFileSync(transcript, readFileSync(transcript, 'utf8') + text)
+    const clean = () => { for (const k of ['badbrief', 'card', 'start', 'role', 'startpending']) rmSync(f(k), { recursive: true, force: true }); rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }); rmSync(dir, { recursive: true, force: true }) }
+    return { f, call, append, clean }
+  }
+  for (const dangling of [true, false]) {
+    const t = setup(dangling ? 'unwritable' : 'writable', spawn('Nonsense'), { dangling })
+    try {
+      for (const n of [1, 2, 3]) {
+        const r = t.call()
+        assert.equal(r.status, 2, `dangling=${dangling}, call ${n} must be blocked, got ${r.status}: ${r.stderr}`)
+        if (dangling) { assert.match(r.stderr, /crashed/); assert.ok(!existsSync(t.f('start')), 'the once-marks wait until the lock is set') } else assert.ok(existsSync(t.f('badbrief')), 'the lock is set')
+        t.append(blocked(n) + read(n)) // the retry sees the blocked call and then a call that worked
+      }
+    } finally { t.clean() }
+  }
+  { // the hook was killed after the pending mark: no lock yet, a read already worked; the retry must still set the lock
+    const t = setup('killed', spawn('Nonsense'), { pending: true, rows: read(9) })
+    try {
+      const r = t.call()
+      assert.equal(r.status, 2, r.stderr)
+      assert.ok(existsSync(t.f('badbrief')), 'the lock is set')
+      assert.ok(!existsSync(t.f('startpending')), 'the pending mark is gone')
+    } finally { t.clean() }
+  }
+  { // a healthy brief: no lock, no pending mark left
+    const t = setup('healthy', spawn('Programmer'))
+    try {
+      const r = t.call()
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(!existsSync(t.f('badbrief')) && !existsSync(t.f('startpending')), 'no lock, no pending mark')
+    } finally { t.clean() }
+  }
+})

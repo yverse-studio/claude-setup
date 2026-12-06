@@ -215,12 +215,12 @@ for (const [event, mode, matcher] of [['PreToolUse', 'pre', 'Bash|mcp__.*'], ['P
   settings.hooks[event].push({ matcher, hooks: [{ type: 'command', command: attempt(mode), timeout: 5 }] })
 }
 // Team guard (global/team-guard.mjs): boot files from main and a docs/TEAMS.md pointer at session start, a block on Agent calls and thread starts without `model` and on thread starts before TEAMS.md was read; one entry each, replaced on every install.
-const team = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'team-guard.mjs')}" ${mode}`, timeout: 5 })
+const team = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'team-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre' ? { onFailure: 'block' } : {}) }) // #885: a timed-out or crashing PreToolUse guard blocks
 const teamHooks = [['SessionStart', 'startup|clear|compact', 'start'], ['PreToolUse', 'Agent|Task|mcp__.*start_thread.*|mcp__.*create_session', 'pre']]
 for (const event of new Set(teamHooks.map(([e]) => e))) settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !/team-(brief|guard)\.mjs/.test(JSON.stringify(h)))
 for (const [event, matcher, mode] of teamHooks) settings.hooks[event].push({ matcher, hooks: [team(mode)] })
 // Rule guard (global/rule-guard.mjs): CLAUDE.md rules that were text only (no PR mails, short replies, one Artifact, conventional commits, no WebFetch in the cloud, stop notes, the repeats of docs/research/2026-10-27-repeats.md); one entry each, replaced on every install.
-const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5 })
+const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre' ? { onFailure: 'block' } : {}) }) // #885
 for (const [event, matcher, mode] of [['PreToolUse', 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills', 'pre'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop']]) {
   settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('rule-guard.mjs'))
   settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [rule(mode)] })
