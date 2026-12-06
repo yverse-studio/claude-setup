@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ownerCorrectionMissing } from '../global/rule-guard.mjs'
+import { ownerCorrectionMissing, ownerCorrectionBrief } from '../global/rule-guard.mjs'
 import { renderBrief, CARD_MAX } from '../global/card-render.mjs'
 import { buildCard } from './coordinator-card.mjs'
 
@@ -56,4 +56,34 @@ test('G3.6 a row whose Old files cell is empty refuses Done:, `none, <why>` and 
   withList(list(row('OR-01', { old: '' })), (env) => assert.match(check(BRIEF, DONE, env), /Old files/))
   withList(list(row('OR-01', { old: 'none, nothing replaced' })), (env) => assert.equal(check(BRIEF, DONE, env), null))
   withList(list(row('OR-01', { old: 'a1b2c3d4e5f6' })), (env) => assert.equal(check(BRIEF, DONE, env), null))
+})
+
+// Gate round 1 (#890): the harness writes a brief into the transcript with its angle brackets as entities.
+test('G3.4 the untouched template line in its entity form is no line; entity-escaped and autolink links are read', () => {
+  const tpl = 'Owner correction: &lt;link of his message; delete otherwise&gt;'
+  withList(null, (env) => assert.equal(check(tpl, DONE, env), null, 'entity template line'))
+  withList(list(), (env) => {
+    assert.match(check('Owner correction: &lt;https://claude.ai/code/p?thread=cmsg_01ABC&gt;', DONE, env), /no row/, 'an autolink in entity form is checked')
+    assert.match(check('Owner correction: <https://claude.ai/code/p?thread=cmsg_01ABC>', DONE, env), /no row/, 'a raw autolink is checked')
+    assert.match(check('Owner correction: [his message](#cmsg_01ABC)', DONE, env), /no row/, 'a Markdown link is checked')
+  })
+  withList(list(row('OR-01')), (env) => {
+    assert.equal(check('Owner correction: &lt;https://claude.ai/code/p?thread=cmsg_01ABC&gt;', DONE, env), null)
+    assert.equal(check('Owner correction: <https://claude.ai/code/p?thread=cmsg_01ABC>', DONE, env), null)
+  })
+})
+test('G3.1 and G3.2 through the transcript: spawn wake with an escaped brief, then a later coordinator relay', () => {
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const entry = (text) => JSON.stringify({ type: 'user', message: { content: text } })
+  const spawn = entry(`<wake reason="spawn" current-time="2026-12-06T16:34:04Z">\n<relay from="coordinator" reason="spawn">\n<note>\n${esc('Role: Programmer · Kit: setup · Size: S\nOwner correction: <link of his message; delete otherwise>')}\n</note>\n</relay>\n</wake>`)
+  const relay = entry(`<relay from="coordinator" session="s" current-time="2026-12-06T17:00:00Z">\n<note>\n${esc('Owner correction: [his message](#cmsg_01ABC)')}\n</note>\n</relay>`)
+  const origin = () => true
+  withList(list(), (env) => {
+    assert.equal(check(ownerCorrectionBrief(spawn, origin), DONE, env), null, 'the template line alone, as the harness writes it, is no line')
+    assert.match(check(ownerCorrectionBrief([spawn, relay].join('\n'), origin), DONE, env), /no row/, 'G3.2: the later relay adds the line')
+    assert.match(check(ownerCorrectionBrief([spawn, relay].join('\n'), () => false), DONE, env) ?? 'none', /none/, 'a row the projects server did not deliver counts nothing')
+  })
+  withList(list(row('OR-01')), (env) => assert.equal(check(ownerCorrectionBrief([spawn, relay].join('\n'), origin), DONE, env), null))
+  const inSpawn = entry(`<wake reason="spawn">\n<relay from="coordinator" reason="spawn">\n<note>\n${esc('Role: Programmer · Kit: setup · Size: S\nOwner correction: [his message](#cmsg_01ABC)')}\n</note>\n</relay>\n</wake>`)
+  withList(list(), (env) => assert.match(check(ownerCorrectionBrief(inSpawn, origin), DONE, env), /no row/, 'G3.1: the line in the spawn brief itself'))
 })

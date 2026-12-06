@@ -3342,9 +3342,14 @@ export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFi
 // putting the line into the brief is the coordinator's card line, advisory). briefText: the spawn brief and every coordinator relay, joined. A template line with `<` is no line.
 const OWNER_CORR_LINE = /^[ \t>*_`-]*(?:<[a-z][^>\n]*>[ \t]*)*Owner correction:[ \t]*([^\n]*)$/gim
 const OWNER_ROW_FORM = '| OR-<nn> | <date> | "<his words>" | <link of his message> | all | cmd: <command> or eye: <what must be seen> | <ref> | <sha256 of each replaced file, or `none, <why>`> | active | (template: .claude/skills/operator/templates/owner-regressions.md)'
+// The text the check reads: the spawn brief and every coordinator relay of the transcript (origin decides which rows the projects server delivered).
+export const ownerCorrectionBrief = (transcript, origin = () => false) => [spawnPrompt('', String(transcript)), ...coordinatorRelays(transcript, origin)].join('\n')
 export function ownerCorrectionMissing(tool, input = {}, briefText = '', env = process.env) {
   if (tool !== 'mcp__hearthbot__post_message' || !DONE.test(String(input?.text ?? ''))) return null
-  const lines = [...String(briefText).matchAll(OWNER_CORR_LINE)].map((m) => m[1].replace(/<\/?[a-z][^>]*>/gi, '').trim()).filter((l) => l && !/</.test(l))
+  // The harness writes a brief into the transcript with its angle brackets as entities: decode first, so the untouched template line is still a placeholder and a real link still counts.
+  const decoded = String(briefText).replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&amp;/gi, '&')
+  const AUTOLINK = /<(https?:\/\/[^>\s]+)>/gi   // a Markdown autolink is a link, not a tag and not a placeholder: its URL stays
+  const lines = [...decoded.matchAll(OWNER_CORR_LINE)].map((m) => m[1].replace(AUTOLINK, '$1').replace(/<\/?[a-z][^>]*>/gi, '').trim()).filter((l) => l && !/</.test(l))
   if (!lines.length) return null
   const ids = [...new Set(lines.flatMap((l) => l.match(/cmsg_\w+/g) ?? []))]
   if (!ids.length) return `rule-guard: the brief carries \`Owner correction:\` with no message link, so the correction cannot become a row. Write the line as \`Owner correction: <link of his message>\` (a [title](#cmsg_...) or a URL with cmsg_...), or ask the coordinator for the link, then post Done: again (gate.md, Owner regression rows).`
@@ -3849,7 +3854,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['kaomoji', () => kaomojiMissing(tool, input ?? {})],
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           ['pregate', () => pregateMissing(tool, input ?? {}, gateRole)],
-          ['owner-correction', async () => (tool === 'mcp__hearthbot__post_message' && DONE.test(String(input?.text ?? '')) ? ownerCorrectionMissing(tool, input ?? {}, [spawnPrompt('', transcript()), ...coordinatorRelays(transcript(), await projectsOrigin())].join('\n')) : null)],
+          ['owner-correction', async () => (tool === 'mcp__hearthbot__post_message' && DONE.test(String(input?.text ?? '')) ? ownerCorrectionMissing(tool, input ?? {}, ownerCorrectionBrief(transcript(), await projectsOrigin())) : null)],
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
           ['blender-docs', () => blenderDocsMissing(tool, input ?? {}, sessionTranscript)],
           ['blender-runner', () => blenderOutsideRunner(tool, input ?? {})],
