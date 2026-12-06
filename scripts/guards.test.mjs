@@ -2750,3 +2750,13 @@ test('#909 G4.3: the daily reader posts one chat line per wait of ISSUES.md ## W
   for (const w of ['ISSUES.md', 'owner', 'age', 'fallback', 'ONE chat line']) assert.ok(step.includes(w), w)
   assert.doesNotMatch(step, /tick/)
 })
+
+test('#908 G3.2: templates/loop/tick.md holds the hourly tick: five steps, the exempt waits, restart from the handoff, two counts', () => {
+  const loop = join(fileURLToPath(new URL('..', import.meta.url)), '.claude/skills/operator/templates/loop')
+  const t = existsSync(join(loop, 'tick.md')) ? readFileSync(join(loop, 'tick.md'), 'utf8').replace(/\s+/g, ' ') : ''
+  assert.ok(t, 'templates/loop/tick.md exists')
+  for (const s of ['(a)', '(b)', '(c)', '(d)', '(e)', 'ISSUES.md', 'list_threads', 'fewer than three', '`working` is never touched', 'a gate verdict', 'an owner card', 'a running laptop job', 'a named item', 'no handoff file: the item\'s brief plus branch and PR', 'a second stall starts nothing', 'after a `Done:` the mark ends', 'ready since', 'over two hours', 'question to the coordinator', 'over 60 minutes', 'nothing to do: no post']) assert.ok(t.includes(s), s)
+  const r = readFileSync(join(loop, 'routine.md'), 'utf8').split('\n').find((l) => l.startsWith('11. ')) ?? ''
+  assert.match(r, /tick\.md/, 'routine step 11 points dead threads to the tick')
+  assert.match(readFileSync(join(loop, '../../../../../docs/LOOP.md'), 'utf8'), /tick\.md.*per tick/, 'LOOP.md Limits names the measured cost')
+})
