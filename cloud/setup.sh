@@ -1871,7 +1871,7 @@ export function refreshCard(base, out = projectFolder()) {
 }
 
 // ---- #906: a thread's post_message hook renders ISSUES.md, the one live view (the chat has no hooks).
-// ready: status todo, every dep closed (one not in the list counts as closed); deps a list or comma string; by number.
+// ready: status todo, every dep closed (one not in the list counts as closed); deps a list or string; by number.
 const OVER = /^(done|drop)$/, num = (i) => parseInt(String(i.id).replace(/\D/g, ''), 10)
 export const ready = (items) => {
   const open = new Set(items.filter((i) => !OVER.test(i.status)).map((i) => String(i.id)))
@@ -1916,7 +1916,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every start is counted (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json`; one writer per file.
-// Outcomes: clean, repaired, refused, wrong-model (restart), duplicate (reserved), typed (#872: no Template stamp).
+// Outcomes: clean, repaired, refused, wrong-model (restart), duplicate, typed (#872: no Template stamp).
 export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's and the model check's text.
