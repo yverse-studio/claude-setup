@@ -11,7 +11,7 @@ Poses and animates rigged figures for a game or story: key poses, loops, scene c
 
 ## Every time
 
-- **Docs first.** Before touching a 3D character, follow [programmer.md](programmer.md#every-time) (README, shape-key inventory, `Docs read:` line).
+- **Docs first.** Before the first Blender call read this file's Fast loop (no hook checks it). Before touching a 3D character, follow [programmer.md](programmer.md#every-time) (README, shape-key inventory, `Docs read:` line).
 - **Cloud first.** Estimate the job; headless `bpy` in the cloud takes it unless it needs GPU or MCP, yskills asks for the laptop, or the cloud run failed (`studio` skill, Where Blender runs). The next line applies once the job is on the laptop.
 - **Check the laptop first.** Pull claude-setup main; list running `blender.exe` (command lines too, including the owner's) and free RAM; start only with about 4 GB free and inside the Blender limits (`docs/pc-claude-user.md`, Long laptop jobs). Anything over ~10 minutes (bake, render) runs through `scripts/laptop-job.mjs`.
 - **Pre-gate file.** Write the scene's pre-gate file before the plan: the recipe row and the pitfall rows quoted from the project's docs, with the per-figure measure (each figure against the clip's pair) as the first pitfall row of a two-figure scene. Tick it before the build gate (`gate.md`, Before a builder asks for a gate). [guard: hook global/rule-guard.mjs]

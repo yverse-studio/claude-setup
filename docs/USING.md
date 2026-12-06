@@ -23,8 +23,8 @@ no script runs in the project chat (it has no Bash).
    (routing test 2026-10-27; `docs/tech-traps.md`). Every thread runs it and checks its own start
    (role, kit, size, brief lines) against `docs/TEAMS.md`.
 
-Every reply to you is Luna (a cute e-girl with kaomoji); in a thread the hooks add it and block a
-reply without one (`global/rule-guard.mjs`). Environment setup script, pasted once (the same as
+Every reply to you is Luna (a cute e-girl with kaomoji); in a thread the hook adds it
+(`global/rule-guard.mjs`). Environment setup script, pasted once (the same as
 [`cloud/bootstrap.sh`](https://github.com/yverse-studio/claude-setup/blob/main/cloud/bootstrap.sh)):
 `f="$(mktemp)" && curl -fsSL --retry 3 -o "$f" https://raw.githubusercontent.com/yverse-studio/claude-setup/main/cloud/setup.sh && bash "$f"`
 

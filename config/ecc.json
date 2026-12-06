@@ -17,7 +17,6 @@
     "docker-patterns"
   ],
   "agents": [
-    "planner",
     "architect",
     "code-reviewer",
     "typescript-reviewer",
@@ -26,9 +25,7 @@
     "database-reviewer",
     "build-error-resolver",
     "e2e-runner",
-    "refactor-cleaner",
     "silent-failure-hunter",
-    "doc-updater",
     "a11y-architect",
     "performance-optimizer",
     "seo-specialist"

@@ -1198,15 +1198,9 @@ test('team guard #761: Acceptance still blocks at size M and L next to a filled 
   assert.match(decide('mcp__hearthbot__start_thread', { title: 'Programmer · x', instructions: ['Role: Programmer · Kit: nonsense · Size: S', ...small].join('\n'), model: 'sonnet' }, [], [], teams).block ?? '', /no kit/, 'Kit: nonsense is refused at S')
 })
 
-// Luna (yskills 2026-10-27): every reply to him carries a kaomoji; nothing else is touched.
-test('rule guard: replies to yskills carry a kaomoji, other tools do not', async () => {
-  const { kaomojiMissing, persona } = await import('../global/rule-guard.mjs')
-  const post = (text) => kaomojiMissing('mcp__hearthbot__post_message', { text })
-  assert.match(post('PR #326 ist gemerged.') ?? '', /kaomoji/)
-  for (const t of ['Fertig (◕‿◕)', 'Gemerged ٩(◕‿◕)۶', 'ok ^^', 'yay (｡•̀ᴗ-)✧', 'hmm (T_T)', 'uff >_<', '(*^▽^*)', '( ´ ▽ ` )', 'ʕ•ᴥ•ʔ', '(╯°□°)╯', '¯\\_(ツ)_/¯', '(¬_¬)', 'm(_ _)m', 'ok ;)', 'uwu', 'OwO', 'hehe :3']) assert.equal(post(t), null, t)
-  for (const t of ['Preis 5° heiß', '• Punkt eins\n• Punkt zwei']) assert.match(post(t) ?? '', /kaomoji/, t)
-  assert.equal(kaomojiMissing('mcp__hearthbot__message_coordinator', { text: 'plain' }), null, 'messages to other threads stay plain')
-  assert.equal(kaomojiMissing('Bash', { command: 'git commit -m "fix: x"' }), null)
+// Luna (yskills 2026-10-27): the persona text carries the voice; no hook refuses a reply for a missing kaomoji any more (#878, a tone preference).
+test('rule guard: the persona line is built from the Character Card', async () => {
+  const { persona } = await import('../global/rule-guard.mjs')
   const line = persona(root)
   assert.match(line, /is Luna: 20, cute e-girl[\s\S]*games and anime[\s\S]*Voice: yskills: ist der PR durch\? Luna: [\s\S]*Tone only/, 'built from the Character Card V2 in config/persona.json')
   assert.ok(line.length < 1400, 'small enough for every turn')
@@ -1275,8 +1269,8 @@ test('rule guard: a PR in a repo with a PROGRESS.md warns when ## Jetzt is missi
 })
 
 // yskills 2026-11-03: the Blender workflow tips are enforced so no progress is lost (one Blender slot, bl_server.py).
-test('rule guard: no second headless Blender while bl_server.py runs; Blender only after the animator Fast loop was read', async () => {
-  const { blenderStart, blenderServerBusy, blenderDocsMissing } = await import('../global/rule-guard.mjs')
+test('rule guard: no second headless Blender while bl_server.py runs', async () => {
+  const { blenderStart, blenderServerBusy } = await import('../global/rule-guard.mjs')
   const starts = ['blender -b x.blend', '"/c/Program Files/Blender Foundation/Blender 5.1/blender.exe" -b --python a.py', '& "C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe" --background f.blend', 'cd /x && blender.exe -b f.blend', '$BL -b f.blend', '%BL% -b --python j.py', 'Start-Process -FilePath "C:\\B\\blender.exe" -ArgumentList \'-b f.blend\'', 'nohup blender -b f.blend > log 2>&1 &'] // path-lint: fixture
   for (const c of starts) assert.ok(blenderStart(c), c)
   for (const c of ['python scripts/blender/pose_precheck.py', 'ls tools/blender/', 'grep -i blender log.txt', 'echo "blender-5.1"', 'git commit -m "fix: blender pose"']) assert.equal(blenderStart(c), null, c)
@@ -1297,16 +1291,6 @@ test('rule guard: no second headless Blender while bl_server.py runs; Blender on
   process.env.STUDIO_ROOT ??= join(tmpdir(), 'studio-root-test') // the resolver has no default root
   const plan = read(studioPath('companyxy', 'ch01', 'NACHT-FIX-PLAN.md'))
   const animator = read(studioPath('repos', 'claude-setup', '.claude', 'skills', 'operator', 'roles', 'animator.md'))
-  // #729 (b): the animator playbook is the one doc every project shares; the 91 KB night plan of one chapter of one game is no longer asked of every session.
-  assert.match(blenderDocsMissing('Bash', { command: 'blender -b f.blend' }, '') ?? '', /animator\.md/)
-  assert.doesNotMatch(blenderDocsMissing('Bash', { command: 'blender -b f.blend' }, '') ?? '', /NACHT/, 'no companyxy file in the list')
-  assert.equal(blenderDocsMissing('mcp__Blender__execute_blender_code', { code: 'x' }, animator), null, 'the playbook alone is enough')
-  assert.equal(blenderDocsMissing('PowerShell', { command: '& $env:BL -b f.blend' }, () => animator), null)
-  assert.match(blenderDocsMissing('Bash', { command: 'blender -b f.blend' }, plan) ?? '', /animator\.md/, 'the night plan alone does not count')
-  assert.equal(blenderDocsMissing('Bash', { command: 'git status' }, ''), null, 'not a Blender call')
-  const bash = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'cat roles/animator.md' } }] } })
-  assert.match(blenderDocsMissing('Bash', { command: 'blender -b f.blend' }, bash) ?? '', /animator\.md/, 'only a Read counts')
-
   const dir = mkdtempSync(join(tmpdir(), 'blender-guard-'))
   rmSync(join(tmpdir(), 'claude-setup-guardlog-s1.jsonl'), { force: true }) // #729: the fixed session id keeps its guard log in tmpdir between runs
   try {
@@ -1316,9 +1300,6 @@ test('rule guard: no second headless Blender while bl_server.py runs; Blender on
       writeFileSync(t, transcript)
       return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: 's1', transcript_path: t, agent_id, tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, CLAUDE_SETUP_PROCS: procs, CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
     }
-    const unread = run('blender -b f.blend', '')
-    assert.equal(unread.status, 2)
-    assert.match(unread.stderr, /animator\.md/)
     assert.equal(run('node scripts/laptop-job.mjs --no-progress t -- blender -b f.blend', `${plan}\n${animator}`).status, 0)
     assert.equal(run('blender -b f.blend', `${plan}\n${animator}`, server).status, 2, 'bl_server.py runs')
     assert.match(run('blender -b f.blend', `${plan}\n${animator}`).stderr, /laptop-job\.mjs/, 'plain headless start on the laptop: refused, the runner named (#607)')
@@ -2231,29 +2212,41 @@ test('rule-guard: the late role card is for the thread, and only a hook row show
 test('rule guard: refusing checks have an id and a kind, log one line per refusal, and a form check passes its third hit', async () => {
   const { GUARD_CHECKS, runChecks, readGuardLog } = await import('../global/rule-guard.mjs')
   assert.deepEqual(GUARD_CHECKS, {
-    lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', decide: 'safety',
+    lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
     'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
-    kaomoji: 'form', 'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-docs': 'form', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
+    'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
     'find-hang': 'safety', 'long-timeout': 'form',
   }, 'the whole table: a flipped kind is a test failure')
   const session = `cap-test-${process.pid}-${Date.now()}`
-  const form = [['kaomoji', () => 'add a kaomoji']]
-  assert.equal(await runChecks(form, { session }), 'add a kaomoji')
-  assert.equal(await runChecks(form, { session }), 'add a kaomoji')
+  const form = [['grill', () => 'add a plan']]
+  assert.equal(await runChecks(form, { session }), 'add a plan')
+  assert.equal(await runChecks(form, { session }), 'add a plan')
   assert.equal(await runChecks(form, { session }), null, 'the third hit of the same form check passes')
-  assert.equal(await runChecks(form, { session: `${session}-other` }), 'add a kaomoji', 'the count is per session')
+  assert.equal(await runChecks(form, { session: `${session}-other` }), 'add a plan', 'the count is per session')
   const safetyIds = Object.keys(GUARD_CHECKS).filter((id) => GUARD_CHECKS[id] === 'safety')
   for (const id of safetyIds) for (let i = 0; i < 5; i++) assert.equal(await runChecks([[id, () => `refused ${id}`]], { session }), `refused ${id}`, `${id}: safety refusal ${i + 1} is never capped`)
   const log = readGuardLog(session)
-  assert.deepEqual(log.filter((l) => l.id === 'kaomoji').map((l) => l.outcome), ['block', 'block', 'cap'])
+  assert.deepEqual(log.filter((l) => l.id === 'grill').map((l) => l.outcome), ['block', 'block', 'cap'])
   for (const id of safetyIds) assert.equal(log.filter((l) => l.id === id && l.outcome === 'block').length, 5, `${id} logged five blocks`)
   assert.ok(log.every((l) => l.id && l.kind && l.outcome && l.at), 'each line has id, kind, outcome and time')
   assert.equal(log.some((l) => GUARD_CHECKS[l.id] === 'safety' && l.outcome === 'cap'), false, 'a safety check is never capped')
-  assert.equal(await runChecks([['kaomoji', () => null], ['grill', () => 'second']], { session: `${session}-two` }), 'second', 'a check that passes writes nothing and the chain goes on')
+  assert.equal(await runChecks([['dupe-check', () => null], ['grill', () => 'second']], { session: `${session}-two` }), 'second', 'a check that passes writes nothing and the chain goes on')
+})
+test('rule guard: decide has one id per rule and the log names it (#878)', async () => {
+  const { decideRule, decide, GUARD_CHECKS } = await import('../global/rule-guard.mjs')
+  const id = (tool, input, env = {}) => decideRule(tool, input, env)?.[0]
+  assert.equal(id('Bash', { command: 'gh pr create -t x -r yskills' }), 'assign-owner')
+  assert.equal(id('Bash', { command: 'git commit -m wip' }), 'commit')
+  assert.equal(id('mcp__hearthbot__post_message', { text: 'x'.repeat(2000) }), 'reply-cap')
+  assert.equal(id('WebFetch', { url: 'https://x' }, { CLAUDE_CODE_REMOTE: 'true' }), 'webfetch')
+  assert.equal(id('Artifact', { type_url: 'u', title: 'x' }), 'artifact')
+  assert.equal(decide('Bash', { command: 'git status' }), null)
+  assert.ok(['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch'].every((k) => GUARD_CHECKS[k] === 'safety'), 'every decide id is a safety check')
+  assert.equal(GUARD_CHECKS.decide, undefined, 'the grab-bag id is gone')
 })
 test('rule guard: the pre hook logs a refusal with its check id and passes the third identical form refusal (live process)', () => {
   const session = `cap-live-${process.pid}-${Date.now()}`
-  const run = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: session, tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Fertig' } }), env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
+  const run = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: 'ffmpeg -i a.mp4 b.mp4', timeout: 600000 } }), env: { ...process.env, OS: 'Windows_NT', CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
   assert.equal(run().status, 2)
   assert.equal(run().status, 2)
   assert.equal(run().status, 0, 'third time passes')
@@ -2266,7 +2259,7 @@ test('card-render logDecision: a real session appends one JSON line per call to 
   try {
     const session = '0b1983f6-151b-5d6c-95f2-604da6c6cf48'
     const now = new Date('2026-11-22T16:00:00Z')
-    const entry = { at: now.toISOString(), session, id: 'kaomoji', kind: 'form', outcome: 'block' }
+    const entry = { at: now.toISOString(), session, id: 'grill', kind: 'form', outcome: 'block' }
     const file = logDecision(entry, out, now)
     assert.equal(file, join(out, 'guard-log', `2026-11-22-${session.replace(/\W/g, '')}.jsonl`))
     logDecision({ ...entry, outcome: 'cap' }, out, now)
@@ -2489,8 +2482,8 @@ test('fail closed: a crashing pre guard blocks, a crashing form check passes, a 
   const boom = () => { throw new Error('boom') }
   assert.match(await runChecks([['neverpush', boom]]) ?? '', /neverpush.*(crash|failed)/i, 'a safety check that throws blocks')
   assert.match(await runChecks([['gate', async () => { throw new Error('boom') }]]) ?? '', /gate.*(crash|failed)/i, 'also when async')
-  assert.equal(await runChecks([['kaomoji', boom], ['long-timeout', () => null]]), null, 'a form check that throws is skipped')
-  assert.match(await runChecks([['kaomoji', boom], ['gate', () => 'gate says no']]) ?? '', /gate says no/, 'the chain goes on after a form crash')
+  assert.equal(await runChecks([['grill', boom], ['long-timeout', () => null]]), null, 'a form check that throws is skipped')
+  assert.match(await runChecks([['grill', boom], ['gate', () => 'gate says no']]) ?? '', /gate says no/, 'the chain goes on after a form crash')
 })
 
 test('fail closed: installed PreToolUse guards carry onFailure block, no other guard entry does', () => {
@@ -2516,10 +2509,10 @@ test('split guard (#876): pre-safety crash blocks and refuses a safety call, pre
   const push = { tool_name: 'mcp__github__push_files', tool_input: { owner: 'o', repo: 'r', branch: 'b', message: 'm', files: [{ path: 'game/nacht-03.rpy', content: 'x' }] }, cwd: tmpdir(), session_id: 'split1' }
   assert.equal(run('pre-safety', push).status, 2, 'neverpush is a safety check')
   assert.equal(run('pre-form', push).status, 0, 'the form script does not run safety checks')
-  const post = { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'ohne Kaomoji' }, cwd: tmpdir(), session_id: `split2-${process.pid}` }
+  const post = { tool_name: 'Bash', tool_input: { command: 'ffmpeg -i a.mp4 b.mp4', timeout: 600000 }, cwd: tmpdir(), session_id: `split2-${process.pid}` }
   rmSync(join(tmpdir(), `claude-setup-guardlog-split2-${process.pid}.jsonl`), { force: true })
-  assert.equal(run('pre-safety', post).status, 0, 'the kaomoji rule is a form check: the safety script lets it pass')
-  assert.equal(run('pre-form', post).status, 2, 'the form script refuses it')
+  assert.equal(run('pre-safety', post, { OS: 'Windows_NT' }).status, 0, 'long-timeout is a form check: the safety script lets it pass')
+  assert.equal(run('pre-form', post, { OS: 'Windows_NT' }).status, 2, 'the form script refuses it')
 })
 
 test('split guard (#876): a Done post that names Gate with an open plan item: pre-safety writes no once-mark, pre-form refuses and marks', () => {
