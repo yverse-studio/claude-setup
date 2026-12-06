@@ -170,7 +170,7 @@
     },
     "docs/pc-claude-user.md": {
       "count": 2,
-      "bytes": 9166
+      "bytes": 9151
     },
     "docs/permissions.md": {
       "count": 1,
@@ -190,7 +190,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17891
+      "bytes": 17881
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -214,7 +214,7 @@
     },
     ".claude/skills/operator/roles/planner.md": {
       "count": 1,
-      "bytes": 4199
+      "bytes": 4198
     },
     ".claude/skills/operator/roles/playtester.md": {
       "count": 1,
