@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Minimal local render queue: runs queued Blender jobs one after another, independent of any Claude session.
-// Add a job: write <queueDir>/jobs/<NN>-<name>.json  {"name":"titten","cmd":["blender.exe","-b",...],"progress":"<file the job rewrites per frame>","final":"<final video; thumb.jpg beside it is rebuilt when the job succeeds>"} (a Blender job needs "progress" or "noProgress":"<why>", and "plan" plus "lock" or "cheap":"<why>"; "expensive":true marks a non-Blender job, see laptop-job.mjs)  (sorted by file name).
+// Add a job: write <queueDir>/jobs/<NN>-<name>.json  {"name":"titten","cmd":["blender.exe","-b",...],"progress":"<file the job rewrites per frame>","final":"<final video; thumb.jpg beside it is rebuilt when the job succeeds>"} (a Blender job needs "progress" or "noProgress":"<why>", and "plan" (with its `Pre-gate:` line) plus "lock" and "root" (the project files folder), or "cheap":"<why>"; "expensive":true marks a non-Blender job, see laptop-job.mjs)  (sorted by file name).
 // Start once, detached:  node scripts/render-queue.mjs <queueDir>
 // Each job runs through laptop-job.mjs (watchdog, RAM and slot checks). Log: <queueDir>/queue.log; states: .json -> .running -> .done|.fail
 import { spawnSync } from 'node:child_process'

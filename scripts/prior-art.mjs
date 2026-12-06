@@ -125,7 +125,7 @@ export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'ut
   if (lock === null) return `--lock ${opt.lock} not found`
   const l = lockProblems(lock, { base: dirname(resolve(opt.lock)), exists })
   if (l.length) return `--lock ${opt.lock} is red: ${l[0]}`
-  const pg = /^[ \t>*_-]*Pre-gate:(?:\*\*|__)?[ \t]*`?([^`\n]*?)`?[ \t*_]*$/im.exec(plan)?.[1].trim() ?? ''
+  const pg = (/^[ \t>*_-]*Pre-gate:(?:\*\*|__)?[ \t]*`?([^`\n]*?)`?[ \t*_]*$/im.exec(plan)?.[1].trim() ?? '').replace(/^(?:plan|gate)\s+(?=\S)/i, '').replace(/^\/mnt\/(?:attach\/)?project-files\//, '')   // the hand-in form `plan <path>` and a cloud path both mean the path under the root
   if (!pg || PLACEHOLDER.test(pg)) return `--plan ${opt.plan} has no \`Pre-gate: <path>\` line: the pre-gate file (proven recipe and owner rows, PREGATE.md in the project files; the list OWNER-REGRESSIONS.md and PREGATE-DOCS.md lie in that same folder, its map file's "where is what" table gives the laptop path) is asked before the job, not after`
   const root = opt.root || process.env.CLAUDE_SETUP_PROJECT_FILES
   if (!root) return 'a Pre-gate: line needs the project files folder: pass --root <folder with PREGATE-DOCS.md> or set CLAUDE_SETUP_PROJECT_FILES'

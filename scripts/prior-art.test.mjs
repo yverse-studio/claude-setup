@@ -172,6 +172,16 @@ test('#871 G6.2: a pre-gate file that does not exist is red with the real check,
   process.env.CLAUDE_SETUP_PROJECT_FILES = dir
   try { assert.equal(jobGateProblem(['blender.exe', '-b'], { plan, lock }, { pregate: () => ({ problems: [] }) }), null, 'the env var is the root when --root is not given') } finally { if (keep === undefined) delete process.env.CLAUDE_SETUP_PROJECT_FILES; else process.env.CLAUDE_SETUP_PROJECT_FILES = keep }
 })
+test('#871 gate fix 1+2: the hand-in form `Pre-gate: plan <path>` and a cloud path under /mnt/project-files are read as the path under --root', () => {
+  const lock = join(dir, 'LOCK.md')
+  for (const [line, want] of [['plan gate/bikini/PREGATE.md', 'gate/bikini/PREGATE.md'], ['gate gate/bikini/PREGATE.md', 'gate/bikini/PREGATE.md'], ['/mnt/project-files/gate/bikini/PREGATE.md', 'gate/bikini/PREGATE.md'], ['plan /mnt/attach/project-files/gate/bikini/PREGATE.md', 'gate/bikini/PREGATE.md'], ['`plan gate/bikini/PREGATE.md`', 'gate/bikini/PREGATE.md']]) {
+    writeFileSync(join(dir, 'PLAN-FORM.md'), `${PLAN}\nPre-gate: ${line}\n`)
+    const seen = []
+    const r = jobGateProblem(['blender.exe', '-b'], { plan: join(dir, 'PLAN-FORM.md'), lock, root: dir }, { pregate: (f) => { seen.push(f); return { problems: [] } } })
+    assert.equal(r, null, line)
+    assert.equal(seen[0], join(resolve(dir), want), line)
+  }
+})
 test('#871 G6.4: --cheap needs no pre-gate file', () => {
   assert.equal(jobGateProblem(['blender.exe', '-b'], { cheap: 'check strip' }), null)
 })
