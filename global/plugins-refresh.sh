@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# SessionStart hook (#801): pull the claude-setup-mods plugins (setup-skills, setup-domains) to main, so a thread of
-# any project runs on today's skill text, not on the copy from the last environment cache build (up to ~7 days old).
+# SessionStart hook (#801): pull the claude-setup-mods plugins (setup-skills, setup-domains, and setup-guards where it is installed)
+# to main, so a thread of any project runs on today's skills and guards, not on the copy from the last environment cache build
+# (up to ~7 days old). #880: setup-guards' hooks/hooks.json registers this script; an update here reaches the same session's hooks
+# (probe 2026-12-06: CLAUDE_PLUGIN_ROOT and new hook entries follow the update), and after() mirrors its guards into ~/.claude/claude-setup.
 # Measured 2026-11-29 with `claude -p` in a claude-setup container: an update in this hook reaches the same session's
 # skills; the whole update took ~4.7 s, the up-to-date check alone well under 1 s. Never blocks: any failure prints
 # one line and exits 0.
@@ -14,6 +16,14 @@ CLONE="${CLAUDE_SETUP_PLUGIN_CLONE_TIMEOUT:-8}" STEP="${CLAUDE_SETUP_PLUGIN_STEP
 # so the overrides follow the plugin at every start; a skill no longer shipped gets its entry taken back. Names come from the
 # installPath of each of our two plugins as recorded now (after an update), a dir with a SKILL.md under its skills/.
 after() {
+  # #880 first: the guards the hooks run, as one set from setup-guards' recorded installPath (after an update, the new one).
+  local guards
+  guards="$(node -e '
+let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
+const p = (j.plugins?.["setup-guards@claude-setup-mods"] || []).map((e) => e.installPath).filter((x) => typeof x === "string" && require("path").isAbsolute(x)).pop()
+console.log(p || "")
+' "$FILE" 2>/dev/null)"
+  [ -n "$guards" ] && [ -f "$guards/team-guard.mjs" ] && node "$guards/team-guard.mjs" mirror "$guards"
   [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"
   [ -f "$HOME/.claude/claude-setup/skill-overrides.mjs" ] || return 0
   local names
@@ -32,13 +42,14 @@ console.log([...out].sort().join(" "))
   # shellcheck disable=SC2086
   node "$HOME/.claude/claude-setup/skill-overrides.mjs" $names || echo "claude-setup: could not write skillOverrides"
 }
-# The commit each of our two plugins is at, or "missing"; any other entry in the file does not count.
+# The commit each of our plugins is at, or "missing" when a skill plugin is absent; setup-guards counts only where installed.
 state="$(node -e '
 let j = {}; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch {}
 const at = (n) => [...new Set((j.plugins?.[n + "@claude-setup-mods"] || []).map((e) => e.gitCommitSha || "?"))]
 const all = [at("setup-skills"), at("setup-domains")]
-console.log(all.some((a) => !a.length) ? "missing" : all.flat().join(" "))
+console.log(all.some((a) => !a.length) ? "missing" : [...all, at("setup-guards")].flat().join(" "))
 ' "$FILE" 2>/dev/null)"
+guarded="$(grep -c '"setup-guards@claude-setup-mods"' "$FILE" 2>/dev/null)"
 if [ -z "$state" ] || [ "$state" = "missing" ]; then
   echo "claude-setup: setup-skills / setup-domains are not installed in this environment (cloud/setup.sh installs them at the cache build); no refresh"; exit 0
 fi
@@ -48,7 +59,8 @@ if [ -z "$head" ]; then echo "claude-setup: plugin refresh skipped (main not rea
 if [ "$(printf '%s\n' $state | sort -u)" = "$head" ]; then after; exit 0; fi
 fail=""
 timeout -k 1 "$CLONE" claude plugin marketplace update claude-setup-mods >/dev/null 2>&1 || fail="marketplace update"
-for p in setup-skills setup-domains; do
+plugins="setup-skills setup-domains"; [ "${guarded:-0}" -gt 0 ] && plugins="$plugins setup-guards"
+for p in $plugins; do
   timeout -k 1 "$STEP" claude plugin update "$p@claude-setup-mods" >/dev/null 2>&1 || fail="${fail:+$fail, }update $p"
 done
 [ -n "$fail" ] && echo "claude-setup: plugin refresh failed ($fail); setup skills may be up to a week old"

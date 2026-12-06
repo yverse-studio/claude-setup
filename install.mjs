@@ -112,7 +112,8 @@ else {
   const mods = run('claude', ['plugin', 'marketplace', 'add', IS_WIN ? `"${ROOT}"` : ROOT], { allowFail: true, quiet: true })
   if (!mods.ok && !/already/i.test(mods.out)) warn(`marketplace mods: ${mods.out}`)
   else run('claude', ['plugin', 'marketplace', 'update', 'claude-setup-mods'], { allowFail: true, quiet: true })
-  for (const m of readJson(join(ROOT, '.claude-plugin/marketplace.json')).plugins) {
+  // #880: setup-guards is the cloud's guard install; here the settings hooks below run the same files, so it would fire every guard twice.
+  for (const m of readJson(join(ROOT, '.claude-plugin/marketplace.json')).plugins.filter((p) => p.name !== 'setup-guards')) {
     const r = run('claude', ['plugin', 'install', `${m.name}@claude-setup-mods`, '--scope', 'user'], { allowFail: true, quiet: true })
     const ok = r.ok || /already installed/i.test(r.out)
     log(`  ${ok ? '+' : 'x'} mod ${m.name}`)

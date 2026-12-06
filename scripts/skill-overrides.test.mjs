@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { doubledSkills, listedDoubled } from './doubled-skills.mjs'
-import { sync } from './sync-cloud-setup.mjs'
+import { syncDoubled } from './guard-set.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const script = join(root, 'global/skill-overrides.mjs')
@@ -62,15 +62,19 @@ test('cloud/setup.sh lists exactly the doubled names; the sync rewrites a drifte
   assert.deepEqual(listedDoubled(sh), doubledSkills(root))
   const drifted = sh.replace(/ ponytail/, '')
   assert.notDeepEqual(listedDoubled(drifted), doubledSkills(root), 'the drift check sees a missing name')
-  assert.equal(sync(drifted), sync(sh), 'sync restores the list from the dirs')
+  assert.equal(syncDoubled(drifted), syncDoubled(sh), 'sync restores the list from the dirs')
 })
+
+// The stub `claude`: `fake` holds extra case arms (a failing step); installing setup-guards records it at the repo's global/ (#880), so the mirror
+// that brings skill-overrides.mjs happens, unless a fake arm made that install fail first.
+const claudeStub = (home, fake = '') => `#!/bin/sh\ncase "$*" in\n${fake}\n*"install setup-guards"*) printf '%s' '${JSON.stringify({ plugins: { 'setup-guards@claude-setup-mods': [{ installPath: join(root, 'global') }] } })}' > "${join(home, '.claude', 'plugins', 'installed_plugins.json')}";;\nesac\nexit 0\n`
 
 // The whole setup script on a temp HOME with a fake `claude` and `curl` (no network, nothing installed).
 function setup(failMarketplace, failDomains = false) {
   const home = tmp(), bin = join(home, 'bin')
-  mkdirSync(bin)
+  mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   put(home, JSON.stringify({ skillOverrides: { mine: 'on' } }))
-  writeFileSync(join(bin, 'claude'), `#!/bin/sh\ncase "$*" in\n${failMarketplace ? '*"marketplace add yverse-studio"*) exit 1;;' : ''}\n${failDomains ? '*"install setup-domains"*) exit 1;;' : ''}\nesac\nexit 0\n`)
+  writeFileSync(join(bin, 'claude'), claudeStub(home, `${failMarketplace ? '*"marketplace add yverse-studio"*) exit 1;;' : ''}\n${failDomains ? '*"install setup-domains"*) exit 1;;' : ''}`))
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 1\n')
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'curl'), 0o755)
   const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
@@ -141,19 +145,23 @@ test('an unparseable owned file leaves the settings file untouched and exits 0',
   rmSync(home, { recursive: true })
 })
 
-test('check.mjs fails on a drifted doubled-skills list and on an edited embedded override script', (t) => {
+test('check.mjs fails on a drifted doubled-skills list and on a heredoc added to cloud/setup.sh', (t) => {
   const d = mkdtempSync(join(tmpdir(), 'skov-check-'))
   t.after(() => rmSync(d, { recursive: true, force: true }))
   cpSync(root, d, { recursive: true, verbatimSymlinks: true, filter: (s) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(s) })
   const f = join(d, 'cloud/setup.sh')
-  let sh = readFileSync(f, 'utf8')
-  assert.ok(sh.includes(' ponytail'))
-  sh = sh.replace(' ponytail', '').replace("// It sets each given name to", "// It sets every given name to")
-  writeFileSync(f, sh)
-  const r = spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' })
+  const check = () => { const r = spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr } }
+  const clean = readFileSync(f, 'utf8')
+  assert.ok(clean.includes(' ponytail'))
+  assert.equal(check().status, 0, 'the clean copy passes')
+  writeFileSync(f, clean.replace(' ponytail', ''))
+  let r = check()
   assert.notEqual(r.status, 0)
-  assert.match(r.stdout + r.stderr, /doubled-skills list for setup-skills differs/)
-  assert.match(r.stdout + r.stderr, /skill overrides script differs from global\/skill-overrides\.mjs/)
+  assert.match(r.out, /doubled-skills list for setup-skills differs/)
+  writeFileSync(f, `${clean}\ncat > "$HOME/x.mjs" <<'OVERRIDES'\n// a guard copy\nOVERRIDES\n`)
+  r = check()
+  assert.notEqual(r.status, 0)
+  assert.match(r.out, /cloud\/setup\.sh holds a heredoc copy/)
 })
 
 test('setup.sh calls the script whenever the marketplace step worked: a failed plugin gets its entries taken back', () => {
@@ -161,7 +169,7 @@ test('setup.sh calls the script whenever the marketplace step worked: a failed p
   assert.equal(Object.keys(get(ok.home).skillOverrides).length, 30)
   // second run on the same HOME with setup-domains failing: its 16 names go, the 13 of setup-skills and `mine` stay
   const bin = join(ok.home, 'bin')
-  writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in\n*"install setup-domains"*) exit 1;;\nesac\nexit 0\n')
+  writeFileSync(join(bin, 'claude'), claudeStub(ok.home, '*"install setup-domains"*) exit 1;;'))
   const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: ok.home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   const o = get(ok.home).skillOverrides
@@ -195,7 +203,7 @@ test('a name it owned that a person changed meanwhile is theirs from then on: ke
 
 // #810 (gate of PR 808, point 3): each guard around the override step in cloud/setup.sh has a test that goes red without it.
 const rerun = (home, fake) => {
-  writeFileSync(join(home, 'bin', 'claude'), `#!/bin/sh\ncase "$*" in\n${fake}\nesac\nexit 0\n`)
+  writeFileSync(join(home, 'bin', 'claude'), claudeStub(home, fake))
   return spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
 }
 

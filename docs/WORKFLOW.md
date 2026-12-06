@@ -78,7 +78,7 @@ Own a mistake in one line, then fix it.
 
 Every correction, every failed gate round with a catchable cause and every test project ends as
 a rule, skill line, test or check in this repo. Every ask of yskills becomes an open thread or a line in its home the same turn (`roles/project-manager.md`, Asks ledger). A skill idea is a PR via `new-skill`, never a `propose_skills` card; friction with this setup is a `loop:setup` issue. Memory holds state only [guard: hook global/rule-guard.mjs]; a rule lives in one file, the others link it [guard: test scripts/check.mjs]. Every PR body has a `Lessons:` line. [guard: test scripts/pr-lessons-check.test.mjs] That is the memory: committed, reviewed, loaded
-by every thread. No memory plugin or Obsidian: ECC hooks from the PC install don't run in cloud threads (only the settings hooks `cloud/setup.sh` writes, like the context guard), and the repo already
+by every thread. No memory plugin or Obsidian: ECC hooks from the PC install don't run in cloud threads (only the `setup-guards` plugin's hooks, like the context guard), and the repo already
 does the job.
 
 **Lessons step** (after every merge, the thread that merged, one short pass; sources: Every's ce-compound,
