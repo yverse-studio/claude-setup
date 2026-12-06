@@ -473,7 +473,7 @@ function bashProblem(cmd, dir, ctx) {
   return null
 }
 // #880: installed_plugins.json names the root the guards are mirrored from; the mirror verb copies a guard set into ~/.claude/claude-setup.
-const isRecord = (w) => !/\s/.test(w) && /(?:^|[=/])\.claude\/plugins\/installed_plugins\.json$/i.test(lexicalWord(w))
+const isRecord = (w) => !/\s/.test(w) && /(?:^|[=/])installed_plugins\.json$/i.test(lexicalWord(w)) // any word of that name: a relative path after cd too
 const PLUGINS_DIR = /(?:^|[=/])\.claude\/plugins\/?$/
 const MIRROR_MSG = 'rule-guard: the plugin record (~/.claude/plugins/installed_plugins.json) and the installed guard set are written only by plugins-refresh.sh and cloud/setup.sh (team-guard.mjs mirror from the recorded setup-guards root), never by hand (#880); a guard change goes through a claude-setup PR.'
 

@@ -141,7 +141,7 @@ const MUST_REFUSE = [
   'node ~/.claude/claude-setup/team-guard.mjs mirror /tmp/x', 'node "/tmp/x/team-guard.mjs" "mirror" /tmp/x', 'cd /tmp && node ./team-guard.mjs mirror /tmp/x', '/usr/bin/node /tmp/x/team-guard.mjs mirror /tmp/x',
   'node -e "import(\'/tmp/x/team-guard.mjs\').then((t) => t.mirror(d, s))"', 'node --input-type=module -e "const t = await import(process.env.TG); t.mirror(a, b)"',
   `echo {} > ${REC}`, `echo {} >> ${REC}`, `echo {} | tee ${REC}`, `sed -i s/a/b/ ${REC}`, `cp /tmp/y ${REC}`, `mv /tmp/y ${REC}`, `rm ${REC}`, `rsync /tmp/y ${REC}`,
-  `cp x ${REC} 2>/dev/null`, `cp x ${REC} # note`, 'cp /tmp/d/installed_plugins.json ~/.claude/plugins/', `curl -o ${REC} https://example.com/x`, `wget -O ${REC} https://example.com/x`,
+  `cp x ${REC} 2>/dev/null`, `cp x ${REC} # note`, 'cp /tmp/d/installed_plugins.json ~/.claude/plugins/', 'cd ~/.claude/plugins && cp /tmp/y installed_plugins.json', 'echo {} > ./installed_plugins.json', `curl -o ${REC} https://example.com/x`, `wget -O ${REC} https://example.com/x`,
 ]
 const MUST_PASS = [
   'grep -n mirror global/team-guard.mjs', `grep -n install ${REC}`, `cat ${REC} | jq .plugins`, 'cat "$HOME/.claude/plugins/installed_plugins.json"', `sed -n 1,30p ${REC}`,
@@ -152,7 +152,7 @@ const MUST_PASS = [
 ]
 test('the hook refuses a hand-run mirror and every write to the plugin record', () => {
   for (const command of MUST_REFUSE) { const r = preSafety('Bash', { command }); assert.equal(r.status, 2, command); assert.match(r.stderr, /plugin record/, command) }
-  for (const tool of ['Write', 'Edit']) assert.equal(preSafety(tool, { file_path: '/root/.claude/plugins/installed_plugins.json', content: '{}', old_string: 'a', new_string: 'b' }).status, 2, tool)
+  for (const [tool, file_path] of [['Write', '/root/.claude/plugins/installed_plugins.json'], ['Edit', '/root/.claude/plugins/x/../installed_plugins.json'], ['Write', 'installed_plugins.json']]) assert.equal(preSafety(tool, { file_path, content: '{}', old_string: 'a', new_string: 'b' }).status, 2, file_path)
 })
 test('the hook lets reads, greps, commits, comments and test runs that name the record or the verb through', () => {
   for (const command of MUST_PASS) assert.equal(preSafety('Bash', { command }).status, 0, command)
