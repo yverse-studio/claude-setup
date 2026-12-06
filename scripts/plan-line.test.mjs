@@ -87,7 +87,7 @@ test('planAbsent: injected lookups, at most 40 folders per root, a drive path an
   assert.equal(planAbsent('Plan: a.md', '/c', exists, () => dirs, ['/r']), null, 'found under the 40th folder of a root')
   assert.equal(planAbsent('Plan: a.md', '/r', exists, () => dirs, []), null)
   assert.equal(planAbsent('Plan: a.md', '/c', (p) => p === '/c/d40/a.md', () => dirs, []), 'a.md', 'the 41st folder is not read')
-  assert.equal(planAbsent('Plan: C:\\Stu'dio\\x.md', '/c', () => false, () => [], []), null) // path-lint: fixture
+  assert.equal(planAbsent('Plan: C:\\Studio\\x.md', '/c', () => false, () => [], []), null) // path-lint: fixture
   assert.equal(planAbsent('Plan: https://x.y/z.md', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: #12', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: `/abs/p_x.md`', '/c', () => false, () => [], []), '/abs/p_x.md', 'backticks go, the underscore stays')
