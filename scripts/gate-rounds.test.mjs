@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { ownerRows } from '../global/rule-guard.mjs'
 import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
@@ -875,4 +876,169 @@ test('#598: counting a failed round 3 says at once that round 4 needs the Fable 
   const r3 = record598(dir, 'k1-story', 'Gate 4.34/5 (M, round 3) FAIL')
   assert.equal(r3.code, 0)
   assert.match(r3.text, /round 4 .* needs a Fable director/, 'the wall is named when round 3 is counted, before any round 4 work')
+})
+
+// ---- #867 slice 2 of the owner-regressions plan (#865): a counted PASS names a green owner-rows report
+const ROWS_LIST = [
+  '# Owner regressions: test', '', '## Rows',
+  '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |', '|---|---|---|---|---|---|---|---|---|',
+  '| OR-01 | 2026-11-10 | "the A-pose must not come back" | https://claude.ai/x#cmsg_abc123 | all | eye: no A-pose beside the ref | approval/pose.png | none, no file replaced | active |',
+  '| OR-02 | 2026-11-12 | "the hair stays one colour please" | https://claude.ai/x#cmsg_def456 | all | cmd: node ok.mjs | none, no file | none, no file replaced | active |', '',
+].join('\n')
+const LIST_SHA = ownerRows(ROWS_LIST).sha8
+const OK_LINE = `OK rows: 2 active, 0 retired, list ${LIST_SHA}, 1 commands run`
+const rowsBlock = (r1, r2, { type = 'code', list = LIST_SHA, extra = '' } = {}) => `Rows type: ${type}\n${extra}List: ${list}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n${r1}\n${r2}\n`
+const GREEN_CODE = rowsBlock('| OR-01 | n/a: no picture in this result | |', `| OR-02 | pass | ${OK_LINE} |`)
+function orProject(list = ROWS_LIST) {
+  const dir = mkdtempSync(join(tmpdir(), 'orpass-'))
+  const proj = join(dir, 'files'), led = join(dir, 'gate')
+  mkdirSync(join(proj, 'gate', 'x'), { recursive: true })
+  if (list) writeFileSync(join(proj, 'OWNER-REGRESSIONS.md'), list)
+  const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: proj, CLAUDE_SETUP_GATE_DIR: led }
+  const put = (name, text) => writeFileSync(join(proj, 'gate', 'x', name), text)
+  const comment = (body) => gateStep('mcp__github__add_issue_comment', { ...PR, body }, { dir: led, role: 'Tester', calls: [], env })
+  const rounds = () => readLedger(led, ASSET).rounds.length
+  return { dir, proj, led, env, put, comment, rounds, done: () => rmSync(dir, { recursive: true, force: true }) }
+}
+const PASS = (extra = '') => `Gate 5/5 (S, round 1)\n${extra}\n1 CI pass`
+
+test('#867 G2.1: with a list, a PASS with no Owner rows: line is not recorded and the refusal names the line', () => {
+  const p = orProject()
+  try {
+    const why = p.comment(PASS())
+    assert.match(why ?? '', /Owner rows:/)
+    assert.equal(p.rounds(), 0, 'the ledger is unchanged')
+  } finally { p.done() }
+})
+
+test('#867 G2.2: a green rows block named by Owner rows: is recorded', () => {
+  const p = orProject()
+  try {
+    p.put('rows.md', GREEN_CODE)
+    assert.equal(p.comment(PASS('Owner rows: gate/x/rows.md')), null)
+    assert.equal(p.rounds(), 1)
+  } finally { p.done() }
+})
+
+test('#867 G2.3: a red block is refused with its first problem', () => {
+  const p = orProject()
+  try {
+    p.put('rows.md', rowsBlock('| OR-01 | n/a: no picture in this result | |', '| OR-02 | open | |'))
+    const why = p.comment(PASS('Owner rows: gate/x/rows.md'))
+    assert.match(why ?? '', /OR-02.*open/)
+    assert.equal(p.rounds(), 0)
+    assert.match(p.comment(PASS('Owner rows: gate/x/missing.md')) ?? '', /missing\.md/, 'a file that does not exist is red')
+    assert.match(p.comment(PASS('Owner rows: ../outside.md')) ?? '', /below the project files/, 'a path out of the project files is refused')
+  } finally { p.done() }
+})
+
+test('#867 G2.4: a FAIL headline, and any verdict in a project with no list, behave as on main', () => {
+  const p = orProject()
+  try {
+    assert.equal(p.comment('Gate fail, round 1\nbroken'), null)
+    assert.equal(p.comment('Gate 3.2/5 (S, round 2)\nbelow the threshold'), null)
+    assert.equal(p.rounds(), 2)
+  } finally { p.done() }
+  const q = orProject(null)
+  try {
+    assert.equal(q.comment(PASS()), null)
+    assert.equal(q.rounds(), 1)
+  } finally { q.done() }
+})
+
+test('#867 G2.5: record and post take the same path as the comment tool', () => {
+  const p = orProject()
+  try {
+    const asset = 'devlog-02', body = join(p.dir, 'body.md')
+    const go = (verb, a, text) => { writeFileSync(body, text); issueGrant(p.led, verb, a, body, Date.now(), text); return cli([verb, a, '--body-file', body], p.env) }
+    const no = go('record', asset, PASS())
+    assert.equal(no.code, 2)
+    assert.match(no.text, /Owner rows:/)
+    assert.equal(readLedger(p.led, asset).rounds.length, 0)
+    p.put('rows.md', GREEN_CODE)
+    const ok = go('record', asset, PASS('Owner rows: gate/x/rows.md'))
+    assert.equal(ok.code, 0, ok.text)
+    assert.equal(readLedger(p.led, asset).rounds.length, 1)
+    const post = go('post', ASSET, PASS())
+    assert.equal(post.code, 2)
+    assert.match(post.text, /Owner rows:/)
+    assert.equal(p.rounds(), 0, 'a refused post counts nothing')
+  } finally { p.done() }
+})
+
+test('#867 G2.6: report types in a project whose list has an all eye row and a cmd row', () => {
+  const p = orProject()
+  try {
+    const recordPlan = (text) => { p.put('plan.md', text); return p.comment(PASS('Owner rows: gate/x/plan.md')) }
+    p.put('red.md', rowsBlock('| OR-01 | n/a: no picture in this result | |', '| OR-02 | open | |'))
+    assert.match(p.comment(PASS('Owner rows: gate/x/red.md')) ?? '', /OR-02/, 'a code report with the command row open is refused')
+    assert.match(recordPlan(rowsBlock('| OR-01 | open | |', '| OR-02 | open | |', { type: 'plan' })) ?? 'recorded', /^recorded$/, 'a plan review with every row open is recorded')
+    assert.equal(p.rounds(), 1)
+  } finally { p.done() }
+  const q = orProject()
+  try {
+    q.put('plan.md', `Rows type: plan\nList: ${LIST_SHA}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n| OR-01 | open | |\n`)
+    assert.match(q.comment(PASS('Owner rows: gate/x/plan.md')) ?? '', /OR-02.*no line/, 'a plan review that lacks a row line is refused')
+    q.put('code.md', GREEN_CODE)
+    assert.match(q.comment(PASS('Pre-gate: gate gate/x/PREGATE.md\nOwner rows: gate/x/code.md')) ?? '', /pre-gate file/i, 'a code report for a verdict that names a pre-gate file is refused')
+    assert.equal(q.rounds(), 0)
+  } finally { q.done() }
+})
+
+// #867 gate round 1 fixes: a pre-gate file keeps its own stage and type, a Rows type: report never stands in for it
+const PREGATE_OPEN = (extra = '') => `Type: hair\n${extra}List: ${LIST_SHA}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n| OR-01 | open | |\n| OR-02 | open | |\n`
+test('#867 r1 F1: a pre-gate file cannot skip the gate stage by adding a Rows type: plan line', () => {
+  const p = orProject()
+  try {
+    p.put('PREGATE.md', PREGATE_OPEN('Rows type: plan\n'))
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/PREGATE.md')) ?? '', /OR-01.*open/)
+    assert.equal(p.rounds(), 0)
+  } finally { p.done() }
+})
+test('#867 r1 F2: a verdict that names a pre-gate file takes a pre-gate file, even when only one line names a Rows type: report', () => {
+  const p = orProject()
+  try {
+    p.put('code.md', GREEN_CODE)
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/code.md')) ?? '', /pre-gate file/i, 'Pre-gate: alone')
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/code.md\nOwner rows: gate/x/code.md')) ?? '', /pre-gate file/i, 'both lines, same file')
+    assert.equal(p.rounds(), 0)
+  } finally { p.done() }
+})
+test('#867 r1 F4: Pre-gate: plan <file> is read at stage plan, Pre-gate: gate at stage gate', () => {
+  const p = orProject()
+  try {
+    p.put('PREGATE.md', PREGATE_OPEN())
+    assert.equal(p.comment('Gate 5/5 (S, round 1)\nPre-gate: plan gate/x/PREGATE.md'), null)
+    assert.equal(p.rounds(), 1)
+    assert.match(p.comment('Gate 5/5 (S, round 2)\nPre-gate: gate gate/x/PREGATE.md') ?? '', /OR-01.*open/)
+  } finally { p.done() }
+})
+test('#867 r1 F7: a red list, a stale List: hash and an absolute path under the project files go through the counter', () => {
+  const bad = orProject(ROWS_LIST.replace('| active |\n| OR-02', '| bogus |\n| OR-02'))
+  try {
+    bad.put('rows.md', GREEN_CODE)
+    assert.match(bad.comment(PASS('Owner rows: gate/x/rows.md')) ?? '', /OWNER-REGRESSIONS\.md is red/)
+  } finally { bad.done() }
+  const p = orProject()
+  try {
+    p.put('stale.md', rowsBlock('| OR-01 | n/a: no picture in this result | |', `| OR-02 | pass | ${OK_LINE} |`, { list: 'deadbeef' }))
+    assert.match(p.comment(PASS('Owner rows: gate/x/stale.md')) ?? '', /older list/)
+    p.put('rows.md', GREEN_CODE)
+    assert.equal(p.comment(PASS(`Owner rows: ${join(p.proj, 'gate/x/rows.md')}`)), null, 'an absolute path below the root is fine')
+  } finally { p.done() }
+})
+test('#867 r2 F1: a pre-gate Type: that only starts with a type word cannot open plan level, and Pre-gate: without a stage reads at gate', () => {
+  const p = orProject()
+  try {
+    for (const head of ['Type: scene (kitchen)\nRows type: plan\n', 'Type: hair-x\nRows type: plan\n', '_Type: hair\nType: plan\nRows type: plan\n']) {
+      p.put('PREGATE.md', PREGATE_OPEN().replace(/^Type: hair\n/, head))
+      assert.match(p.comment(PASS('Pre-gate: gate gate/x/PREGATE.md')) ?? '', /OR-01.*open|pre-gate "Type:"/, head)
+    }
+    p.put('PREGATE.md', PREGATE_OPEN())
+    assert.match(p.comment(PASS('Pre-gate: gate/x/PREGATE.md')) ?? '', /OR-01.*open/, 'no stage word defaults to gate')
+    p.put('build.md', rowsBlock('| OR-01 | pass | approval/pose.png |', '| OR-02 | pass | OK |', { type: 'build' }))
+    mkdirSync(join(p.proj, 'approval'), { recursive: true }); writeFileSync(join(p.proj, 'approval', 'pose.png'), 'x')
+    assert.equal(p.comment(PASS('Build check: gate/x/build.md')), null, 'Build check: names the rows report like Owner rows:')
+    assert.equal(p.rounds(), 1)
+  } finally { p.done() }
 })

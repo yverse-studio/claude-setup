@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, normalize, posix } from 'node:path'
+import * as rules from './rule-guard.mjs' // ownerRows, ownerRowProblems (#867); a namespace, so an older rule-guard without them only skips the rows check
 
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
@@ -199,7 +200,39 @@ export function cardProof(ref, calls) {
   return !!id && calls.some((c) => /request_decision|post_widget/.test(c.name) && c.result.includes(id))
 }
 
-function verdictProblem(dir, asset, head, dry) {
+// ---- #867 owner rows: a verdict that would be counted as a pass needs a green rows report when the project files hold OWNER-REGRESSIONS.md (gate.md, Owner regression rows).
+// `Owner rows: <path>` (or `Build check: <path>`, slice 4) names the report; a verdict that names a `Pre-gate:` file takes its rows from that file. The list is read from the first root only, as in pregateCheck.
+const ROWS_LINE = /^[ \t>*_-]*(?:Owner rows|Build check):[ \t*_`]*(\S+?)[ \t*_`]*$/im
+const PREGATE_LINE = /^[ \t>*_-]*Pre-gate:[ \t*_`]*(?:(plan|gate)\s+)?(\S+?)[ \t*_`]*$/im
+export function rowsProblem(body, env = process.env) {
+  if (typeof rules.ownerRows !== 'function' || typeof rules.ownerRowProblems !== 'function') return null
+  const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
+  const listFile = roots[0] && join(roots[0], 'OWNER-REGRESSIONS.md')
+  if (!listFile || !existsSync(listFile)) return null // no list, no rows check
+  const list = rules.ownerRows(read(listFile))
+  if (list.problems.length) return `gate owner rows: OWNER-REGRESSIONS.md is red (${list.problems[0]}); fix the list first (gate.md, Owner regression rows).`
+  const ask = 'a counted PASS in a project with OWNER-REGRESSIONS.md carries a line `Owner rows: <path>` naming a report whose `## Owner rows` block is green (`Rows type: code|plan|build`, or the pre-gate file; gate.md, Owner regression rows)'
+  const text = String(body ?? '').replace(/`/g, '')
+  const named = text.match(ROWS_LINE)?.[1], pre = text.match(PREGATE_LINE)?.[2], preStage = text.match(PREGATE_LINE)?.[1]?.toLowerCase()
+  const path = pre ?? named
+  if (!path) return `gate owner rows: no "Owner rows:" line, so this pass is not counted: ${ask}.`
+  const rel = (p) => { p = p.replace(/\\/g, '/'); for (const r of roots) { const rr = r.replace(/\\/g, '/').replace(/\/$/, ''); if (p.startsWith(`${rr}/`)) return p.slice(rr.length + 1) } return p }
+  const safe = (p) => { p = rel(p).replace(/^\.\//, ''); return p && !/^([a-z]:)?\//i.test(p) && !p.split('/').includes('..') ? p : null }
+  const file = safe(path)
+  if (!file) return `gate owner rows: ${path} is not a path below the project files; ${ask}.`
+  if (pre && named && safe(named) !== file) return `gate owner rows: this verdict names the pre-gate file ${pre}, so its rows come from that file, not from ${named} (a "Rows type:" report is for a result with no pre-gate file; gate.md, Owner regression rows).`
+  const at = roots.map((d) => join(d, file)).find((f) => existsSync(f))
+  if (!at) return `gate owner rows: ${path} does not exist below the project files; ${ask}.`
+  const report = read(at)
+  const ownType = (report.match(/^[ \t>*_-]*\**Type\**:\**[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
+  if (pre && !(rules.PREGATE_TYPES ?? []).includes(ownType)) return `gate owner rows: this verdict names the pre-gate file ${pre}, but that file has no pre-gate "Type:" line (${(rules.PREGATE_TYPES ?? []).join(', ')}); a "Rows type:" report cannot stand in for a pre-gate file (gate.md, Owner regression rows).`
+  const size = (p) => { try { return readFileSync(p).length } catch { return 0 } }
+  const isFile = (p) => { const f = safe(p); return !!f && [...roots, join(at, '..')].some((d) => size(join(d, f)) > 0) }
+  const bad = rules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', type: pre ? ownType : '', isFile }) // a pre-gate file is read at the stage the verdict names and as the type checked above (a verdict's own "Pre-gate: plan" is trusted like a Rows type: plan label); a Rows type: plan report is plan level by its type
+  return bad.length ? `gate owner rows: ${path} is red, first problem: ${bad[0]}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}. A pass is not counted until its rows block is green (gate.md, Owner regression rows).` : null
+}
+
+function verdictProblem(dir, asset, head, dry, body = '', env = process.env) {
   const l = readLedger(dir, asset)
   if (head.score > 5) return `gate round counter: a score is out of 5, "${head.text}" is not a verdict`
   if (head.text && head.score < 5 && head.score >= threshold(l.important || head.important) && !/^\d[.,]\d\d$/.test(head.text)) return `gate round counter: a pass below 5 is written as the exact mean with two decimals, never rounded (4.46 is a fail, 4.50 a pass); "${head.text}" is refused (gate.md, Scored gates).`
@@ -208,7 +241,9 @@ function verdictProblem(dir, asset, head, dry) {
   if (bad) return `gate round counter: ${bad}`
   const same = l.rounds.find((r) => r.n === round)
   if (same && same.score !== head.score) return `gate round counter: round ${round} of ${asset} is already in the ledger with score ${same.score ?? 'none'}; a round is scored once (gate.md, Rounds). The next verdict is round ${round + 1}.`
-  if (!dry) writeLedger(dir, recordRound(l, { ...head, round }))
+  const next = recordRound(l, { ...head, round })
+  if (next.rounds.find((r) => r.n === round)?.pass) { const why = rowsProblem(body, env); if (why) return why }
+  if (!dry) writeLedger(dir, next)
   return null
 }
 // ---- Bash, decided by command position (Fable director, gate round 4: regexes over the raw string cannot tell a command from quoted
@@ -473,7 +508,7 @@ export function gateStep(tool, input = {}, ctx = {}) {
   const text = input.body ?? input.comment ?? ''
   const head = parseHeadline(text)
   if (!head) return null
-  return authorProblem(text, ctx) ?? verdictProblem(dir, asset, head, ctx.dry)
+  return authorProblem(text, ctx) ?? verdictProblem(dir, asset, head, ctx.dry, text, ctx.env ?? process.env)
 }
 
 // ---- CLI
@@ -523,7 +558,7 @@ export function cli(argv, env = process.env) {
     const file = flag(rest, '--body-file')
     const head = file ? parseHeadline(bodyText) : null
     if (!head) return fail('record: --body-file <f> must start with the verdict headline, ' + HEADLINE_FIRST)
-    const bad = verdictProblem(dir, asset, head, false)
+    const bad = verdictProblem(dir, asset, head, false, bodyText, env)
     return bad ? fail(bad) : { code: 0, text: `recorded: ${asset} stands at round ${lastRound(readLedger(dir, asset))}${nextNote(dir, asset)}` }
   }
   if (cmd === 'merge' || cmd === 'post') {
@@ -553,10 +588,10 @@ export function cli(argv, env = process.env) {
       const file = flag(rest, '--body-file')
       const head = file ? parseHeadline(bodyText) : null
       if (!head) return fail('post: --body-file <f> must start with the verdict headline, ' + HEADLINE_FIRST)
-      const bad = verdictProblem(dir, asset, head, true)
+      const bad = verdictProblem(dir, asset, head, true, bodyText, env)
       if (bad) return fail(bad)
       execFileSync('gh', ['api', '-X', 'POST', `repos/${m[1]}/issues/${m[2]}/comments`, '-f', `body=${bodyText}`], { stdio: 'inherit', env })
-      verdictProblem(dir, asset, head, false) // counted only once it is on the PR
+      verdictProblem(dir, asset, head, false, bodyText, env) // counted only once it is on the PR
       return { code: 0, text: `posted${nextNote(dir, asset)}` }
     } catch (e) { return fail(`${cmd}: gh failed (${String(e.message).slice(0, 120)})`) }
   }
