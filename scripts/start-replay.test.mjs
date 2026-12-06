@@ -16,7 +16,7 @@ const root = join(fileURLToPath(import.meta.url), '..', '..')
 const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
 const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
 const check = (brief) => briefCheck(spawn(brief), root, null)
-const FIELDS = { item: 'M1', plan: 'gate.md', acceptance: 'tests pass', threads: 'list_threads checked, none open on this topic', priorArt: 'yverse-studio/claude-setup checked -> adapt, because it exists', done: 'node --test passes', stop: 'two rounds', what: 'x', start: 'CLAUDE.md',
+const FIELDS = { item: 'M1', plan: 'docs/TEAMS.md', acceptance: 'tests pass', threads: 'list_threads checked, none open on this topic', priorArt: 'yverse-studio/claude-setup checked -> adapt, because it exists', done: 'node --test passes', stop: 'two rounds', what: 'x', start: 'CLAUDE.md',
   sheet: 'docs/cast.md', targetImage: 'lib/characters/CH_x/approval/A.png', source: 'lib/characters/CH_x/source/A.blend', preGate: 'gate/x/PREGATE.md', level: 'research research/x.md · plan plans/x-PLAN.md · design design/x.md', tester: 'Tester · x', gate: 'Reviewer · x' }
 const full = (role, kit, size) => buildBrief({ teams, role, kit, size, ...FIELDS }).brief
 const without = (brief, ...keys) => brief.split('\n').filter((l) => !keys.some((k) => l.startsWith(`${k}:`))).join('\n')

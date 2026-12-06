@@ -8,6 +8,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pregateCheck } from '../global/rule-guard.mjs'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture
 const PLACEHOLDER = /<[a-z](?:[^<>\n]*[^<>\s])?>|<[a-z][\w -]*[ \t]>(?=[ \t]*$|[.,;:)])/i // a template slot like <why>, <the why> or <why >; `stride <2 m` and `<limit, needs >limit` are real text
@@ -109,7 +110,9 @@ export function lockProblems(text, { base = '.', exists = isFile } = {}) {
 // unless --cheap "<why>" (a check strip, a test frame) says why it is not an expensive stage.
 export const expensiveJob = (cmd, opt) => !opt.cheap && (opt.expensive === true || /blender/i.test(cmd.join(' ')))
 const readOr = (p, readText) => { try { return readText(p) } catch { return null } }
-export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'utf8'), exists = isFile } = {}) {
+// #871: the plan also names its pre-gate file (`Pre-gate: <path>`, the proven recipe and the owner rows) and that file is green at stage plan.
+// The file and OWNER-REGRESSIONS.md lie in the project files root (docs/laptop-folders.md rule 8: its "where is what" table names the laptop twin); --root or CLAUDE_SETUP_PROJECT_FILES is that folder.
+export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'utf8'), exists = isFile, pregate = pregateCheck } = {}) {
   if (!expensiveJob(cmd, opt)) return null
   const how = 'an expensive job (a render, simulation or bake) needs --plan <plan with ## Prior art> and --lock <LOCK.md with Lock: PASS> (gate.md, Lock before an expensive step); a check strip or test frame passes --cheap "<why>"'
   const miss = ['plan', 'lock'].filter((k) => !opt[k])
@@ -121,7 +124,15 @@ export function jobGateProblem(cmd, opt, { readText = (p) => readFileSync(p, 'ut
   const lock = readOr(opt.lock, readText)
   if (lock === null) return `--lock ${opt.lock} not found`
   const l = lockProblems(lock, { base: dirname(resolve(opt.lock)), exists })
-  return l.length ? `--lock ${opt.lock} is red: ${l[0]}` : null
+  if (l.length) return `--lock ${opt.lock} is red: ${l[0]}`
+  const pg = (/^[ \t>*_-]*Pre-gate:(?:\*\*|__)?[ \t]*`?([^`\n]*?)`?[ \t*_]*$/im.exec(plan)?.[1].trim() ?? '').replace(/^(?:plan|gate)\s+(?=\S)/i, '').replace(/^\/mnt\/(?:attach\/)?project-files\//, '')   // the hand-in form `plan <path>` and a cloud path both mean the path under the root
+  if (!pg || PLACEHOLDER.test(pg)) return `--plan ${opt.plan} has no \`Pre-gate: <path>\` line: the pre-gate file (proven recipe and owner rows, PREGATE.md in the project files; the list OWNER-REGRESSIONS.md and PREGATE-DOCS.md lie in that same folder, its map file's "where is what" table gives the laptop path) is asked before the job, not after`
+  const root = opt.root || process.env.CLAUDE_SETUP_PROJECT_FILES
+  if (!root) return 'a Pre-gate: line needs the project files folder: pass --root <folder with PREGATE-DOCS.md> or set CLAUDE_SETUP_PROJECT_FILES'
+  const roots = [resolve(root)]
+  const file = isAbsolute(pg) ? pg : [join(roots[0], pg), join(dirname(resolve(opt.plan)), pg)].find((f) => exists(f)) ?? join(roots[0], pg)
+  const g = pregate(file, 'plan', roots).problems
+  return g.length ? `pre-gate file ${pg} is red: ${g[0]}` : null
 }
 
 export function main([kind, file], log = console.log) {

@@ -305,7 +305,7 @@ test('check.mjs fails when a lessons file is not linked from docs/MAP.md or the 
 // `model:` passes; SessionStart prints the TEAMS.md pointer.
 const teamFile = join(root, 'global/team-guard.mjs')
 // The brief block's must-have lines (operator/briefs.md); a thread start without them is blocked.
-const FULL = '\nGate: Reviewer thread before owner\nItem: M30\nPlan: docs/plans/x.md\nAcceptance: node --test passes\nThreads: list_threads checked, none open on this topic\nModel: claude-x-1\nSkills: roles/programmer.md, game-3d, game-ux, game-study\nDone when: node --test passes. Stop when: two rounds.\nStart: read MEMORY.md, then CLAUDE.md\nLevel: n/a fixture slice, no play or look change\nPrior art: none, because a test brief'
+const FULL = '\nGate: Reviewer thread before owner\nItem: M30\nPlan: #714\nAcceptance: node --test passes\nThreads: list_threads checked, none open on this topic\nModel: claude-x-1\nSkills: roles/programmer.md, game-3d, game-ux, game-study\nDone when: node --test passes. Stop when: two rounds.\nStart: read MEMORY.md, then CLAUDE.md\nLevel: n/a fixture slice, no play or look change\nPrior art: none, because a test brief'
 const runTeam = (mode, payload, env = {}) => spawnSync(process.execPath, [teamFile, mode], {
   input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000, env: { ...process.env, CLAUDE_CODE_CHILD_SESSION: '', ...env },
 })
@@ -1132,13 +1132,13 @@ test('team guard: kit, size, role and brief lines are checked against TEAMS.md',
   assert.equal(badTeam('Role: Tester · Kit: app · Size: L', teams), null)
   assert.ok(classify('Model: <id for this role>\nSkills: <role doc>').derived.some((f) => f.key === 'Model'), 'an unfilled Model placeholder does not count (derived gap since #761)')
   assert.ok(!classify('Done when:\n  node --test passes').recoverable.some((f) => f.key === 'Done when'), 'the value may start on the next line')
-  assert.deepEqual(missingLines('Role: Producer · Kit: video · Size: M\nMake a bee video.'), ['Item: (#n of its issue, M<n> from PLAN.json, or new)', 'Plan: (the plan file or card this thread builds)', 'Acceptance: (what counts as accepted)'])
+  assert.deepEqual(missingLines('Role: Producer · Kit: video · Size: M\nMake a bee video.'), ['Item: (#n of its issue, M<n> from PLAN.json, or new)', 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', 'Acceptance: (what counts as accepted)'])
   assert.deepEqual(classify(`Role: Planner · Kit: setup · Size: M${FULL}\nDone when: SOTA research on plan tracking is summarized`).recoverable.map((f) => f.key), ['Researcher'], 'a research task names its Researcher (recoverable since #761)')
   assert.deepEqual(missingLines(`Role: Planner · Kit: setup · Size: M${FULL}\nDone when: research on best practice summarized\nResearcher: general-purpose, sonnet`), [])
   assert.deepEqual(missingLines(`Role: Programmer · Kit: app · Size: S${FULL}\nFollow best practices for tests.`), [], 'an order to follow best practice is no research ask')
   assert.deepEqual(missingLines(`Role: Researcher · Kit: app · Size: M${FULL}\nFind the SOTA for offline sync.`), [], 'the Researcher itself names none')
   assert.deepEqual(missingLines(`Role: Programmer · Kit: app · Size: S${FULL}\nShortest reply. No extra subagents, research, screenshots or re-reads.`), [], 'the brief block itself is no research ask')
-  assert.deepEqual(missingLines('Done when: <a check>. Stop when: <budget>'), ['Item: (#n of its issue, M<n> from PLAN.json, or new)', 'Plan: (the plan file or card this thread builds)', 'Acceptance: (what counts as accepted)'], 'unfilled placeholders do not count')
+  assert.deepEqual(missingLines('Done when: <a check>. Stop when: <budget>'), ['Item: (#n of its issue, M<n> from PLAN.json, or new)', 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', 'Acceptance: (what counts as accepted)'], 'unfilled placeholders do not count')
 })
 
 // #761: the hook blocks only what the coordinator must decide; the rest the thread fills itself (Model, Skills, Start, Done when, Stop when, Threads),
@@ -1146,7 +1146,7 @@ test('team guard: kit, size, role and brief lines are checked against TEAMS.md',
 test('team guard #761: a loose stamp line passes, only judgment gaps block, the locks stay', async () => {
   const { decide, normStamp, missingLines, stamped } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const base = ['Item: M30', 'Plan: docs/plans/x.md', 'Acceptance: node --test passes', 'Model: claude-x-1', 'Skills: roles/programmer.md', 'Done when: node --test passes', 'Stop when: two rounds',
+  const base = ['Item: M30', 'Plan: #714', 'Acceptance: node --test passes', 'Model: claude-x-1', 'Skills: roles/programmer.md', 'Done when: node --test passes', 'Stop when: two rounds',
     'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Gate: Reviewer · x before owner', 'Prior art: none, because a test brief']
   const without = (...keys) => base.filter((l) => !keys.some((k) => l.startsWith(`${k}:`)))
   const dec = (stamp, lines, { role = 'Reviewer', model = 'fable' } = {}) => decide('mcp__hearthbot__start_thread', { title: `${role} · x`, instructions: [stamp, ...lines].join('\n'), model }, [], [], teams).block ?? ''
@@ -1221,7 +1221,7 @@ test('team guard #761: rule-guard holds the same normStamp, and roleOf, roleCont
 test('team guard #761: Acceptance still blocks at size M and L next to a filled Done when; size S needs only stamp, Model, Prior art and the task', async () => {
   const { decide } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const base = ['Item: M30', 'Plan: docs/plans/x.md', 'Acceptance: node --test passes', 'Model: claude-x-1', 'Skills: roles/programmer.md', 'Done when: node --test passes', 'Stop when: two rounds',
+  const base = ['Item: M30', 'Plan: #714', 'Acceptance: node --test passes', 'Model: claude-x-1', 'Skills: roles/programmer.md', 'Done when: node --test passes', 'Stop when: two rounds',
     'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Gate: Reviewer · x before owner', 'Prior art: none, because a test brief']
   const dec = (size, lines, model) => decide('mcp__hearthbot__start_thread', { title: 'Programmer · x', instructions: [`Role: Programmer · Kit: setup · Size: ${size}`, ...lines].join('\n'), model }, [], [], teams).block ?? ''
   const noAcc = base.filter((l) => !l.startsWith('Acceptance:'))
@@ -1644,7 +1644,7 @@ test('team guard: a bad brief is refused once with every problem and a template 
   const tpl = readFileSync(join(root, 'docs/templates/thread-brief.md'), 'utf8')
   const block = tpl.match(/```\n([\s\S]*?)```/)?.[1] ?? ''
   assert.ok(block, 'the template has one fenced brief block')
-  const filled = block.replace(/<[^>\n]+>/g, (m) => (m === '<S|M|L>' ? 'M' : /^<kit/.test(m) ? 'setup' : /^<Role/.test(m) ? 'Programmer' : /^<Reviewer thread/.test(m) ? 'Reviewer · x' : /^<sources/.test(m) ? 'obra/superpowers' : /^<PLAN\.json item/.test(m) ? 'M30' : 'something concrete for this task'))
+  const filled = block.replace(/<[^>\n]+>/g, (m) => (m === '<S|M|L>' ? 'M' : /^<kit/.test(m) ? 'setup' : /^<Role/.test(m) ? 'Programmer' : /^<Reviewer thread/.test(m) ? 'Reviewer · x' : /^<sources/.test(m) ? 'obra/superpowers' : /^<PLAN\.json item/.test(m) ? 'M30' : /^<plan file/.test(m) ? '#714' : 'something concrete for this task'))
   assert.deepEqual(missingLines(filled), [], 'a filled template has every must-have line')
   assert.ok(stamped(filled) && !needsPriorArt(filled) && !needsTester(filled))
   const unfilled = missingLines(block)
@@ -2765,4 +2765,16 @@ test('#909 G4.3: the daily reader posts one chat line per wait of ISSUES.md ## W
   assert.ok(step, 'a step names ## Waits and 24 h')
   for (const w of ['ISSUES.md', 'owner', 'age', 'fallback', 'ONE chat line']) assert.ok(step.includes(w), w)
   assert.doesNotMatch(step, /tick/)
+})
+
+test('#908 G3.2: templates/loop/tick.md holds the hourly tick: five steps, the exempt waits, restart from the handoff, two counts', () => {
+  const loop = join(fileURLToPath(new URL('..', import.meta.url)), '.claude/skills/operator/templates/loop')
+  const t = existsSync(join(loop, 'tick.md')) ? readFileSync(join(loop, 'tick.md'), 'utf8').replace(/\s+/g, ' ').toLowerCase() : ''
+  assert.ok(t, 'templates/loop/tick.md exists')
+  for (const s of ['(a)', '(b)', '(c)', '(d)', '(e)', 'ISSUES.md', 'list_threads', 'fewer than three', '`working` is never touched', 'a gate verdict', 'an owner card', 'a running laptop job', 'a named item', 'no handoff file: the item\'s brief plus branch and PR', 'a second stall starts nothing', 'after a `Done:` the mark ends', 'ready since', 'over two hours', 'question to the coordinator', 'over 60 minutes', 'nothing to do: no post', 'is not resumed', 'either brief gets `restart of:', 'the old one is resolved', 'an item already waiting so is skipped', 'a `done:` line, a question to the coordinator', 'message_coordinator', 'create_trigger', 'fetch -q origin main', 'show origin/main:', '`goal: no open milestone`', 'enabled: false', 'set_thread_resolved', 'view stale since', 'read_thread', 'only while the header is 2 to 3 h old', 'go to end', '`list_triggers` for the id', 'each counts once', '2 to 3 h old', '60 to 120 minutes', 'another open thread of that role is only resolved', '`/handoff/` path is no stall', 'task stays on', 'create_new_session_on_fire: true', '0 * * * *', 'notifications: {}']) assert.ok(t.includes(s.toLowerCase()), s)
+  assert.doesNotMatch(t, /git -c \S+ pull/, 'a session branch has no upstream: fetch origin main, never a bare pull')
+  const r = readFileSync(join(loop, 'routine.md'), 'utf8').split('\n').find((l) => l.startsWith('11. ')) ?? ''
+  assert.match(r, /tick\.md/, 'routine step 11 points dead threads to the tick')
+  assert.match(readFileSync(join(loop, '../../../../../docs/LOOP.md'), 'utf8'), /tick\.md.*per tick.*coordinator wake/, 'LOOP.md Limits names the measured cost, both parts')
+  assert.match(readFileSync(join(loop, '../../roles/project-manager.md'), 'utf8'), /tick\.md/, 'the coordinator playbook sends a milestone to the tick')
 })

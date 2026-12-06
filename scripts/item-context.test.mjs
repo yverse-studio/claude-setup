@@ -189,8 +189,8 @@ test('one normaliser for the Item token: classify repairs `m3` and `NEW`, the re
 const storyBrief = (item) => `<wake reason="spawn"><relay>\nRole: Programmer · Kit: game · Size: M · Model: sonnet\nItem: ${item}\n</relay></wake>`
 // The brief check reads the Roster of docs/TEAMS.md from the repo it runs in; CI has no ~/.claude/claude-setup, so the test repo carries a copy.
 const withRoster = (env) => { spawnSync('mkdir', ['-p', join(env.repo, 'docs')]); for (const f of ['CLAUDE.md', 'docs/TEAMS.md']) writeFileSync(join(env.repo, f), readFileSync(join(root, f))); return env }
-const fullBrief = (item) => `<wake reason="spawn"><relay>\nRole: Programmer · Kit: game · Size: M · Model: sonnet\nItem: ${item}\nPlan: plan.md\nAcceptance: it is on.\n</relay></wake>`
-const full = 'Scope: the lamp.\nPlan: plan.md\nAcceptance: it is on.\nSheet: sheets/lamp.md\nTarget image: lib/characters/CH_x/approval/A.png\nSource: lib/characters/CH_x/source/A.blend\nLevel: n/a fixture, this slice changes no level'
+const fullBrief = (item) => `<wake reason="spawn"><relay>\nRole: Programmer · Kit: game · Size: M · Model: sonnet\nItem: ${item}\nPlan: #714\nAcceptance: it is on.\n</relay></wake>`
+const full = 'Scope: the lamp.\nPlan: #714\nAcceptance: it is on.\nSheet: sheets/lamp.md\nTarget image: lib/characters/CH_x/approval/A.png\nSource: lib/characters/CH_x/source/A.blend\nLevel: n/a fixture, this slice changes no level'
 
 test('X1a: a blocking field the brief lacks but the item has does not lock; without it the thread is locked as before', (t) => {
   const env = withRoster(setup(t))
@@ -227,7 +227,7 @@ test('X1a: an item can only take locks away: stamp words in it are ignored and i
   const out = run(env, reviewer, `item-r${process.pid}-${n++}`, { PLAN_FILE: join(env.dir, 'plan.json') })
   assert.doesNotMatch(out, /Brief check/, 'the item cannot lock a brief that is complete without it')
   const env2 = withRoster(setup(t))
-  stub(env2, { ...issue, body: 'Size: S\nPlan: p.md' })
+  stub(env2, { ...issue, body: 'Size: S\nPlan: #714' })
   assert.match(run(env2, storyBrief('#7'), `item-s${process.pid}-${n++}`), /Brief check[^\n]*Acceptance/, 'a Size: S line in the item does not relax a size M brief')
   for (const sneaky of ['note: __Size: S__', 'foo_Size: S', '**Size: S**']) {
     const env3 = withRoster(setup(t))

@@ -16,7 +16,7 @@ const root = join(fileURLToPath(import.meta.url), '..', '..')
 const teams = readFileSync(join(root, 'docs', 'TEAMS.md'), 'utf8')
 const checklists = readFileSync(join(root, '.claude/skills/operator/checklists.md'), 'utf8')
 const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
-const FULL = ['Item: M50', 'Plan: p.md', 'Acceptance: tests pass', 'Model: sonnet', 'Skills: x', 'Done when: tests pass', 'Stop when: 3 rounds', 'Start: read MEMORY.md first',
+const FULL = ['Item: M50', 'Plan: #714', 'Acceptance: tests pass', 'Model: sonnet', 'Skills: x', 'Done when: tests pass', 'Stop when: 3 rounds', 'Start: read MEMORY.md first',
   'Threads: list_threads checked, none open on this topic', 'Prior art: obra/superpowers -> adapt, because it exists', 'Gate: Reviewer · x before owner', 'Sheet: sheet.md', 'Target image: lib/characters/CH_x/approval/A.png', 'Source: lib/characters/CH_x/source/A.blend']
 const modelOf = (role, brief) => modelFor(role, brief.match(/\bSize:[ \t]*([SML])\b/i)?.[1] ?? 'M', teams) // the Roster row's id, as the check prints it
 const BRIEFS = [
@@ -25,7 +25,7 @@ const BRIEFS = [
   ['Programmer', 'Role: Programmer · Kit: setup · Size: S\nFix a typo.'],
   ['Programmer', 'Role: Programmer · Kit: setup · Size: L\nItem: #5\nBuild the thing.'],
   ['Planner', 'Role: Planner · Kit: setup · Size: S\nDo a plan.'],
-  ['Planner', 'Role: Planner · Kit: setup · Size: M\nItem: M3\nPlan: p.md\nAcceptance: a plan\nDo a plan.'],
+  ['Planner', 'Role: Planner · Kit: setup · Size: M\nItem: M3\nPlan: #714\nAcceptance: a plan\nDo a plan.'],
   ['Programmer', ['Role: Programmer · Kit: game · Size: M', 'Build the thing.', ...FULL].join('\n')],
   ['Programmer', ['Role: Programmer · Kit: setup · Size: M', 'Build the thing.', ...FULL.filter((l) => !/^(Sheet|Target image|Source|Gate)/.test(l))].join('\n')],
 ]
