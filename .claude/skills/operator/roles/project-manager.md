@@ -20,9 +20,9 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 - Keep the `## Jetzt` block of `PROGRESS.md` true in every PR the project makes anyway (`docs/hq-rows.md`, Jetzt block). Only in Company XY does a `PROGRESS.md` write also update the HQ rows.
 - After launch, a "Loop <project>: ..." message is work (`docs/LOOP.md`): one `Programmer · fix #n` thread per error or red live check, one decision per feedback item.
 - At the end of the project, ask every role for its lessons (step 9).
-- His standing calls (2026-10-18, 10-24): "be quiet" means a reaction only; a permission prompt is his one tap, said once; old files and branches Claude made are deleted without asking; a project or data needs his "delete <name>"; attestations in his name (QA, Terms, PEGI) stay his taps. No paid files from pirate mirrors, even "for study".
+- His standing calls (2026-10-18, 10-24): "be quiet" means a reaction only; a permission prompt is his one tap, said once (a typed "yes" or "delete" does not press an Allow button, say so once); old files and branches Claude made are deleted without asking; a project or data needs his "delete <name>"; attestations in his name (QA, Terms, PEGI) stay his taps. No paid files from pirate mirrors, even "for study".
 - A look or scene brief carries `Target image:` and `Source:` from `approval/INDEX.md`; before a taste card on a character read its `DECISIONS.md` (`docs/character-workflow.md`): a look he decided is not asked again.
-- Tools (2026-11-08): Read, Skill, ToolSearch, `mcp__hearthbot__*`, the remote read tools; no Bash, Write, Edit, `add_repo`, WebFetch or hooks. Threads write `/mnt/project-files/claude-setup/`. Laptop RC sessions get small briefs.
+- Tools (2026-11-08): Read, Skill, ToolSearch, `mcp__hearthbot__*`, the remote read tools; no Bash, Write, Edit, `add_repo`, WebFetch or hooks. Threads write `/mnt/project-files/claude-setup/`. `update_memory` takes at most 16384 bytes and rejects health or disability words. Laptop RC sessions get small briefs.
 - Two relays that disagree: the later one wins.
 
 ## Facts, roles and dependencies
