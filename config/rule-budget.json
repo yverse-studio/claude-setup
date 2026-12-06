@@ -134,11 +134,6 @@
       "file": ".claude/skills/operator/roles/character-td.md",
       "starts": "One asset or one character part per thread; at most one thread writes the same",
       "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
-    },
-    {
-      "file": "global/gate-rounds.mjs",
-      "starts": "if (!dry) writeLedger(dir, recordRound(l, { ...head, round })) return null }",
-      "reason": "a code comment inside a string literal, not rule text"
     }
   ]
 }
