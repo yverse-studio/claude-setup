@@ -34,9 +34,9 @@ A project lists its docs per type in `PREGATE-DOCS.md` at the root of its projec
 
 ## Owner regression rows
 
-yskills 2026-12-06 (game project): corrections he gave weeks ago came back in the build because they lived as notes. Every correction of his is a row in `OWNER-REGRESSIONS.md` at the root of the project files (template: [`templates/owner-regressions.md`](templates/owner-regressions.md); columns ID, Date, Owner said, Source, Applies, Check, Ref, Old files, Status). Rows only grow: ids are never reused or deleted, and only he retires one. `Check` is `cmd: <command>` (exit 0 passes) or `eye: <what must be seen beside Ref>`; `Old files` holds the sha256 of each file the fix replaced, or `none, <why>`. `node scripts/pipeline-gates.mjs rows <list> [--run --root <dir>]` prints the shape problems, and with `--run` runs every `cmd:` row (120 s each, from `--root`; a `|` inside a command is written `\|`); only the CLI runs commands, the hook never does. [guard: test scripts/pipeline-gates.test.mjs]
+yskills 2026-12-06: corrections he gave weeks ago came back in the build because they lived as notes. Every correction of his is a row in `OWNER-REGRESSIONS.md` at the root of the project files (template: [`templates/owner-regressions.md`](templates/owner-regressions.md)). `Check` is `cmd: <command>` (exit 0 passes) or `eye: <what must be seen beside Ref>`. `node scripts/pipeline-gates.mjs rows <list> [--run --root <dir>]` prints the shape problems; `--run` also runs every `cmd:` row (120 s each); only the CLI runs commands, the hook never does. [guard: test scripts/pipeline-gates.test.mjs]
 
-A result that goes to a gate carries a rows block in its report (`PREGATE.md` or a gate file): `List: <first 8 of the list's sha256>`, then `## Owner rows` with `| ID | Verdict | Evidence |` and one line for every active row, nothing filtered by the writer. A report with no pre-gate `Type:` names its type in a line `Rows type: code|plan|build`. At stage `plan` (and for type `plan`) a line per row is enough, `open` included. At stage `gate`: `pass` with a picture or video file that exists (`eye:`) or the command's OK line (`cmd:`), or `n/a: <why, 10+ characters>` only when `Applies` names neither `all` nor this type; a `code` result quotes the `OK rows: <n> active, <m> retired, list <sha8>, <k> commands run` line of `rows --run` (only `--run` prints the count) for the current list, runs every `cmd:` row (no `n/a`), and passes `eye:` rows as `n/a: no picture in this result`; a `build` report never uses `n/a`. `open`, `fail` and a `List:` hash of an older list are red. The pre-gate check reads the list from the first root only; a project with no list gets no rows check and the OK line says `no OWNER-REGRESSIONS.md`. [guard: hook global/rule-guard.mjs]
+A result that goes to a gate carries a rows block in its report (`PREGATE.md` or a gate file): `List: <first 8 of the list's sha256>`, then `## Owner rows` with `| ID | Verdict | Evidence |` and one line for every active row, nothing filtered by the writer. At stage `plan` (and for type `plan`) a line per row is enough, `open` included. At stage `gate` every row is `pass` with its evidence or `n/a: <why>`; a `code` result passes `eye:` rows as `n/a: no picture in this result`. The pre-gate check reads the list from the first root only; a project with no list gets no rows check and the OK line says `no OWNER-REGRESSIONS.md`. [guard: hook global/rule-guard.mjs]
 
 A brief or relay line `Owner correction: <link of his message>` (put there by the coordinator whenever yskills corrects a result; the chat has no hook, so that step is advisory) means the fix thread posts no `Done:` until the list holds an active row whose `Source` carries that message id and whose `Old files` cell is filled (hashes, or `none, <why>`); a line with no message link is refused too. [guard: hook global/rule-guard.mjs, test scripts/owner-correction.test.mjs]
 
@@ -44,7 +44,7 @@ A verdict that would be counted as a pass (the comment tool, `post` and `record`
 
 ## Build check
 
-yskills 2026-12-06: old files came back in a played build after the fix. A build is checked as it is played, beside the approved references. `node scripts/build-check.mjs manifest <build dir> --out <file>` gives the build id (first 12 of the sha256 over path, size and sha256 of every file; `build-check.json` and `build-id.txt` left out). The Playtester (game) or Tester plays that build and writes `builds/<id>/BUILD-CHECK.md` in the project files: `Build: <id>`, `Path:`, `Manifest:`, `Rows type: build`, the rows block (every row `pass`, never `n/a`), and `## Scenes` with `| Scene | Screenshot | Ref | Sheet | Verdict |`, one row per scene of the list's `## Build scenes`, its `Ref` as the list has it, the sheet a file of its own with the screenshot beside the Ref, every verdict `pass`. `check <file> --root <project files> --build <dir> --run` is red on any gap, when the build changed after it was played, and on a file whose sha256 stands in an active row's `Old files`; `--run` runs the `cmd:` rows, so a project's install step is that one command. `stamp` writes `build-check.json` into the build only on green. [guard: test scripts/build-check.test.mjs]
+yskills 2026-12-06: old files came back in a played build after the fix. A build is checked as it is played, beside the approved references. `node scripts/build-check.mjs manifest <build dir> --out <file>` gives the build id. The Playtester (game) or Tester plays that build and writes `builds/<id>/BUILD-CHECK.md` in the project files: `Build: <id>`, `Path:`, `Manifest:`, `Rows type: build`, the rows block, and `## Scenes`, one row per scene of the list's `## Build scenes`. `check <file> --root <project files> --build <dir> --run` is red on any gap; `--run` runs the `cmd:` rows, so a project's install step is that one command. `stamp` writes `build-check.json` into the build only on green. [guard: test scripts/build-check.test.mjs]
 
 A `Done:` of a Programmer, Animator, Character TD, Playtester or Tester that names a build (a `Build:` line with an id or a path, a `builds/` path, a `.zip`, `.apk` or `.dmg`, an `.exe` or `.app` as a path; attachments included, web addresses never) carries `Build check: <path>` and that report is green and names the same build; any other `Done:` is untouched. A project with no `OWNER-REGRESSIONS.md` writes it first: the build check reads its `## Build scenes` there. The gate takes the same file as its rows report (Owner regression rows). [guard: hook global/rule-guard.mjs, test scripts/build-check.test.mjs]
 
@@ -108,14 +108,10 @@ changes play, the playtest report (`roles/playtester.md`) passes its Controls an
 before any look round (design-critic, a scored look gate, a vote card) starts on that build; a look
 round on a build whose report fails or is missing is not run. `playtest-check.mjs` holds the rows.
 
-Phone and budget (vacation-game 2026-11-30, #818: the game did not start on a phone and PR #83 shipped 44 MB of
-crowd textures against the 20 MB first-load budget). Every game PR's verdict states three lines from its preview:
-it boots on a phone profile (Playwright `devices['iPhone 13']`: WebGL up, first frame drawn, no console error),
-the fps over 10 s of walking there, and the first-load MB against `game-3d` (Perf budget, Asset budgets). A missing
-line or a failed boot is a FAIL, as is a game PR that changes play with no playtest report on its commit. A first load over 20 MB
-with no streaming plan (what loads after first play, named in the PR) is a FAIL, and so is an fps under the floor of 20 on the phone profile
-(a floor on SwiftShader, not a target). The three lines are the output of `npm run phone` (`publish/templates/new-game`, `scripts/phone.mjs`;
-an older game copies it). [guard: test .claude/skills/publish/templates/new-game/test/phone-verdict.test.mjs, test .claude/skills/publish/templates/new-game/test/browser/phone-frame.fixtures.mjs (real Chromium fixtures in CI), test scripts/new-project.test.mjs] A game PR that adds a player-facing system (people, vehicles, crowd, camera, weather) under `Level: n/a` is a FAIL at
+Phone and budget (vacation-game 2026-11-30, #818: the game did not start on a phone and PR #83 shipped 44 MB against the
+20 MB first-load budget). Every game PR's verdict states the three lines of `npm run phone` on its preview (`publish/templates/new-game`,
+`scripts/phone.mjs`; an older game copies it): phone boot, walking fps, first-load MB. A missing line or any problem it lists is a FAIL (a first load over 20 MB needs a streaming plan named in the PR),
+as is a game PR that changes play with no playtest report on its commit. [guard: test .claude/skills/publish/templates/new-game/test/phone-verdict.test.mjs, test .claude/skills/publish/templates/new-game/test/browser/phone-frame.fixtures.mjs (real Chromium fixtures in CI), test scripts/new-project.test.mjs] A game PR that adds a player-facing system (people, vehicles, crowd, camera, weather) under `Level: n/a` is a FAIL at
 the gate whatever its size: the brief check cannot tell, the gate can ([`TEAMS.md`](../../../docs/TEAMS.md), A level). [advisory]
 
 ## Scored gates (the score rule)
@@ -271,51 +267,36 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
      posted that card. The card opens 3 more rounds; the thread goes on with the recommended option. Money, secrets, public
      posts and deleting a live project or database still wait for his tap (operator `SKILL.md`, Cards).
-  4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4): the merge is refused when the asset has no [guard: hook global/gate-rounds.mjs]
-     ledger or its last round is not a pass (4.5, 4.8 important), whatever the reason. A verdict posted in another shape is never
-     counted, so it can never lead to a merge. Only yskills' answer on a card frees a version under the threshold
-     (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; the hook needs his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first; a typed reply or a tap on another option frees nothing).
-  5. **Two doors for gh**, because the hook reads no gh comment text: a merge is `mcp__github__merge_pull_request` or [guard: hook global/gate-rounds.mjs]
+  4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
+     ledger or its last round is not a pass (4.5, 4.8 important). Only yskills' answer on a card frees a version under the threshold
+     (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first).
+  5. **Two doors for gh**, because the hook reads no gh comment text [guard: hook global/gate-rounds.mjs]: a merge is `mcp__github__merge_pull_request` or
      `node ~/.claude/claude-setup/gate-rounds.mjs merge <owner/repo#n> [--squash|--merge|--rebase] [--auto] [--delete-branch]`;
      a verdict is the comment tool or `gate-rounds.mjs post <owner/repo#n> --body-file <f>`; a named asset without a PR (a plan, a video, an
-     image set), or a round of one that the hook missed, is counted by `gate-rounds.mjs record <name> --body-file <f>` (rounds in order, no hand edit, #491), run by any gate role (Tester, Reviewer, Evaluator, Critic,
-     Playtester, Hook Checker, Story Editor, Security, Legal) and never for a PR asset. `gh pr merge` is refused in Bash by
-     command position (one tokenizer: quotes, `;`, `&&`, `|`, `$( )`, `bash -c`), so a commit message, a grep pattern or an echo is
-     data. A `gh` comment is never refused and never counted: a verdict through plain gh cannot lead to a merge. Bash refuses only the
-     literal ledger or guard path (as a redirect target or the argument of a writer such as rm, mv, tee, cp into it, sed -i).
+     image set), or a round of one that the hook missed, is counted by `gate-rounds.mjs record <name> --body-file <f>` (rounds in order, no hand edit, #491), run by any gate role and never for a PR asset.
+     `gh pr merge` is refused in Bash; a `gh` comment is never refused and never counted, so it can never lead to a merge.
   6. **Counting:** rounds go up by one per asset and never start over; a fresh thread goes on from the ledger, a brief that [guard: hook global/gate-rounds.mjs]
-     names a gate round carries `Round: <n>` and `Asset: <name>` and the thread checks them against the ledger. An asset that
-     ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. Nobody edits the file by
-     hand (the hook refuses it). A defect that fails the same check twice still gets a diagnosis before the next fix
+     names a gate round carries `Round: <n>` and `Asset: <name>`. An asset that
+     ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. A defect that fails the same check twice still gets a diagnosis before the next fix
      (`character-workflow.md`, step 4); three failed rounds on one asset still mean a re-plan, now the Fable director.
   7. **One Director thread per asset** (yskills 2026-12-01, anime-filter: six threads ran one look; was "one reviewer thread, up to 3 rounds", #576): for owner-facing results and named assets, ONE Reviewer thread, the Director (tier: Models line, `docs/TEAMS.md`), carries every gate round of the asset, from round 1 to the PASS; the coordinator reaches it with `message_thread` and starts no new reviewer thread per round, also not for rounds 4 to 6 (the Director records `gate-rounds.mjs direct` itself, round 2 above) [guard: hook global/gate-rounds.mjs]
      and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location. Round 7 and later still need the card (item 3).
      (Only the count and the round-4 director wall are enforced; one thread per asset and the numbered fixes are not.)
-  Three bypasses closed (security review of 2026-11-12, tests `bypass 1` to `bypass 3` in `scripts/gate-rounds.test.mjs`): the proofs for init, direct, card,
-  picture and waive sit in the CLI too (it refuses them without the short one-use grant the hook leaves after it checked the proof), and a command that names
-  `gate-rounds.mjs` other than as `node <path>/gate-rounds.mjs <verb>` or a plain read is refused; a verdict counts only from a Tester or Reviewer session or
-  when a real reviewer agent (code-reviewer, evaluator, security-reviewer and the like) of the session returned that headline as the opening of its own result, from a prompt that did not hold it (a builder cannot pass or merge its own work); the session's role stamp and brief lock in the temp dir are protected like the ledger path; the human answer on a card is read from
-  the wake's own wrapper, never from tags quoted in a relay or a result.
+  Security review of 2026-11-12 (tests `bypass 1` to `bypass 3` in `scripts/gate-rounds.test.mjs`) closed the walk-arounds: the proofs sit in the CLI too, a counter call is only `node <path>/gate-rounds.mjs <verb>` or a plain read, and a verdict counts only from a gate role or a real reviewer agent of the session whose prompt did not already hold the gate headline (a builder cannot pass or merge its own work).
   Round 2 of that review (tests `finding 1` to `finding 4`): a path is compared with its `..`, `./` and `//` collapsed; a `record` grant carries the sha256 of the body the
   hook read and the CLI counts only that text; find, awk, `git -c`, a sed script and any redirect no longer pass as a plain read of the counter file; init, direct, card,
   picture, waive, record, post and merge run only from the installed copy, and the hook checks a merge's pass itself; `HOME=` on a counter call is refused like `CLAUDE_SETUP_*`; MultiEdit and NotebookEdit are refused on the ledger.
   Still open (follow-up): symlinked parents, `cd` plus a relative name, other merge doors (`gh api .../merges`, graphql, xargs), a reviewer proof that names no asset; the real lock for a builder with a gh token is a server-side required check.
   Limits, said plainly: the ledger lives in the project's shared folder (one project's threads share it); a session without
-  hooks (the project chat) cannot be stopped itself, but every thread it starts checks its brief, and no merge works without a
-  counted pass. `CLAUDE_SETUP_RULE_GUARD=off` is the one off switch; nobody sets it. It stops careless and honest-mistake
-  releases, not an agent that writes its own script around the hook: shell writes to the ledger other than the literal path (a cd
-  and a relative name, a variable, `node -e` or a script file, xargs) are not stopped; a verdict through plain gh is not counted (so
-  it never merges); a new PR for the same work is a new asset and starts at round 1; the hook does not know who posts a verdict (rounds 1 to 3 are free, so a poster can claim a pass); a PR merged by
+  hooks (the project chat) cannot be stopped itself, but every thread it starts checks its brief. `CLAUDE_SETUP_RULE_GUARD=off` is the one off switch; nobody sets it. It stops careless and honest-mistake
+  releases, not an agent that writes its own script around the hook (shell writes other than the literal ledger path are not stopped); a new PR for the same work is a new asset and starts at round 1; the hook does not know who posts a verdict (rounds 1 to 3 are free, so a poster can claim a pass); a PR merged by
   a person in the GitHub UI is outside it. The next step is a counter a CI workflow writes (a required status or label) that the
   hook only reads.
-- **Picture card first** (vacation-game 2026-11-12: a hub nobody asked for was built and nearly merged): a new hub, start [guard: hook global/gate-rounds.mjs]
+- **Picture card first** (vacation-game 2026-11-12: a hub nobody asked for was built and nearly merged) [guard: hook global/gate-rounds.mjs]: a new hub, start
   screen, main menu or art style is shown to yskills as ONE card of pictures (2 or 3 directions, references from current
-  games of that kind, per `roles/designer.md`, Vote cards) before any build. The hook does not guess whether a text means a new
-  one or an existing one: a PR (title or body) that names a hub, start screen, title screen, main menu or art or visual style must
-  carry a `Picture card:` line, either the card link (`Picture card: <cmsg link>`) or `Picture card: none, because <reason>` (work
-  on one that exists). `create_pull_request` without it is refused. A thread brief that names one without the line is never
-  stopped for this: the thread gets a note to do no work and tell the coordinator if the brief introduces a new one, or to go on
-  and say so in its first reply if it works on an existing one. Round and Asset checks still stop a brief.
+  games of that kind, per `roles/designer.md`, Vote cards) before any build. A PR (title or body) that names a hub, start screen, title screen, main menu or art or visual style must
+  carry a `Picture card: <cmsg link>` line, or `Picture card: none, because <reason>` for work on one that exists; `create_pull_request` without it is refused. A thread brief that names one without the line is never
+  stopped for this, it gets a note.
 
 **Important or hard PRs** (auth, payments, database migrations, secrets, anything that can lose
 data or money, the last PR before launch, any PR that needed a second gate round) merge at 5/5

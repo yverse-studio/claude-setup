@@ -135,6 +135,104 @@
       "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
     }
   ],
+  "guardedLong": {
+    "CLAUDE.md": {
+      "count": 2,
+      "bytes": 2190
+    },
+    "docs/MAP.md": {
+      "count": 1,
+      "bytes": 16749
+    },
+    "docs/TEAMS.md": {
+      "count": 2,
+      "bytes": 3027
+    },
+    "docs/USING.md": {
+      "count": 1,
+      "bytes": 998
+    },
+    "docs/WORKFLOW.md": {
+      "count": 1,
+      "bytes": 871
+    },
+    "docs/character-workflow.md": {
+      "count": 2,
+      "bytes": 2635
+    },
+    "docs/incidents/2026-11-30-coordinator-misses.md": {
+      "count": 1,
+      "bytes": 1945
+    },
+    "docs/luna2.md": {
+      "count": 1,
+      "bytes": 1228
+    },
+    "docs/pc-claude-user.md": {
+      "count": 2,
+      "bytes": 9166
+    },
+    "docs/permissions.md": {
+      "count": 1,
+      "bytes": 671
+    },
+    "docs/renpy.md": {
+      "count": 1,
+      "bytes": 1848
+    },
+    "docs/tech-traps.md": {
+      "count": 1,
+      "bytes": 2682
+    },
+    ".claude/skills/operator/SKILL.md": {
+      "count": 1,
+      "bytes": 1218
+    },
+    ".claude/skills/operator/gate.md": {
+      "count": 8,
+      "bytes": 17891
+    },
+    ".claude/skills/operator/roles/animator.md": {
+      "count": 2,
+      "bytes": 7413
+    },
+    ".claude/skills/operator/roles/character-td.md": {
+      "count": 2,
+      "bytes": 5890
+    },
+    ".claude/skills/operator/roles/content-designer.md": {
+      "count": 1,
+      "bytes": 1240
+    },
+    ".claude/skills/operator/roles/designer.md": {
+      "count": 2,
+      "bytes": 3143
+    },
+    ".claude/skills/operator/roles/game-designer.md": {
+      "count": 1,
+      "bytes": 1312
+    },
+    ".claude/skills/operator/roles/planner.md": {
+      "count": 1,
+      "bytes": 4199
+    },
+    ".claude/skills/operator/roles/playtester.md": {
+      "count": 1,
+      "bytes": 896
+    },
+    ".claude/skills/operator/roles/programmer.md": {
+      "count": 1,
+      "bytes": 4438
+    },
+    ".claude/skills/operator/roles/researcher.md": {
+      "count": 1,
+      "bytes": 2428
+    },
+    ".claude/skills/operator/roles/reviewer.md": {
+      "count": 1,
+      "bytes": 1665
+    }
+  },
   "maxBytes": {
     "global/attempt-guard.mjs": 5120,
     ".claude/skills/operator/roles/project-manager.md": 9216,
@@ -149,6 +247,6 @@
     "global/team-guard.mjs": 64512,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
-    ".claude/skills/operator/gate.md": 44032
+    ".claude/skills/operator/gate.md": 40736
   }
 }
