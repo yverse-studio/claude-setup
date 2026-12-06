@@ -2533,19 +2533,29 @@ test('fail closed: the off switch still works on unreadable input, and an unregi
 })
 
 // #885, gate round 1: the brief lock is set by the start step, a safety check: a crash there blocks the call, on every retry, and never spends the once-marks.
-test('fail closed: a crash while setting the brief lock blocks the first and the second call', () => {
-  const session = `lock-${process.pid}-${Date.now()}`
-  const id = session.replace(/\W/g, '')
-  const lock = join(tmpdir(), `claude-setup-badbrief-${id}`)
-  const dir = mkdtempSync(join(tmpdir(), 'lock-'))
-  const transcript = join(dir, 't.jsonl')
-  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: '<wake reason="spawn">\nRole: Nonsense · Kit: setup · Size: S\n</wake>' } })}\n`)
-  symlinkSync(join(dir, 'missing', 'lock'), lock) // a dangling link: the lock file cannot be written, existsSync still says it is not there
-  const call = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
-    input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
-  })
-  try {
-    for (const n of [1, 2]) { const r = call(); assert.equal(r.status, 2, `call ${n} must be blocked, got ${r.status}: ${r.stderr}`); assert.match(r.stderr, /crashed/) }
-    assert.ok(!existsSync(join(tmpdir(), `claude-setup-start-${id}`)), 'the once-marks wait until the lock is set')
-  } finally { rmSync(lock, { force: true }); rmSync(join(tmpdir(), `claude-setup-card-${id}`), { force: true }); rmSync(join(tmpdir(), `claude-setup-start-${id}`), { force: true }); rmSync(join(tmpdir(), `claude-setup-role-${id}`), { force: true }); rmSync(dir, { recursive: true, force: true }) }
+test('fail closed: a crash while setting the brief lock blocks every retry, a writable lock is set on the retry', () => {
+  const spawnRow = `${JSON.stringify({ type: 'user', message: { role: 'user', content: '<wake reason="spawn">\nRole: Nonsense · Kit: setup · Size: S\n</wake>' } })}\n`
+  // what Claude Code appends after a call this hook blocked: the call, then its error result
+  const blockedRows = (n) => `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `b${n}`, name: 'Bash', input: { command: 'ls' } }] } })}\n${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `b${n}`, is_error: true, content: 'PreToolUse hook error: rule-guard: the pre guard crashed' }] } })}\n`
+  for (const writable of [false, true]) {
+    const session = `lock-${writable}-${process.pid}-${Date.now()}`
+    const id = session.replace(/\W/g, '')
+    const lock = join(tmpdir(), `claude-setup-badbrief-${id}`)
+    const dir = mkdtempSync(join(tmpdir(), 'lock-'))
+    const transcript = join(dir, 't.jsonl')
+    writeFileSync(transcript, spawnRow)
+    if (!writable) symlinkSync(join(dir, 'missing', 'lock'), lock) // a dangling link: the lock file cannot be written, existsSync still says it is not there
+    const call = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
+    })
+    try {
+      for (const n of [1, 2, 3]) {
+        const r = call()
+        assert.equal(r.status, 2, `writable=${writable}, call ${n} must be blocked, got ${r.status}: ${r.stderr}`)
+        if (!writable) { assert.match(r.stderr, /crashed/); assert.ok(!existsSync(join(tmpdir(), `claude-setup-start-${id}`)), 'the once-marks wait until the lock is set') }
+        else assert.ok(existsSync(lock), 'the lock is set')
+        writeFileSync(transcript, readFileSync(transcript, 'utf8') + blockedRows(n)) // the retry sees the blocked call in the transcript
+      }
+    } finally { for (const f of ['badbrief', 'card', 'start', 'role']) rmSync(join(tmpdir(), `claude-setup-${f}-${id}`), { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) }
+  }
 })
