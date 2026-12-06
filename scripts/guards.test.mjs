@@ -2483,14 +2483,43 @@ test('fail closed: installed PreToolUse guards carry onFailure block, no other g
   const { home, settings } = installedHooks()
   try {
     const entries = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, ...x }))))
-    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule|team)-guard\.mjs" pre$/.test(e.command))
-    assert.equal(pre.length, 2, 'rule-guard pre and team-guard pre are installed')
+    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule-guard\.mjs" pre-safety|team-guard\.mjs" pre)$/.test(e.command))
+    assert.equal(pre.length, 2, 'rule-guard pre-safety and team-guard pre are installed (the rule form entry is soft, #876)')
     for (const e of pre) assert.equal(e.onFailure, 'block', `${e.command}: a failed or timed-out PreToolUse guard must block`)
-    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two pre guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
+    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two safety guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
   } finally { rmSync(home, { recursive: true, force: true }) }
   // cloud/setup.sh registers the same two entries with the same field, only for mode pre (text check: the script is not run here)
   const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
-  for (const b of ['team', 'rule']) assert.match(sh, new RegExp(`const ${b} = \\(mode\\) =>[^\\n]*\\.\\.\\.\\(mode === "pre" \\? \\{ onFailure: "block" \\} : \\{\\}\\)`), `cloud/setup.sh ${b} builder`)
+  assert.match(sh, /const team = \(mode\) =>[^\n]*\.\.\.\(mode === "pre" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh team builder')
+  assert.match(sh, /const rule = \(mode\) =>[^\n]*\.\.\.\(mode === "pre-safety" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh rule builder')
+})
+
+// #876: the rule guard's PreToolUse hook is two entries. `pre-safety` fails closed (onFailure block); `pre-form` has no onFailure, so a form fault or a slow form check never stops a call.
+test('split guard (#876): pre-safety crash blocks and refuses a safety call, pre-form crash and a safety call pass, a form refusal comes only from pre-form', () => {
+  const run = (mode, input, env = {}) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', ...env } })
+  assert.equal(run('pre-safety', 'not json {').status, 2, 'a crash in the safety script blocks')
+  assert.equal(run('pre-form', 'not json {').status, 0, 'a crash in the form script lets the call through')
+  const push = { tool_name: 'mcp__github__push_files', tool_input: { owner: 'o', repo: 'r', branch: 'b', message: 'm', files: [{ path: 'game/nacht-03.rpy', content: 'x' }] }, cwd: tmpdir(), session_id: 'split1' }
+  assert.equal(run('pre-safety', push).status, 2, 'neverpush is a safety check')
+  assert.equal(run('pre-form', push).status, 0, 'the form script does not run safety checks')
+  const post = { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'ohne Kaomoji' }, cwd: tmpdir(), session_id: `split2-${process.pid}` }
+  rmSync(join(tmpdir(), `claude-setup-guardlog-split2-${process.pid}.jsonl`), { force: true })
+  assert.equal(run('pre-safety', post).status, 0, 'the kaomoji rule is a form check: the safety script lets it pass')
+  assert.equal(run('pre-form', post).status, 2, 'the form script refuses it')
+})
+
+test('split guard (#876): both modes are installed with the right onFailure', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const entries = (settings.hooks.PreToolUse ?? []).flatMap((h) => h.hooks.map((x) => ({ matcher: h.matcher, ...x })))
+    const safety = entries.filter((e) => /rule-guard\.mjs" pre-safety$/.test(e.command)), form = entries.filter((e) => /rule-guard\.mjs" pre-form$/.test(e.command))
+    assert.equal(safety.length, 1); assert.equal(form.length, 1)
+    assert.equal(safety[0].onFailure, 'block'); assert.equal(form[0].onFailure, undefined, 'a form entry that times out must not block')
+    assert.equal(safety[0].matcher, form[0].matcher, 'same tools')
+    assert.equal(entries.filter((e) => /rule-guard\.mjs" pre$/.test(e.command)).length, 0, 'no single all-in-one entry any more')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
+  assert.match(sh, /pre-safety/); assert.match(sh, /pre-form/)
 })
 
 // #885, gate round 1: bookkeeping after the checks (the Artifact ledger write) is not a check; its failure must not block the call.
