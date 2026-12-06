@@ -1467,6 +1467,7 @@ export function buildCheckProblems(text, list, { isFile = () => false, digest = 
     const [, shot = '', ref = '', sheet = '', verdict = ''] = row
     const noRef = orNone(want)
     if (!shot || !isFile(shot)) out.push(`scene ${name}: screenshot ${shot || '(none)'} is missing or empty`)
+    else if (!noRef && (shot === want || (digest(shot) && digest(shot) === digest(want)))) out.push(`scene ${name}: the screenshot is the Ref itself; take it from the played build`)
     if (ref !== want) out.push(`scene ${name}: Ref ${ref || '(none)'} differs from the list's ${want}`)
     else if (!noRef && !isFile(ref)) out.push(`scene ${name}: Ref ${ref} is missing or empty`)
     if (noRef && orNone(sheet)) { /* no approved picture: nothing to stand beside */ } else if (!sheet || !isFile(sheet)) out.push(`scene ${name}: sheet ${sheet || '(none)'} is missing or empty (the screenshot beside the Ref)`)
@@ -1503,10 +1504,13 @@ const BUILD_ROLES = /^(programmer|animator|character td|playtester|tester)$/i
 export function buildHandInMissing(tool, input = {}, role = '', env = process.env) {
   if (!PREGATE_TOOLS.test(tool) || !BUILD_ROLES.test(String(role).trim())) return null
   const text = String(input.text ?? '')
-  if (!/^\s*Done:/.test(text)) return null
+  if (!DONE.test(text)) return null
   const refs = Array.isArray(input.attached_outputs) ? input.attached_outputs.map((a) => String(a?.ref ?? '')).join('\n') : ''
-  const hay = `${text.replace(/^\s*Build check:.*$/gim, '')}\n${refs}`
-  if (!(/^\s*Build:[ \t]*\S/im.test(text) || /(^|[\s/(\[`'"])builds\/\S/i.test(hay) || /\w\.(zip|apk|exe|app|dmg)\b/i.test(hay))) return null
+  // a web address is never a build (a *.vercel.app preview, a CI page with /builds/); a Build: line counts with an id or a path, not with a status word
+  const hay = `${text.replace(/^[\s>*_-]*Build check:.*$/gim, '')}\n${refs}`.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ')
+  const FILE = /\w\.(zip|apk|exe|app|dmg)(?![\w.\/-])/i
+  const buildLine = hay.match(/^[\s>*_-]*Build:[ \t*_`]*(\S+)/im)?.[1] ?? ''
+  if (!(/^[0-9a-f]{12}\b/i.test(buildLine) || /[\\/]/.test(buildLine) || FILE.test(buildLine) || /(^|[\s(\[`'"])builds[\\/]\S/i.test(hay) || FILE.test(hay))) return null
   const path = text.match(/^\s*Build check:[ \t*_`]*(\S+?)[ \t*_`]*$/im)?.[1]
   const how = 'node scripts/build-check.mjs check <BUILD-CHECK.md> --root <project files folder> --build <build dir> --run'
   if (!path) return `rule-guard: this Done: names a build, so it carries \`Build check: <path>\`: the Playtester (game) or Tester plays the build and writes BUILD-CHECK.md beside it (gate.md, Build check). Check it first: ${how}.`

@@ -68,6 +68,7 @@ test('G4.2 check is green on a full report and RED on each gap', () => {
     ['a missing screenshot', (d) => ({ scenes: [`| market | ${d}/nope.png | market/approval/market.png | ${d}/market-sheet.png | pass |`, `| beach | ${d}/beach.png | none, no approved picture yet | none, no ref to stand beside | pass |`] }), /nope\.png.*missing/],
     ['a sheet equal to the ref', (d) => ({ scenes: [`| market | ${d}/market.png | market/approval/market.png | market/approval/market.png | pass |`, `| beach | ${d}/beach.png | none, no approved picture yet | none, no ref to stand beside | pass |`] }), /sheet.*same file/i],
     ['a Ref that differs from the list', (d) => ({ scenes: [`| market | ${d}/market.png | npc/approval/idle.png | ${d}/market-sheet.png | pass |`, `| beach | ${d}/beach.png | none, no approved picture yet | none, no ref to stand beside | pass |`] }), /market.*Ref.*list/],
+    ['a screenshot that is the Ref', (d) => ({ scenes: [`| market | market/approval/market.png | market/approval/market.png | ${d}/market-sheet.png | pass |`, `| beach | ${d}/beach.png | none, no approved picture yet | none, no ref to stand beside | pass |`] }), /screenshot is the Ref/],
     ['a verdict fail', (d) => ({ scenes: [`| market | ${d}/market.png | market/approval/market.png | ${d}/market-sheet.png | fail |`, `| beach | ${d}/beach.png | none, no approved picture yet | none, no ref to stand beside | pass |`] }), /market.*verdict fail/],
     ['an n/a: row', (d) => ({ rows: [`| OR-01 | n/a: this build has no characters at all | |`, '| OR-02 | pass | OK rows: 2 active, 0 retired |'] }), /OR-01.*n\/a is never allowed in a build report/],
     ['a stale List:', () => ({ listHash: 'deadbeef' }), /older list/],
@@ -139,6 +140,11 @@ test('G4.6 a build hand-in from a builder or Playtester needs a green Build chec
     p.put(`${p.dir}/market.png`, '')
     assert.match(call(`Done: the build is ready\nBuild: ${p.id}\nBuild check: ${p.dir}/BUILD-CHECK.md`), /red/, 'a red report is refused')
     assert.equal(call('Done: https://github.com/yverse-studio/claude-setup/pull/1'), null, 'a PR link passes as on main')
+    assert.equal(call('Done: https://github.com/a/b/pull/3, live at https://myproj.vercel.app and https://x.web.app/'), null, 'a .app host is no build file')
+    assert.equal(call('Done: https://expo.dev/accounts/a/projects/b/builds/abc'), null, 'a /builds/ URL is no build folder')
+    assert.equal(call('Done: PR https://github.com/a/b/pull/3\nBuild: green, tests 40/40'), null, 'a Build: status word is no build')
+    assert.match(call('**Done:** game.zip is ready'), /Build check:/, 'a bold Done: is a hand-in too')
+    assert.match(call('Done: shipped\nBuild: C:\\Studio\\out\\game'), /Build check:/, 'a Build: path counts')
     assert.equal(call(`Done: the build is ready\nBuild: ${p.id}`, 'Reviewer'), null, 'a Reviewer is not checked here (slice 2 holds)')
     assert.equal(call(`working on it, Build: ${p.id}`), null, 'only Done: is a hand-in')
     assert.equal(buildHandInMissing('Bash', { command: 'echo Done: game.zip' }, 'Programmer', env), null)
