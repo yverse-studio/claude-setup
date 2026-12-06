@@ -607,7 +607,7 @@ test('#866 G1.5: stage gate is red on open, fail, a missing evidence file, a wro
 
 test('#866: the report types (build never n/a, code passes eye rows as n/a, plan is a line per row)', () => {
   const eyeNa = ['| OR-01 | n/a: no picture in this result | |']
-  const cmdPass = '| OR-02 | pass | OK rows: 2 active, 0 retired, list x |'
+  const cmdPass = `| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8} |`
   assert.deepEqual(probs(blockOf([...eyeNa, cmdPass]), { stage: 'gate', type: 'code' }), [])
   assert.ok(probs(blockOf([...eyeNa, '| OR-02 | open | |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02/.test(p)))
   assert.ok(probs(blockOf([...eyeNa, '| OR-02 | pass | fine |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02.*OK rows/.test(p)), 'a code PR cmd row quotes the rows --run OK line')
@@ -648,4 +648,38 @@ test('#866 G1.4/G1.5: pregateCheck reads OWNER-REGRESSIONS.md from the first roo
 test('#866 security: a pre-gate Type: wins over a Rows type: line, so a PREGATE.md cannot name itself plan to skip the gate', () => {
   const r = probs(blockOf(['| OR-01 | open | |', '| OR-02 | open | |'], { extra: 'Type: garment\nRows type: plan' }), { stage: 'gate' })
   assert.ok(r.some((x) => /OR-01.*open/.test(x)), JSON.stringify(r))
+})
+
+test('#866 gate r1 F1: a list with no ## Rows section, no header row, or rows outside it is not green', () => {
+  const row = orRow('OR-01')
+  const has = (text, re, msg) => assert.ok(ownerRows(text).problems.some((p) => re.test(p)), `${msg}: ${JSON.stringify(ownerRows(text).problems)}`)
+  has('', /## Rows/, 'empty file')
+  has(`## Owner rows\n${ORH}\n${row}\n`, /## Rows/, 'wrong heading')
+  has(`## Rows\n${row}\n`, /header/i, 'no header row')
+  has(`## Rows\n${ORH}\n### Characters\n${row}\n`, /outside/i, 'a sub-heading hides the rows')
+  assert.deepEqual(ownerRows(`## Rows\n${ORH}\n`).problems, [], 'a header-only list is a fresh list')
+})
+test('#866 gate r1 F2/F6: a huge id gap is one problem fast; a missing first row is seen; Applies takes pre-gate types and build only', () => {
+  const t = Date.now()
+  const r = ownerRows(orList([orRow('OR-01'), orRow('OR-20261110')]))
+  assert.ok(Date.now() - t < 1000 && r.problems.length < 5, `${r.problems.length} problems`)
+  assert.ok(r.problems.some((p) => /missing between OR-01 and OR-20261110/.test(p)))
+  red(orList([orRow('OR-02')]), /OR-01.*missing/, 'first row deleted')
+  red(orList([orRow('OR-01', { applies: 'code, plan' })]), /OR-01.*Applies/, 'applies code')
+})
+test('#866 gate r1 F3: eye evidence is a picture or video file, not any file', () => {
+  const t = new Set(['mira/gate/front.png', 'notes.txt', 'PREGATE.md'])
+  for (const e of ['notes.txt', 'PREGATE.md']) assert.ok(ownerRowProblems(blockOf([`| OR-01 | pass | ${e} |`, '| OR-02 | n/a: only scenes and builds run this command | |']), LISTED, { stage: 'gate', type: 'garment', isFile: (x) => t.has(x) }).some((x) => /OR-01.*picture/.test(x)), e)
+})
+test('#866 gate r1 F4: a code report cannot n/a a cmd: row and must quote the OK rows line of the current list', () => {
+  const eyeNa = '| OR-01 | n/a: no picture in this result | |'
+  const c = (v) => probs(blockOf([eyeNa, v]), { stage: 'gate', type: 'code' })
+  assert.ok(c('| OR-02 | n/a: only scenes and builds run this command | |').some((x) => /OR-02.*cmd/.test(x)))
+  assert.ok(c('| OR-02 | pass | not run, no OK rows line |').some((x) => /OR-02/.test(x)))
+  assert.ok(c('| OR-02 | pass | OK rows: 2 active, 0 retired, list 00000000 |').some((x) => /OR-02/.test(x)), 'another list hash')
+})
+test('#866 gate r1 F5: a command may hold | when written \\|', () => {
+  const r = ownerRows(orList([orRow('OR-01', { check: 'cmd: grep x f \\| wc -l', ref: 'none, number', old: 'none, nothing replaced' })]))
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.active[0].check, 'cmd: grep x f | wc -l')
 })

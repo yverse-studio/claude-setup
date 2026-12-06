@@ -3213,14 +3213,18 @@ export function pregateProblems(text, { stage = 'plan', readDoc = () => null, is
 // #866 The owner regression list (gate.md, Owner regression rows): `OWNER-REGRESSIONS.md` at the project-files root holds one row per owner correction, each with a check.
 // ownerRows parses it and reports shape faults; ownerRowProblems checks a report's `## Owner rows` block against it (pure: the CLI and the hook pass the file side in).
 const OR_TYPES = [...PREGATE_TYPES, 'code', 'plan', 'build']
+const OR_APPLIES = [...PREGATE_TYPES, 'build']   // Applies names the pre-gate types and build; code and plan are report types only
 const OR_COLS = ['ID', 'Date', 'Owner said', 'Source', 'Applies', 'Check', 'Ref', 'Old files', 'Status']
 const orNone = (s) => /^none,\s*\S/i.test(pgNorm(s))
 const orId = (n) => `OR-${String(n).padStart(2, '0')}`
 export function ownerRows(text) {
   text = String(text ?? '').replace(/\r\n/g, '\n')
   const problems = [], count = new Map(), rows = []
-  pgSection(text, 'Rows').filter((r) => !/^id$/i.test(r.cells[0])).forEach((r, i) => {
-    const c = r.cells, id = c[0] || `row ${i + 1}`
+  const section = pgSection(text, 'Rows')
+  if (!/^#{1,6}\s*Rows\b/im.test(text)) problems.push('no `## Rows` section (the list is a table under that heading)')
+  else if (!section.some((r) => /^id$/i.test(r.cells[0]) && r.cells.length === OR_COLS.length)) problems.push(`no header row under ## Rows: | ${OR_COLS.join(' | ')} |`)
+  section.filter((r) => !/^id$/i.test(r.cells[0])).forEach((r, i) => {
+    const c = r.line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => x.replace(/\\\|/g, '|').trim()), id = c[0] || `row ${i + 1}`
     const bad = (why) => problems.push(`${id}: ${why}`)
     if (c.length !== OR_COLS.length) return bad(`${OR_COLS.length} cells needed (${OR_COLS.join(' | ')}), got ${c.length}`)
     const [, date, said, source, applies, check, ref, old, status] = c
@@ -3231,7 +3235,7 @@ export function ownerRows(text) {
     if (pgQuote(said).length < 15) bad('Owner said: his words, 15 characters or more')
     if (!/https?:\/\/\S|cmsg_\w/.test(source)) bad('Source: the link of his message')
     const apps = applies.toLowerCase().split(/[\s,]+/).filter(Boolean)
-    if (!apps.length || (apps.includes('all') ? apps.length > 1 : apps.some((a) => !OR_TYPES.includes(a)))) bad(`Applies: all, or a list of ${OR_TYPES.join(', ')}`)
+    if (!apps.length || (apps.includes('all') ? apps.length > 1 : apps.some((a) => !OR_APPLIES.includes(a)))) bad(`Applies: all, or a list of ${OR_APPLIES.join(', ')}`)
     const kind = check.match(/^(cmd|eye):\s*\S/i)?.[1].toLowerCase()
     if (!kind) bad('Check: `cmd: <command>` or `eye: <what must be seen>`')
     if (kind === 'eye' && !(/(^|\/)approval\//.test(pgPath(ref)) || orNone(ref))) bad('Ref: an approval/ path, or `none, <why>` (an eye: row needs the picture beside it)')
@@ -3243,8 +3247,11 @@ export function ownerRows(text) {
     rows.push({ id: c[0], num, date, said: pgQuote(said), source, applies: apps, check, kind, ref, old, retired, status })
   })
   for (const [n, k] of count) if (k > 1) problems.push(`${orId(n)}: id used twice`)
-  const ids = [...count.keys()].sort((a, b) => a - b)
-  ids.forEach((n, i) => { for (let m = n + 1; i + 1 < ids.length && m < ids[i + 1]; m++) problems.push(`${orId(m)}: missing between ${orId(n)} and ${orId(ids[i + 1])} (a row is never deleted, only he retires one)`) })
+  const outside = text.split('\n').filter((l) => /^\s*\|\s*OR-\d+\s*\|/.test(l)).length - rows.length
+  if (outside > 0) problems.push(`${outside} table row(s) with an OR- id sit outside the parsed \`## Rows\` table (a sub-heading or a second heading hides them)`)
+  const ids = [...count.keys()].sort((a, b) => a - b)   // one problem per gap, never one per missing id (a date as id would be millions)
+  if (ids.length && ids[0] > 1) problems.push(`${orId(1)}${ids[0] > 2 ? ` to ${orId(ids[0] - 1)}` : ''}: missing before ${orId(ids[0])} (a row is never deleted, only he retires one)`)
+  ids.forEach((n, i) => { const next = ids[i + 1]; if (next > n + 1) problems.push(`${orId(n + 1)}${next > n + 2 ? ` to ${orId(next - 1)}` : ''}: missing between ${orId(n)} and ${orId(next)} (a row is never deleted, only he retires one)`) })
   const scenes = pgSection(text, 'Build scenes').filter((r) => !/^scene$/i.test(r.cells[0])).map((r) => ({ scene: r.cells[0], ref: r.cells[1] ?? '' }))
   for (const s of scenes) if (!(/(^|\/)approval\//.test(pgPath(s.ref)) || orNone(s.ref))) problems.push(`scene ${s.scene}: Ref is an approval/ path or \`none, <why>\``)
   const sha8 = createHash('sha256').update(text).digest('hex').slice(0, 8)
@@ -3277,12 +3284,14 @@ export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFi
     const applies = row.applies.includes('all') || row.applies.includes(type)
     if (/^pass$/.test(v)) {
       const e = l.evidence, first = pgPath(e.split(/[\s,]+/)[0])
-      if (row.kind === 'eye' ? !(e && (isFile(pgPath(e)) || isFile(first))) : !e) out.push(`${row.id}: pass needs its evidence (${row.kind === 'eye' ? 'a picture file that exists' : 'the OK line of the command'}), got ${e || '(none)'}`)
-      else if (row.kind === 'cmd' && type === 'code' && !/\bOK rows\b/.test(e)) out.push(`${row.id}: a code result quotes the OK rows line of \`pipeline-gates.mjs rows --run\``)
+      const pic = (f) => /\.(png|jpe?g|webp|gif|webm|mp4)$/i.test(f) && isFile(f)
+      if (row.kind === 'eye' ? !(e && (pic(pgPath(e)) || pic(first))) : !e) out.push(`${row.id}: pass needs its evidence (${row.kind === 'eye' ? 'a picture or video file that exists' : 'the OK line of the command'}), got ${e || '(none)'}`)
+      else if (row.kind === 'cmd' && type === 'code' && !new RegExp(`OK rows: \\d+ active, \\d+ retired, list ${list.sha8}\\b`).test(e)) out.push(`${row.id}: a code result quotes the line \`OK rows: <n> active, <m> retired, list ${list.sha8}\` that \`pipeline-gates.mjs rows --run\` prints for the current list`)
     } else if (/^n\/a:/.test(v)) {
       const why = v.replace(/^n\/a:\s*/, '')
       if (why.length < 10) out.push(`${row.id}: n/a: needs a reason of 10 characters or more`)
       else if (type === 'build') out.push(`${row.id}: n/a is never allowed in a build report; the build shows every row`)
+      else if (type === 'code' && row.kind === 'cmd') out.push(`${row.id}: a code result runs every cmd: row (rows --run); n/a is not allowed for it`)
       else if (applies && !(type === 'code' && row.kind === 'eye')) out.push(`${row.id}: n/a, but this row applies to a ${type} result (Applies: ${row.applies.join(', ')})`)
     } else out.push(`${row.id}: verdict ${l.verdict || '(none)'}; the gate needs pass or n/a: <why>`)
   }

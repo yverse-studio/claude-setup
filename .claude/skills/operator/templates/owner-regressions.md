@@ -1,7 +1,7 @@
 # Owner regressions: <project>
 
 Every correction yskills gave is one row, with a check. Rows only grow: an id is never reused or deleted, and only he retires a row (`retired <link of his message>`).
-Rules and the rows block of a report: `.claude/skills/operator/gate.md`, Owner regression rows. Check the list: `node scripts/pipeline-gates.mjs rows <this file> --run --root <project dir>`.
+Rules and the rows block of a report: `.claude/skills/operator/gate.md`, Owner regression rows. A `|` inside a command is written `\|`. Check the list: `node scripts/pipeline-gates.mjs rows <this file> --run --root <project dir>`.
 
 ## Rows
 | ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |
