@@ -66,11 +66,18 @@ if [ -n "$GUARDS" ] && node "$GUARDS/team-guard.mjs" mirror "$GUARDS"; then MIRR
   T="$(mktemp -d)" RAW="https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global"
   get() { mkdir -p "$(dirname "$T/$1")" && curl -fsSL --retry 2 --max-time 20 -o "$T/$1" "$RAW/$1"; }
   if get team-guard.mjs && LIST="$(TG="$T/team-guard.mjs" node --input-type=module -e 'const t = await import(process.env.TG); console.log([...t.MIRROR_FILES, "hooks/hooks.json", "plugins-refresh.sh", "permissions-sync.sh"].join(" "))')" \
-    && for f in $LIST; do get "$f" || false; done && [ -s "$T/hooks/hooks.json" ] \
+    && { ok=1; for f in $LIST; do get "$f" || { ok=0; break; }; done; [ "$ok" = 1 ]; } && [ -s "$T/hooks/hooks.json" ] \
     && TG="$T/team-guard.mjs" T="$T" CS="$CS" node --input-type=module -e 'const t = await import(process.env.TG); process.exit(t.mirror(process.env.CS, process.env.T) ? 0 : 1)' \
     && cp "$T/plugins-refresh.sh" "$T/permissions-sync.sh" "$CS/"; then
-    MIRROR_OK=1 FALLBACK="$T/hooks/hooks.json" GUARDS="$CS"
-    echo "claude-setup: setup-guards did not install; the guards came from main by HTTPS and their hooks go into settings.json"
+    # Gate round 2: where setup-guards is installed (only its mirror failed) its hooks.json is live and runs this copy, so settings.json
+    # gets no second set of entries; only a missing plugin needs them.
+    if [ -n "$GUARDS" ]; then
+      echo "claude-setup: setup-guards is installed but did not mirror; the guards came from main by HTTPS and its hooks run them"
+    else
+      FALLBACK="$T/hooks/hooks.json"
+      echo "claude-setup: setup-guards did not install; the guards came from main by HTTPS and their hooks go into settings.json"
+    fi
+    MIRROR_OK=1 GUARDS="$CS"
   else
     echo "claude-setup: NO GUARDS: setup-guards did not install or mirror and main's global/ could not be fetched, so no claude-setup hook runs in this environment (tell the coordinator)"
   fi

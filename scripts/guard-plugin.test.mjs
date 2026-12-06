@@ -145,7 +145,9 @@ test('rule-guard refuses a Bash call that runs the mirror by hand', () => {
   // the record the mirror trusts is not edited by hand either (security review, round 2)
   for (const command of ['echo {} > ~/.claude/plugins/installed_plugins.json', 'sed -i s/a/b/ ~/.claude/plugins/installed_plugins.json', 'cat ~/.claude/plugins/installed_plugins.json > /tmp/x; cp /tmp/y ~/.claude/plugins/installed_plugins.json', 'cat ~/.claude/plugins/installed_plugins.json\ncp /tmp/y ~/.claude/plugins/INSTALLED_PLUGINS.json', 'cat $(cp /tmp/y ~/.claude/plugins/installed_plugins.json)'])
     assert.equal(pre(command).status, 2, command)
-  assert.equal(pre('cat ~/.claude/plugins/installed_plugins.json').status, 0, 'a plain read passes')
+  // gate round 2: ordinary work that names the file or the verb passes
+  for (const command of ['cat ~/.claude/plugins/installed_plugins.json', 'grep -n mirror global/team-guard.mjs', 'git commit -m "fix(team-guard): mirror takes the recorded root"', 'git diff origin/main -- global/team-guard.mjs | grep mirror', 'cat ~/.claude/plugins/installed_plugins.json | jq .plugins', 'cat "$HOME/.claude/plugins/installed_plugins.json"', 'git commit -m "docs: name installed_plugins.json"', 'node --test --test-name-pattern "mirror" scripts/guard-plugin.test.mjs', 'gh api repos/o/r/issues/1/comments -f body="team-guard mirror is fixed"', 'jq .plugins ~/.claude/plugins/installed_plugins.json > /tmp/p.json', 'cp ~/.claude/plugins/installed_plugins.json /tmp/backup.json'])
+    assert.equal(pre(command).status, 0, command)
   const write = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre-safety'], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '/root/.claude/plugins/installed_plugins.json', content: '{}' }, session_id: `mirror-w-${process.pid}` }), encoding: 'utf8' })
   assert.equal(write.status, 2)
 })
@@ -232,6 +234,36 @@ test('setup.sh without the plugin installs main\'s guard set by HTTPS and writes
   assert.deepEqual(cmds.filter((h) => h.onFailure === 'block').map((h) => h.command.split(' ').pop()), ['pre', 'pre-safety'], 'the safety entries still fail closed')
   assert.ok(cmds.some((h) => h.command === `bash "${cs}/plugins-refresh.sh"`), 'the plugin root became the installed copy')
   assert.ok(!JSON.stringify(hooksOut).includes('CLAUDE_PLUGIN_ROOT'))
+})
+
+// Gate round 2, point 2: setup-guards installed but its mirror fails: the fallback fills the copy, and the plugin's own hooks.json runs it,
+// so settings.json gets no second set (each hook once).
+test('setup.sh with setup-guards installed but a failed mirror writes no hook entries into settings.json', (t) => {
+  const home = tmp(t), bin = join(home, 'bin'), broken = tmp(t)
+  mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  const file = join(home, '.claude', 'plugins', 'installed_plugins.json')
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\ncase "$*" in *"install setup-guards"*) printf '%s' '${JSON.stringify({ plugins: { 'setup-guards@claude-setup-mods': [{ installPath: broken }] } })}' > "${file}";; esac\nexit 0\n`)
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; else case "$1" in https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/*) url="$1";; esac; shift; fi\ndone\nf="\${url#https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/}"\n[ -n "$url" ] && [ -f "${join(root, 'global')}/$f" ] && cp "${join(root, 'global')}/$f" "$out" || exit 22\n`)
+  for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
+  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /setup-guards is installed but did not mirror/)
+  assert.doesNotMatch(r.stdout, /NO GUARDS|did not install;/)
+  for (const f of MIRROR_FILES) assert.equal(readFileSync(join(home, '.claude/claude-setup', f), 'utf8'), read(`global/${f}`), `${f} installed`)
+  const s = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+  assert.equal(Object.values(s.hooks ?? {}).flat().length, 0, 'the plugin registers the hooks, settings.json adds none')
+})
+
+// Optional point: a guard file that does not download leaves the loop, so no success line is printed.
+test('setup.sh prints NO GUARDS when one file of main\'s set does not download', (t) => {
+  const home = tmp(t), bin = join(home, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in *"install setup-guards"*) exit 1;; esac\nexit 0\n')
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; else case "$1" in https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/*) url="$1";; esac; shift; fi\ndone\nf="\${url#https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/}"\n[ "$f" = permissions-sync.sh ] && exit 22\n[ -n "$url" ] && [ -f "${join(root, 'global')}/$f" ] && cp "${join(root, 'global')}/$f" "$out" || exit 22\n`)
+  for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
+  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /NO GUARDS/)
 })
 
 test('setup.sh says so loudly when setup-guards did not install, and keeps the old hook entries (the only guards left)', (t) => {
