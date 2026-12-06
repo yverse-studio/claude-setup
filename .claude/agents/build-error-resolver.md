@@ -114,7 +114,7 @@ npx eslint . --fix
 
 - Code needs refactoring → leave it, a separate task
 - Architecture changes needed → use `architect`
-- New features required → use `planner`
+- New features required → use the Planner thread
 - Tests failing → use `tdd-guide`
 - Security issues → use `security-reviewer`
 

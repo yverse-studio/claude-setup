@@ -930,7 +930,7 @@ test('team guard: an Agent call cannot run a gate agent below its file model', a
   assert.match(decide('Agent', { subagent_type: 'code-reviewer', model: 'sonnet' }, dirs).block ?? '', /runs on opus/)
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer', model: 'opus' }, dirs).block, undefined)
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer' }, dirs).block, undefined, 'the file model applies')
-  assert.equal(decide('Agent', { subagent_type: 'doc-updater', model: 'sonnet' }, dirs).block, undefined, 'a higher tier passes')
+  assert.equal(decide('Agent', { subagent_type: 'build-error-resolver', model: 'opus' }, dirs).block, undefined, 'a higher tier passes')
   assert.equal(downgraded({ subagent_type: 'architect', model: 'opus' }, dirs), null, 'Opus takes Fable when it is out of credits')
   assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'fable')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'sonnet', prompt: 'yskills named sonnet' }, dirs), null, 'a model yskills named')
@@ -2232,17 +2232,44 @@ test('rule guard: refusing checks have an id and a kind, log one line per refusa
   assert.equal(log.some((l) => GUARD_CHECKS[l.id] === 'safety' && l.outcome === 'cap'), false, 'a safety check is never capped')
   assert.equal(await runChecks([['dupe-check', () => null], ['grill', () => 'second']], { session: `${session}-two` }), 'second', 'a check that passes writes nothing and the chain goes on')
 })
-test('rule guard: decide has one id per rule and the log names it (#878)', async () => {
-  const { decideRule, decide, GUARD_CHECKS } = await import('../global/rule-guard.mjs')
-  const id = (tool, input, env = {}) => decideRule(tool, input, env)?.[0]
-  assert.equal(id('Bash', { command: 'gh pr create -t x -r yskills' }), 'assign-owner')
-  assert.equal(id('Bash', { command: 'git commit -m wip' }), 'commit')
-  assert.equal(id('mcp__hearthbot__post_message', { text: 'x'.repeat(2000) }), 'reply-cap')
-  assert.equal(id('WebFetch', { url: 'https://x' }, { CLAUDE_CODE_REMOTE: 'true' }), 'webfetch')
-  assert.equal(id('Artifact', { type_url: 'u', title: 'x' }), 'artifact')
-  assert.equal(decide('Bash', { command: 'git status' }), null)
-  assert.ok(['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch'].every((k) => GUARD_CHECKS[k] === 'safety'), 'every decide id is a safety check')
-  assert.equal(GUARD_CHECKS.decide, undefined, 'the grab-bag id is gone')
+test('rule guard: decide has one id per rule, the hook runs every id and the log names it (#878)', async () => {
+  const { decideRule, decide, GUARD_CHECKS, DECIDE_IDS, readGuardLog } = await import('../global/rule-guard.mjs')
+  const lib = mkdtempSync(join(tmpdir(), 'decide-layout-'))
+  try {
+    writeFileSync(join(lib, '.layout.json'), JSON.stringify({ why: 'one kind per folder', allow: ['README.md'] }))
+    const cases = {
+      buy: ['Bash', { command: 'curl https://www.amazon.de/gp/cart/view.html' }],
+      layout: ['Write', { file_path: join(lib, 'stray.txt') }],
+      'assign-owner': ['Bash', { command: 'gh pr create -t x -r yskills' }],
+      commit: ['Bash', { command: 'git commit -m wip' }],
+      'reply-cap': ['mcp__hearthbot__post_message', { text: 'x'.repeat(2000) }],
+      reply: ['mcp__hearthbot__post_message', { text: 'Gate 4.2/5 (M, round 2): fail, three fixes open.' }],
+      artifact: ['Artifact', { type_url: 'u', title: 'x' }],
+      browser: ['mcp__Claude_Browser__tabs_context', {}],
+      webfetch: ['WebFetch', { url: 'https://x' }, { CLAUDE_CODE_REMOTE: 'true' }],
+    }
+    assert.deepEqual(Object.keys(cases).sort(), [...DECIDE_IDS].sort(), 'one input per id the hook runs')
+    for (const [id, [tool, input, env]] of Object.entries(cases)) {
+      assert.equal(decideRule(tool, input, env ?? {})?.[0], id, id)
+      assert.equal(GUARD_CHECKS[id], 'safety', `${id} is a safety check`)
+    }
+    assert.equal(decide('Bash', { command: 'git status' }), null)
+    assert.equal(GUARD_CHECKS.decide, undefined, 'the grab-bag id is gone')
+    // Live: the hook's main block runs the id and logs it, in the full hook and in the fail-closed safety script.
+    for (const mode of ['pre', 'pre-safety']) {
+      const session = `decide-${mode}-${process.pid}-${Date.now()}`
+      const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command: 'git commit -m wip' }, cwd: tmpdir() }), env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
+      assert.equal(r.status, 2, `${mode} refuses a non-conventional commit`)
+      assert.deepEqual(readGuardLog(session).map((l) => [l.id, l.outcome]), [['commit', 'block']], `${mode} logs the rule's own id`)
+    }
+    for (const id of DECIDE_IDS.filter((k) => ['browser', 'webfetch', 'artifact'].includes(k))) {
+      const [tool, input, env] = cases[id]
+      const session = `decide-${id}-${process.pid}-${Date.now()}`
+      const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre-safety'], { input: JSON.stringify({ session_id: session, tool_name: tool, tool_input: input, cwd: tmpdir() }), env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_CODE_REMOTE: env?.CLAUDE_CODE_REMOTE ?? '' }, encoding: 'utf8' })
+      assert.equal(r.status, 2, `${id} is refused by the live safety script`)
+      assert.equal(readGuardLog(session)[0]?.id, id, `${id} logs under its own id`)
+    }
+  } finally { rmSync(lib, { recursive: true, force: true }) }
 })
 test('rule guard: the pre hook logs a refusal with its check id and passes the third identical form refusal (live process)', () => {
   const session = `cap-live-${process.pid}-${Date.now()}`
