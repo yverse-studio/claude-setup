@@ -48,7 +48,7 @@ test('G2.3: a newer Plan line (a BRIEF-FIX relay comes first in the text) lifts 
 
 test('G2.4: an issue, a card link and a plan file with an item id start; a laptop path starts with a note; M24 alone locks', async () => {
   for (const ok of ['#689', 'yverse-studio/claude-setup#689', '[card](#cmsg_01ABCDEFGH)', 'https://example.com/p', 'PLAN.json M24']) assert.ok(!locked(await check(ok)), ok)
-  const laptop = await check('C:\\Studio\\plans\\x.md')
+  const laptop = await check('C:\\Studio\\plans\\x.md') // path-lint: fixture
   assert.ok(!locked(laptop) && /Plan check: the Plan line names a laptop path/.test(laptop), laptop)
   const bare = await check('M24')
   assert.ok(locked(bare) && /Plan is there but not in the asked form/.test(bare), bare)
@@ -87,7 +87,7 @@ test('planAbsent: injected lookups, at most 40 folders per root, a drive path an
   assert.equal(planAbsent('Plan: a.md', '/c', exists, () => dirs, ['/r']), null, 'found under the 40th folder of a root')
   assert.equal(planAbsent('Plan: a.md', '/r', exists, () => dirs, []), null)
   assert.equal(planAbsent('Plan: a.md', '/c', (p) => p === '/c/d40/a.md', () => dirs, []), 'a.md', 'the 41st folder is not read')
-  assert.equal(planAbsent('Plan: C:\\Studio\\x.md', '/c', () => false, () => [], []), null)
+  assert.equal(planAbsent('Plan: C:\\Stu'dio\\x.md', '/c', () => false, () => [], []), null) // path-lint: fixture
   assert.equal(planAbsent('Plan: https://x.y/z.md', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: #12', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: `/abs/p_x.md`', '/c', () => false, () => [], []), '/abs/p_x.md', 'backticks go, the underscore stays')

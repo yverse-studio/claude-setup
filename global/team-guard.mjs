@@ -335,31 +335,21 @@ const itemFreeText = (p) => /^[ \t>-]*Item:[ \t]*[^<\s][^<\n]*$/im.test(p) && !I
 export const TARGET_FILE = /^[ \t>-]*Target image:[ \t]*[^<\n]*(?<![\w-])(?:approval|reference)[\\/][^\s<>()]*\.(?:png|jpe?g|webp|gif|pdf|mp4|webm)(?=[\s),;]|\.?\s|\.?$)/im
 export const TARGET_NA = /^[ \t>-]*Target image:[ \t]*n\/a[ \t]+\S[^\n]{9,}$/im
 const targetNa = (plain) => /^[ \t>-]*Role:[ \t]*Programmer\b/im.test(plain) && TARGET_NA.test(plain)
-// #714 (failed-starts plan, slice 2): a builder at size M or L names the senior's plan as a reference, not a word (`Plan: later` started a thread with no plan, CompanyXY 2026-11-16).
-// A reference is a file (.md, .json), an issue (`#n`, `owner/repo#n`), a link (https, #cmsg_) or a laptop path (drive letter). The newest Plan line comes first in the text a hook reads.
+// #714: an M or L builder's Plan line is a reference (file .md/.json, issue, link, laptop path), never a word; planAbsent finds the file as given, under cwd, under the project
+// files and one folder below each (40 folders, one listing per root, #608). null: found, laptop path, no file. An absolute path is looked up as given.
 export const PLAN_BUILDER_ROLES = ['Programmer', 'Designer', 'Animator', 'Character TD', 'Story Writer', 'Game Designer', 'Content Designer', 'Sound Designer']
 const PLAN_REF = /\.(?:md|json)\b|(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|https?:\/\/|#cmsg_?[A-Za-z0-9]{6,}|^[A-Za-z]:[\\/]/i
 const planLine = (plain) => plain.match(/^[ \t>-]*Plan:[ \t]*([^\n]*)/im)?.[1] ?? ''
 export const needsPlanRef = (plain) => PLAN_BUILDER_ROLES.some((r) => new RegExp(`^[ \\t>-]*Role:[ \\t]*${r}\\b`, 'im').test(plain)) && /\bSize:[ \t]*[ML]\b/i.test(plain)
-// The file the Plan line names, when it is on no place this machine reads: as given, under cwd, under the project files, and one folder level below cwd and below the project files
-// (a thread starts in /home/user with the repo one level down; each project has its own folder). One listing per root, 40 folders at most, no deep walk (the prompt hook has 5 s, #608).
-// Returns the path when it is nowhere, null when it is found, is a laptop path (drive letter) or no file (issue, link, card). An absolute POSIX path is looked up as given.
-// Read as targetAbsent reads its Target image: only `*` and backticks removed, bare or inside a Markdown link; `_` stays.
 export const projectFileRoots = (env = process.env) => (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES ? [] : [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter(Boolean))
 export function planAbsent(brief, cwd, exists = existsSync, list = readdirSync, roots = projectFileRoots()) {
   const path = planLine(String(brief).replace(/[*`]/g, '')).match(/[^\s<>()[\]"']*\.(?:md|json)\b/i)?.[0]
   if (!path || /^\w+:\/\//.test(path) || /^[A-Za-z]:[\\/]/.test(path)) return null
   if (path.startsWith('/')) return exists(path) ? null : path
   const bases = [cwd, ...roots]
-  if (bases.some((b) => exists(join(b, path)))) return null
-  for (const b of bases) {
-    let dirs = []
-    try { dirs = list(b, { withFileTypes: true }).filter((d) => d.isDirectory?.()).slice(0, 40) } catch { /* no such root */ }
-    if (dirs.some((d) => exists(join(b, d.name, path)))) return null
-  }
-  return path
+  const sub = (b) => { try { return list(b, { withFileTypes: true }).filter((d) => d.isDirectory?.()).slice(0, 40) } catch { return [] } }
+  return bases.some((b) => exists(join(b, path)) || sub(b).some((d) => exists(join(b, d.name, path)))) ? null : path
 }
-// The refusal line of a plan that is nowhere; the hook and `team-guard.mjs check` print the same text.
 export const planGap = (path, cwd) => `Plan names ${path}, which is not under ${cwd}, /mnt/project-files/ or one folder below them: the senior (Planner) writes the plan first. Copy the plan to /mnt/project-files/<project>/plans/ or name its issue or card.`
 const sizeCls = (plain) => (small(plain) ? 'recoverable' : 'judgment')
 export const BRIEF_FIELDS = [
