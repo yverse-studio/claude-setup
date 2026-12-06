@@ -134,7 +134,7 @@ The company. Runs as: where the role lives. Model: the tier (the id is in the Mo
 | Audio ([`audio.md`](../.claude/skills/operator/roles/audio.md)) | how a game sounds, licence-clean and small | after the Game Designer's doc; a PR with a new sound moment | subagent of the Game Designer | Sonnet |
 | Sound Designer ([`sound-designer.md`](../.claude/skills/operator/roles/sound-designer.md)) | builds and mixes all sound | picture locked; new scene or cut | a thread | Sonnet |
 | Analytics ([`analytics.md`](../.claude/skills/operator/roles/analytics.md)) | what is measured and why, the weekly numbers line | step 4 of a site, app or game; a PR with a new user action | subagent of the Planner | Sonnet |
-| Animator ([`animator.md`](../.claude/skills/operator/roles/animator.md)) | poses and animates frozen rigged figures: key poses, loops, scene clips, contact; runs the fixed check script and hands strip and numbers to the gate | size M or L of a `game` or `story` scene or clip, after the models are frozen | a thread `Animator · <scene>`; `animator` agent file | Sonnet for given numbers; Opus for posing, IK, scene systems |
+| Animator ([`animator.md`](../.claude/skills/operator/roles/animator.md)) | poses and animates frozen rigged figures: key poses, loops, scene clips, contact; runs fixed check script and hands strip and numbers to the gate | size M or L of a `game` or `story` scene or clip, after the models are frozen | a thread `Animator · <scene>`; `animator` agent file | Sonnet for given numbers; Opus for posing, IK, scene systems |
 | Programmer ([`programmer.md`](../.claude/skills/operator/roles/programmer.md)) | one slice or fix as one PR, tests first, green CI; runs the S and M gate ([`gate.md`](../.claude/skills/operator/gate.md)) | every size, step 5 | a fresh thread per slice or PR (follow-ups on its PR go to it), max three at once; at M and L the lead of Sonnet subagents | Sonnet at S; the lead at M is Opus, on L or when hard Fable (Sonnet only as its subagent, or with a why in the brief) |
 | Tester ([`tester.md`](../.claude/skills/operator/roles/tester.md)) | QA: the gate, grades the preview against the criteria; never built it | step 6 | a thread at size L (`gate.md`, Gate size) | Opus |
 | Reviewer ([`reviewer.md`](../.claude/skills/operator/roles/reviewer.md)) | reads the diff for bugs, mess, missing tests | every gate | subagent of the gate, or a thread (any kit) | Fable; Opus when Fable is unavailable |
@@ -240,22 +240,21 @@ thread as long memory) and "waiting costs no tokens" (unproven; an idle thread r
 
 ## Who checks
 
-Only the gate and yskills look at work and judge it (yskills 2026-11-11: "ich und gate gaten der rest
-macht einfach"). The gate works from fixed analysis scripts and their numbers, then looks. Every other
-role executes its brief and runs the fixed script its playbook names; it gives no verdict on images, content or quality, its own or another thread's, and adds no check of its own. A builder of an asset or a scene looks at its own previews to iterate (change, look, change) and scores itself against the gate's rubric; that self-score, at 4.8 or more, is its ticket to the gate and not a verdict (yskills 2026-11-15; replaces "does not open" of 2026-11-11). [guard: hook global/rule-guard.mjs]
+Only the gate and yskills judge work, from fixed analysis scripts and their numbers, then the look. Every other role runs its brief and the script its playbook names; it gives no verdict on images, content or quality, its own or another's, and adds no check. A builder iterates on its own previews and scores itself against the gate's rubric; a self-score of 4.8 or more is its ticket to the gate, not a verdict. [guard: hook global/rule-guard.mjs]
 
-- Project Manager: routes and relays; checks that a file or link exists, never what it shows.
-- Planner: thinks the plan through (grill, stress test); judges no built work.
-- Researcher: reports sources as read; judges no built work.
-- Archivist: documents what passed the gate; reviews nothing.
-- Designer: makes the direction and drafts for yskills' vote; a UI PR is judged by the gate's `design-critic`.
-- Content Designer, Game Designer, Audio, Sound Designer, Analytics, Marketer: write or build their part; the gate checks it.
-- Animator: builds, loops on its own previews to a self-score of 4.8, runs the fixed check script, hands the pre-gate file, strip and numbers to the gate.
-- Story Writer: writes and runs the lint; the Story Editor is its gate.
-- Character TD: fits, loops on its own previews to a self-score of 4.8, runs the check scripts, hands the pre-gate file, numbers and sheets to the gate.
-- Programmer: builds and runs the tests (numbers); the look is the gate's.
-- Tester, Reviewer, Security, Playtester, Legal (its pass or fail on the preview), Evaluator, Story Editor: these are the gate.
-- Film and Social teams: makers make; only the Critic and the Hook Checker grade.
+| Role | Decides alone | Never (hands to) |
+|---|---|---|
+| Project Manager | what starts and in which order; relays; that a file or link exists | plans, builds, judges, reads what it shows |
+| Planner | the plan, once (grill, stress test); a gated plan's change returns as `Plan change:` | builds, judges |
+| Researcher | sources, as read | judges built work |
+| Archivist | what the gate passed, documented | reviews |
+| Designer | direction, drafts for his vote | judges a UI PR (`design-critic`) |
+| Content Designer, Game Designer, Audio, Sound Designer, Analytics, Marketer | their part; reversible details in one line | re-plans; checks it (gate) |
+| Animator, Character TD | method, own previews, self-score 4.8, fixed check script; reversible details in one line | re-plans; a verdict (pre-gate file, strip or sheets, numbers go to the gate) |
+| Story Writer | text, lint; reversible details in one line | re-plans; grades it (Story Editor) |
+| Programmer | how to build, every reversible detail of its item in one line; tests | re-plans; judges the look (gate) |
+| Producer, Writer, Director, Sound, Editor, Motion, Social Lead, Scout, Community, Partnerships, Caption Writer, Publisher, Analyst | their part; reversible details in one line | re-plan; grade (Critic, Hook Checker) |
+| Tester, Reviewer, Security, Playtester, Legal, Evaluator, Critic, Hook Checker, Story Editor | pass or fail (Legal: on the preview): the gate | build |
 
 ## Models for tasks that are not a role
 
