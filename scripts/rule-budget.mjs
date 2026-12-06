@@ -81,17 +81,26 @@ export const measureRepo = (root = here) => {
   const guardOk = (kind, target) => kind === 'deny' ? (perm.deny ?? []).includes(target) : kind === 'ask' ? (perm.ask ?? []).includes(target) : existsSync(join(root, target))
   return measure(budgetFiles(root).map((f) => [f, readFileSync(join(root, f), 'utf8')]), guardOk)
 }
+// #877: byte budget for the guards and the three big boot docs. A budget is the frozen size rounded up to 1 KB; a guard
+// script without one fails, so a new guard has to say what it costs. Raise a budget only on purpose: --freeze.
+export const BYTE_FILES = (root = here) => [...readdirSync(join(root, 'global')).filter((f) => f.endsWith('.mjs')).map((f) => `global/${f}`), 'docs/TEAMS.md', 'docs/MAP.md', '.claude/skills/operator/gate.md']
+export const byteSizes = (root = here) => Object.fromEntries(BYTE_FILES(root).map((f) => [f, statSync(join(root, f)).size]))
+export const byteProblems = (sizes, baseline) => {
+  if (!baseline.maxBytes) return []
+  return Object.entries(sizes).flatMap(([f, n]) => baseline.maxBytes[f] === undefined ? [`${f} has no byte budget (config/rule-budget.json maxBytes): run \`node scripts/rule-budget.mjs --freeze\` on purpose`]
+    : n > baseline.maxBytes[f] ? [`${f} is ${n} bytes, budget ${baseline.maxBytes[f]} (config/rule-budget.json): cut it back or move detail to its one home (docs/MAP.md); raise the budget only on purpose with --freeze`] : [])
+}
 export const BASELINE = join(here, 'config/rule-budget.json')
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const m = measureRepo()
   if (process.argv.includes('--freeze')) {
     const was = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : {}
-    writeFileSync(BASELINE, `${JSON.stringify({ ...(was.claudeMdMaxBytes === undefined ? {} : { claudeMdMaxBytes: was.claudeMdMaxBytes }), perFile: m.perFile, wide: m.wide, ...(was.topics === undefined ? {} : { topics: was.topics }), ...(was.topicAllow === undefined ? {} : { topicAllow: was.topicAllow }) }, null, 2)}\n`)
+    writeFileSync(BASELINE, `${JSON.stringify({ ...(was.claudeMdMaxBytes === undefined ? {} : { claudeMdMaxBytes: was.claudeMdMaxBytes }), perFile: m.perFile, wide: m.wide, maxBytes: Object.fromEntries(Object.entries(byteSizes()).map(([f, n]) => [f, Math.ceil(n / 1024) * 1024])), ...(was.topics === undefined ? {} : { topics: was.topics }), ...(was.topicAllow === undefined ? {} : { topicAllow: was.topicAllow }) }, null, 2)}\n`)
     console.log(`rule budget frozen: ${m.total} unguarded rule lines in ${Object.keys(m.perFile).length} files`)
   } else {
     const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : { perFile: {} }
-    const problems = [...compare(m, baseline), ...capProblems(readFileSync(join(here, 'CLAUDE.md'), 'utf8'), baseline)]
+    const problems = [...compare(m, baseline), ...capProblems(readFileSync(join(here, 'CLAUDE.md'), 'utf8'), baseline), ...byteProblems(byteSizes(), baseline)]
     console.log(`rule budget: ${m.total} unguarded rule lines (baseline ${Object.values(baseline.perFile).reduce((a, n) => a + n, 0)}) in ${Object.keys(m.perFile).length} files`)
     if (problems.length) { console.error(problems.map((p) => `x ${p}`).join('\n')); process.exit(1) }
   }
