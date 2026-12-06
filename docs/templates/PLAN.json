@@ -4,7 +4,7 @@
   "items": [
     { "id": "M1", "title": "Shop checkout", "status": "done", "owner": "[Programmer · checkout](#cmsg_x)", "evidence": "https://github.com/yverse-studio/example/pull/14" },
     { "id": "M2", "title": "Play listing", "status": "doing", "owner": "[Programmer · store](#cmsg_y)" },
-    { "id": "M3", "title": "Domain", "status": "wartet", "owner": "yskills", "waits_on": "his hands, asked 2026-10-20" },
+    { "id": "M3", "title": "Domain", "status": "wartet", "owner": "yskills", "waits_on": "his hands, asked 2026-10-20", "waits_owner": "yskills", "fallback": "none, only he can buy the domain", "waits_since": "2026-10-20T08:00Z" },
     { "id": "M4", "title": "Launch video", "status": "todo", "next": "after M2" }
   ],
   "decisions": ["2026-11-12 yskills: the plan lives in PLAN.json, threads write it"]
