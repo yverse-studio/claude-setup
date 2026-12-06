@@ -3255,7 +3255,8 @@ export function ownerRows(text) {
 export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFile = () => false } = {}) {
   report = String(report ?? '')
   const out = []
-  type = String(type || pgField(report, 'Rows type') || pgField(report, 'Type') || '').toLowerCase()
+  const own = String(pgField(report, 'Type') ?? '').toLowerCase()
+  type = String(type || (PREGATE_TYPES.includes(own) ? own : pgField(report, 'Rows type') || own) || '').toLowerCase()   // a pre-gate Type: wins: a report cannot name itself plan or code to skip the gate stage
   const planLevel = stage === 'plan' || type === 'plan'
   if (!planLevel && !OR_TYPES.includes(type)) return [`type: name the report type, a line \`Rows type: ${['code', 'plan', 'build'].join('|')}\` or a pre-gate Type: (${PREGATE_TYPES.join(', ')})`]
   const have = pgField(report, 'List')?.toLowerCase().match(/[0-9a-f]{8}/)?.[0]

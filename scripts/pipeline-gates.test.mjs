@@ -644,3 +644,8 @@ test('#866 G1.4/G1.5: pregateCheck reads OWNER-REGRESSIONS.md from the first roo
     assert.match(r.stdout, /^OK pregate plan \(no OWNER-REGRESSIONS\.md\)$/m, r.stdout)
   } finally { q.done() }
 })
+
+test('#866 security: a pre-gate Type: wins over a Rows type: line, so a PREGATE.md cannot name itself plan to skip the gate', () => {
+  const r = probs(blockOf(['| OR-01 | open | |', '| OR-02 | open | |'], { extra: 'Type: garment\nRows type: plan' }), { stage: 'gate' })
+  assert.ok(r.some((x) => /OR-01.*open/.test(x)), JSON.stringify(r))
+})
