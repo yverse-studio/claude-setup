@@ -87,18 +87,18 @@ test('agents-sync: a failing copy exits 0 with one line', (t) => {
   assert.equal(r.out.trim().split('\n').length, 1); assert.match(r.out, /agent sync failed/)
 })
 
-test('agents-sync: scripts/check.mjs fails when the heredoc in cloud/setup.sh drifts from global/agents-sync.sh', (t) => {
+test('agents-sync: scripts/check.mjs fails when cloud/setup.sh holds a heredoc copy of global/agents-sync.sh', (t) => {
   const d = mkdtempSync(join(tmpdir(), 'agsync-check-'))
   t.after(() => rmSync(d, { recursive: true, force: true }))
   cpSync(repo, d, { recursive: true, verbatimSymlinks: true, filter: (x) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(x) })
   const check = () => { const r = spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr } }
   assert.equal(check().status, 0, 'the clean copy passes')
   const f = join(d, 'cloud/setup.sh'), sh = readFileSync(f, 'utf8')
-  assert.match(sh, /<<'AGENTSYNC'/)
-  writeFileSync(f, sh.replace(/(<<'AGENTSYNC'\n)/, '$1# drift\n'))
+  assert.doesNotMatch(sh, /<<'[A-Z]+'/, 'the script holds no heredoc')
+  writeFileSync(f, `${sh}\ncat > "$HOME/.claude/claude-setup/agents-sync.sh" <<'AGENTSYNC'\n${readFileSync(script, 'utf8')}AGENTSYNC\n`)
   const r = check()
   assert.equal(r.status, 1)
-  assert.match(r.out, /cloud\/setup\.sh agents sync differs from global\/agents-sync\.sh/)
+  assert.match(r.out, /cloud\/setup\.sh holds a heredoc copy/)
 })
 
 test('agents-sync: a failed copy of one file does not stop the others, and the next run finishes it (#750 gate)', (t) => {
@@ -157,14 +157,14 @@ test('agents-sync: a dangling symlink at the destination counts as a person\'s o
   assert.equal(readFileSync(s.man, 'utf8'), 'evaluator.md\n')
 })
 
-test('agents-sync: cloud/setup.sh runs the script at the build, after the heredoc and after the marketplace add (#750 gate)', () => {
+test('agents-sync: cloud/setup.sh runs the script from the mirror at the build, after the mirror step and after the marketplace add (#750 gate)', () => {
   const lines = readFileSync(join(repo, 'cloud/setup.sh'), 'utf8').split('\n')
   const at = (f) => lines.findIndex(f)
-  const run = at((l) => /^bash "\$HOME\/\.claude\/claude-setup\/agents-sync\.sh"/.test(l))
-  const end = at((l) => l === 'AGENTSYNC')
+  const run = at((l) => /bash "\$CS\/agents-sync\.sh"/.test(l))
+  const mirror = at((l) => l.includes('team-guard.mjs" mirror "$GUARDS"'))
   const market = at((l) => l.includes('claude plugin marketplace add yverse-studio/claude-setup'))
-  assert.ok(run > -1 && end > -1 && market > -1)
-  assert.ok(run > end && run > market)
+  assert.ok(run > -1 && mirror > -1 && market > -1)
+  assert.ok(run > mirror && run > market)
 })
 
 test('agents-sync: a run really killed in the copy loop has claimed every name, so the next run updates the copied file (#807)', (t) => {

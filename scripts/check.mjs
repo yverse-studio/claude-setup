@@ -74,33 +74,14 @@ if (plugins) {
   if (!uninstall || !retired.every((id) => uninstall.includes(id))) errors.push('cloud/setup.sh does not uninstall every official retired plugin in config/plugins.json')
   if (!readFileSync(join(root, 'cloud/bootstrap.sh'), 'utf8').includes('yverse-studio/claude-setup/main/cloud/setup.sh')) errors.push('cloud/bootstrap.sh must fetch cloud/setup.sh from main')
   for (const m of plugins.marketplaces) if (!sh.includes(`marketplace add ${m.source}`)) errors.push(`cloud/setup.sh does not add marketplace ${m.source}`)
-  const inlined = sh.match(/<<'GUARD'\r?\n([\s\S]*?)\r?\nGUARD\r?\n/)?.[1]
 // #478 gate round 1: boot files belong in the installed copy (~/.claude/claude-setup), never in the repo's global/ folder.
 for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (existsSync(join(root, 'global', f))) errors.push(`global/${f}: a boot file copy in the repo; it belongs only in ~/.claude/claude-setup (delete it)`)
-  if (inlined?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/context-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh context guard differs from global/context-guard.mjs')
-  const plugref = sh.match(/<<'PLUGREF'\r?\n([\s\S]*?)\r?\nPLUGREF\r?\n/)?.[1]
-  if (plugref?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/plugins-refresh.sh'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh plugin refresh differs from global/plugins-refresh.sh (node scripts/sync-cloud-setup.mjs)')
-  const agentsync = sh.match(/<<'AGENTSYNC'\r?\n([\s\S]*?)\r?\nAGENTSYNC\r?\n/)?.[1]
-  if (agentsync?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/agents-sync.sh'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh agents sync differs from global/agents-sync.sh (node scripts/sync-cloud-setup.mjs)')
-  const compact = sh.match(/<<'COMPACT'\r?\n([\s\S]*?)\r?\nCOMPACT\r?\n/)?.[1]
-  if (compact?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/compact-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh compact guard differs from global/compact-guard.mjs')
-  const prepush = sh.match(/<<'PREPUSH'\r?\n([\s\S]*?)\r?\nPREPUSH\r?\n/)?.[1]
-  if (prepush?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/git-hooks/pre-push'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh pre-push hook differs from global/git-hooks/pre-push')
-  const attempt = sh.match(/<<'ATTEMPT'\r?\n([\s\S]*?)\r?\nATTEMPT\r?\n/)?.[1]
-  if (attempt?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/attempt-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh attempt guard differs from global/attempt-guard.mjs')
-  const ruleGuard = sh.match(/<<'RULE'\r?\n([\s\S]*?)\r?\nRULE\r?\n/)?.[1]
-  if (ruleGuard?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/rule-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh rule guard differs from global/rule-guard.mjs')
-  const gateRounds = sh.match(/<<'GATE'\r?\n([\s\S]*?)\r?\nGATE\r?\n/)?.[1]
-  if (gateRounds?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/gate-rounds.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh gate rounds differs from global/gate-rounds.mjs')
-  const cardRender = sh.match(/<<'CARD'\r?\n([\s\S]*?)\r?\nCARD\r?\n/)?.[1]
-  if (cardRender?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/card-render.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh card renderer differs from global/card-render.mjs')
-  const team = sh.match(/<<'TEAM'\r?\n([\s\S]*?)\r?\nTEAM\r?\n/)?.[1]
-  if (team?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/team-guard.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh team guard differs from global/team-guard.mjs')
-  const overrides = sh.match(/<<'OVERRIDES'\r?\n([\s\S]*?)\r?\nOVERRIDES\r?\n/)?.[1]
-  if (overrides?.replace(/\r/g, '').trim() !== readFileSync(join(root, 'global/skill-overrides.mjs'), 'utf8').replace(/\r/g, '').trim()) errors.push('cloud/setup.sh skill overrides script differs from global/skill-overrides.mjs')
+  // #880: the guards ship as the setup-guards plugin (global/, hooks in global/hooks/hooks.json); setup.sh holds no copy of them.
+  if (Buffer.byteLength(sh) >= 20000) errors.push(`cloud/setup.sh is ${Buffer.byteLength(sh)} bytes, over 20,000: guard code belongs in global/ (the setup-guards plugin), not in the script`)
+  if (/<<'[A-Z]+'/.test(sh)) errors.push('cloud/setup.sh holds a heredoc copy; ship the file in global/ (the setup-guards plugin) and let the mirror install it')
   // #752: the skills both plugins ship are hidden as project copies; the list comes from the mods dirs, never typed by hand.
   const wantDoubled = doubledSkills(root), haveDoubled = listedDoubled(sh)
-  for (const p of PLUGINS) if (wantDoubled[p].join() !== haveDoubled[p].join()) errors.push(`cloud/setup.sh doubled-skills list for ${p} differs from mods/${p}/skills (node scripts/sync-cloud-setup.mjs)`)
+  for (const p of PLUGINS) if (wantDoubled[p].join() !== haveDoubled[p].join()) errors.push(`cloud/setup.sh doubled-skills list for ${p} differs from mods/${p}/skills (node scripts/guard-set.mjs)`)
 }
 
 // Own skills and agents (the ECC subset is vendored and never hand-edited). A long description gets
@@ -200,7 +181,7 @@ const walk = (d) => readdirSync(join(root, d)).flatMap((n) => {
   }
   const setupSh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
   for (const m of mods?.plugins ?? []) if (m.name.startsWith('setup-') && !setupSh.includes(`plugin install ${m.name}@claude-setup-mods`)) errors.push(`cloud/setup.sh does not install plugin ${m.name}`)
-  for (const [file, text] of [['cloud/setup.sh', setupSh], ['install.mjs', readFileSync(join(root, 'install.mjs'), 'utf8')]]) if (!text.includes('|propose_skills|')) errors.push(`${file}: the rule-guard PreToolUse matcher must include propose_skills`)
+  for (const [file, text] of [['global/hooks/hooks.json', readFileSync(join(root, 'global/hooks/hooks.json'), 'utf8')], ['install.mjs', readFileSync(join(root, 'install.mjs'), 'utf8')]]) if (!text.includes('|propose_skills|')) errors.push(`${file}: the rule-guard PreToolUse matcher must include propose_skills`)
   for (const m of mods?.plugins ?? []) if (m.name.startsWith('setup-') && json(join(m.source, '.claude-plugin/plugin.json'))?.version) errors.push(`${m.source}: plugin.json must not set version (the cache is then keyed by commit; a fixed version would never update)`)
 }
 

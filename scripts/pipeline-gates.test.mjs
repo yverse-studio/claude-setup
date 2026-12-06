@@ -501,8 +501,10 @@ test('#689 gate round 1: Docs: reads a comma list, bullets and plain path lines,
 
 test('#689 gate round 1: every tool the hook checks is in the installed PreToolUse matcher, and the process refuses a Character TD hand-in', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-  for (const f of ['install.mjs', 'cloud/setup.sh']) {
-    const m = readFileSync(join(root, f), 'utf8').match(/RULE_PRE = ['"]([^'"]*propose_skills)['"]/)?.[1] ?? '' // the rule-guard entry (#876: one matcher shared by the safety and the form entry)
+  const hooks = JSON.parse(readFileSync(join(root, 'global/hooks/hooks.json'), 'utf8')).hooks.PreToolUse
+  const cloud = hooks.find((h) => h.hooks.some((c) => /rule-guard\.mjs" pre-safety$/.test(c.command)))?.matcher ?? '' // #880: the plugin's rule-guard entry
+  for (const f of ['install.mjs', 'global/hooks/hooks.json']) {
+    const m = f === 'install.mjs' ? readFileSync(join(root, f), 'utf8').match(/RULE_PRE = ['"]([^'"]*propose_skills)['"]/)?.[1] ?? '' : cloud // the rule-guard entry (#876: one matcher shared by the safety and the form entry)
     for (const t of PREGATE_TOOL_NAMES) assert.ok(m.split('|').includes(t), `${f}: matcher lacks ${t}`)
   }
   const p = pgProject({ list: LIST })

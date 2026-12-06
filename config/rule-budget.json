@@ -154,7 +154,7 @@
     },
     "docs/WORKFLOW.md": {
       "count": 1,
-      "bytes": 871
+      "bytes": 862
     },
     "docs/character-workflow.md": {
       "count": 2,
@@ -182,7 +182,7 @@
     },
     "docs/tech-traps.md": {
       "count": 1,
-      "bytes": 2682
+      "bytes": 2680
     },
     ".claude/skills/operator/SKILL.md": {
       "count": 1,
@@ -239,12 +239,12 @@
     "global/card-render.mjs": 33866,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
-    "global/gate-rounds.mjs": 56320,
+    "global/gate-rounds.mjs": 57344,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 186468,
+    "global/rule-guard.mjs": 187392,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
-    "global/team-guard.mjs": 66945,
+    "global/team-guard.mjs": 69632,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
     ".claude/skills/operator/gate.md": 40736

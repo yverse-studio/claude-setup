@@ -128,6 +128,6 @@ After a root move, the cloud copy of the entry file is regenerated or marked as 
 | Snapshot config (K2), `tidy_check.py` (hub-link exception), the `new.py` templates (`footage` kind; `video` with `gen/ edit/ render/`) | laptop lane, same freeze |
 | Flamenco (storage, `cxy_script_job.js`, worker config), the scene generator and `md2rpy` config, `tools/BLENDER_EXE.txt`, Desktop shortcuts, Windows scheduled tasks | laptop lane, same freeze |
 | `START.md`, `AGENTS.md`, every `README.md`, `_claude/_queue/WHO.md`, `docs/handoff/*` | text, relative to the root |
-| claude-setup: this page, `docs/MAP.md`, `AGENTS.md`, `global/rule-guard.mjs` and its copy in `cloud/setup.sh`, `scripts/guards.test.mjs`, `scripts/blender/*`, `scripts/cxy/*`, skills and docs that name a folder | one PR per path change; the lint keeps them clean |
+| claude-setup: this page, `docs/MAP.md`, `AGENTS.md`, `global/rule-guard.mjs`, `scripts/guards.test.mjs`, `scripts/blender/*`, `scripts/cxy/*`, skills and docs that name a folder | one PR per path change; the lint keeps them clean |
 | Cloud project files (`MAP.md`, `FIND.md`, `PROVEN.md`, `PIPELINE.md`, `STRUCTURE-MAP.png`), project memory, open thread briefs | the Archivist; the cloud files use the same `dead_names` |
 | **Claude app: approved folders and the default folder** | the one manual holder (owner click in the project's folder settings); the old GitHub clone folder in Documents is dropped only after the studio migration confirms nothing there is still in use |
