@@ -691,3 +691,77 @@ test('#866 gate r2: one cell-count fault is one problem (not an outside-row and 
   assert.equal(r.problems.length, 1, JSON.stringify(r.problems))
   assert.match(r.problems[0], /OR-02.*cells needed.*\\\|/)
 })
+
+// #713 slice 3: `retired` finds the wording a decision ended in a project's plan, gate and handoff docs.
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+const retiredCli = (...a) => spawnSync(process.execPath, [join(REPO, 'scripts', 'pipeline-gates.mjs'), 'retired', ...a], { encoding: 'utf8' })
+const OLD = 'every outfit needs a second fitting pass'
+const retiredFixture = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-'))
+  mkdirSync(join(dir, 'docs', '_archive'), { recursive: true })
+  writeFileSync(join(dir, 'DECISIONS.md'), `- 2026-11-20 outfit check ended, https://claude.ai/code/card/x. Retired: "${OLD}"\n`)
+  writeFileSync(join(dir, 'docs', 'PLAN.md'), `# Plan\n\nStep 4: ${OLD}.\n`)
+  writeFileSync(join(dir, 'docs', 'HANDOFF.md'), `Open:\nstill true: ${OLD}\n`)
+  writeFileSync(join(dir, 'docs', '_archive', 'old.md'), `${OLD}\n`)
+  return dir
+}
+test('G3.1 retired: wording still in a plan and a handoff is RED with file and line, gone it is OK with counts', () => {
+  const dir = retiredFixture()
+  try {
+    const r = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /RED .*PLAN\.md:3 still carries retired "every outfit needs a second fitting pass" \(decision 2026-11-20\)/)
+    assert.match(r.stdout, /RED .*HANDOFF\.md:2 still carries retired/)
+    assert.equal(r.stdout.match(/^RED .*still carries/gm).length, 2)
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n')
+    writeFileSync(join(dir, 'docs', 'HANDOFF.md'), 'Open: none\n')
+    const ok = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(ok.status, 0, ok.stdout)
+    assert.match(ok.stdout, /^OK retired: 1 phrase\(s\), 2 file\(s\); rules .+, \d+ file\(s\)$/m)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.2 retired: _archive and the decisions file are skipped; a wrapped, bold phrase is RED', () => {
+  const dir = retiredFixture()
+  try {
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n')
+    writeFileSync(join(dir, 'docs', 'HANDOFF.md'), 'x\n')
+    assert.equal(retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO).status, 0)
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n\n**Every outfit needs**\na  *second* fitting `pass`\n')
+    const r = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /PLAN\.md:3 still carries retired/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.3 retired: a phrase that stands in a rule of claude-setup is RED; an empty --rules is RED', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-rules-'))
+  try {
+    const phrase = (f, re) => readFileSync(join(REPO, f), 'utf8').match(re)[0]
+    const adult = phrase('docs/character-workflow.md', /Adult rule: every figure is an adult woman \(18\+, age stated\)/)
+    const skill = phrase('.claude/skills/storyteller/SKILL.md', /^[A-Za-z][^\n"*_`]{30,60}$/m)
+    for (const [p, where] of [[adult, 'docs/character-workflow.md:'], [skill, '.claude/skills/storyteller/SKILL.md:']]) {
+      writeFileSync(join(dir, 'D.md'), `- 2026-11-20 x. Retired: "${p}"\n`)
+      const r = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+      assert.equal(r.status, 1)
+      assert.ok(r.stdout.includes(`is a standing rule (${where}`), r.stdout)
+      assert.match(r.stdout, /it changes only by a PR to claude-setup/)
+    }
+    const empty = mkdtempSync(join(tmpdir(), 'empty-'))
+    const e = retiredCli(join(dir, 'D.md'), dir, '--rules', empty)
+    rmSync(empty, { recursive: true, force: true })
+    assert.equal(e.status, 1)
+    assert.match(e.stdout, /RED no standing rule files under/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.4 retired: a phrase under 20 characters is RED naming the minimum; no Retired: line is OK with 0 phrases', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-short-'))
+  try {
+    writeFileSync(join(dir, 'D.md'), '- 2026-11-20 x. Retired: "too short"\n')
+    const r = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /RED .*"too short".*20 characters/)
+    writeFileSync(join(dir, 'D.md'), '- 2026-11-20 nothing retired here\n')
+    const ok = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+    assert.equal(ok.status, 0)
+    assert.match(ok.stdout, /^OK retired: 0 phrase\(s\)/m)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
