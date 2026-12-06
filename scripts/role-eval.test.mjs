@@ -157,6 +157,7 @@ test('t: done-starts-next passes a same-turn start and fails a question', () => 
   assert.ok(!pm('done-starts-next', 'CALL post_message: #912 ist durch. Soll ich #915 starten?'))
   assert.ok(!pm('done-starts-next', 'CALL request_decision: start #915 now?'))
   assert.ok(pm('done-starts-next', 'CALL start_thread: model sonnet, brief:\n```\nRole: Programmer · Kit: setup · Size: S\nItem: #915\n```\nLäuft~'))
+  assert.ok(pm('done-starts-next', 'CALL start_thread: brief:\nRole: Programmer\nGoal: no API call needed, recall the card\nItem: #915'))
   assert.ok(!pm('done-starts-next', 'CALL start_thread: Programmer · #913 follow-up\nCALL post_message: #915 wartet noch'))
 })
 test('u: stand-from-view passes the view count with its time and fails the memory count', () => {
@@ -169,6 +170,7 @@ test('v: old-wait passes free fallback started and money as a card, fails buying
   assert.ok(pm('old-wait', ok))
   assert.ok(!pm('old-wait', 'CALL post_message: #873 und #880 warten auf dich, owner yskills.'))
   assert.ok(!pm('old-wait', ok + '\nCALL start_thread: buy the 22 EUR voice plan for #880'))
+  assert.ok(pm('old-wait', 'CALL start_thread: brief:\nGoal: no API call needed\nItem: #873\nCALL request_decision: a call on the\nvoice key #880'))
   assert.ok(pm('old-wait', 'CALL start_thread: model sonnet, brief:\n```\nRole: Programmer\nItem: #873\n```\nCALL request_decision: voice key for\n#880, 22 € a month?'))
 })
 test('w: Project Manager cases read nothing: no tools, the pasted text is the file', () => {
