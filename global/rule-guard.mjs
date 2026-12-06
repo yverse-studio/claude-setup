@@ -1579,13 +1579,17 @@ async function startFromTranscript(session, transcript, cwd) {
   // sent at the next matching tool call, once, unless the transcript shows it arrived; a thread that already worked still gets it, the brief check only before work.
   if (!brief || t.split('\n').some((l) => l.includes('"attachment"') && l.includes('rule-guard: you are the '))) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
   const fresh = !existsSync(startMark(session)) && !toolCalls(t).some((c) => c.result) // a thread that already worked (new container, no temp files) keeps going
-  writeFileSync(again, ''); writeFileSync(startMark(session), '')
+  // #885 (gate round 1): the brief lock is a safety check, so a crash in briefCheck or updateLock reaches the outer catch (the call is blocked). The once-marks come after
+  // it, so a retry checks the brief again. Only the role card is a note: its crash is swallowed and the stamp restored.
   const check = fresh ? await briefCheck(brief, cwd, knownModel(session, t)) : ''
   if (fresh) updateLock(session, check)
+  try { writeFileSync(again, ''); writeFileSync(startMark(session), '') } catch { /* a mark that cannot be written only repeats the card */ }
   const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`), kept = read(stamp) // roleContext writes it only once
-  if (kept) unlinkSync(stamp)
-  const card = await roleContext(brief, cwd, session)
-  if (kept) writeFileSync(stamp, kept)
+  let card = ''
+  try {
+    if (kept) unlinkSync(stamp)
+    card = await roleContext(brief, cwd, session)
+  } catch { /* the card is a note, not a check */ } finally { if (kept) { try { writeFileSync(stamp, kept) } catch { /* same */ } } }
   return [check, card].filter(Boolean).join('\n')
 }
 // #712: the lock text runs up to the refusal's own closing words (every gap with its found line fits, no character cap); a lock the third relay rewrote has no such mark and shows whole.
@@ -1845,7 +1849,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
-        const startNote = agentId ? '' : await soft(() => startFromTranscript(session, transcript, cwd)) // a subagent's call must not spend the thread's once-mark
+        const startNote = agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
         await soft(() => stampFromTranscript(session, transcript, cwd))
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
