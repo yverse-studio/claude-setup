@@ -1802,9 +1802,9 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
 }
 // The start proof of a thread names the guard version it runs and any guard file that is missing (plan M47); it first installs
 // what this team-guard lists and the disk lacks (M47 follow-up).
-async function guardLine() {
+export async function guardLine() {
   const dir = dirname(fileURLToPath(import.meta.url))
-  try { const team = await import(new URL('./team-guard.mjs', import.meta.url)); team.fillMissing?.(dir); return team.guardVersion(dir) } catch { return '' } // a curl, but only when a guard or boot file is missing (an old image); a complete install never fetches
+  try { const team = await import(new URL('./team-guard.mjs', import.meta.url)); team.fillMissing?.(dir); const line = team.guardVersion(dir); return team.guardSetManifest ? line : line.replace(/\)\.$/, ', MIXED install: team-guard.mjs is older than rule-guard.mjs, it refreshes at the next start).') } catch { return '' } // a curl, but only when a guard or boot file is missing (an old image); a complete install never fetches
 }
 // M50 slice B: a thread's start rewrites its project's rulebook folder (card, rules index, ROSTER.md, briefs/) when the card is missing or stale, so no
 // project depends on a hand-started "Setup-Karte einrichten" thread; the line is the start receipt a running coordinator reads. Never stops the start.

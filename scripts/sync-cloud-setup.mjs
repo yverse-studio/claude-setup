@@ -25,5 +25,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const before = readFileSync(file, 'utf8')
   const after = sync(before)
   if (after !== before) writeFileSync(file, after)
+  // #922: the hash set refresh checks the guards against (scripts/guard-set.test.mjs keeps it current).
+  const { guardSetManifest } = await import('../global/team-guard.mjs')
+  writeFileSync(join(root, 'global/guards.json'), `${JSON.stringify(guardSetManifest((f) => readFileSync(join(root, 'global', f), 'utf8')), null, 2)}\n`)
   console.log(after === before ? 'cloud/setup.sh already in step' : 'cloud/setup.sh updated')
 }

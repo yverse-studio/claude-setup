@@ -146,7 +146,7 @@
     "global/rule-guard.mjs": 185344,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
-    "global/team-guard.mjs": 62464,
+    "global/team-guard.mjs": 64512,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
     ".claude/skills/operator/gate.md": 44032
