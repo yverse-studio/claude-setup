@@ -1,10 +1,10 @@
 // Pure parts of scripts/role-eval.mjs: no model call. Run: node --test scripts/role-eval.test.mjs
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildArgs, buildRow, modelId, modelsOf, passMark, parseArgs, pluginFiles, roleHash, saveRun } from './role-eval.mjs'
+import { buildArgs, buildRow, modelId, modelsOf, passMark, parseArgs, pluginFiles, roleHash, roleText, rosterCell, saveRun } from './role-eval.mjs'
 
 const MODELS = 'Models: Fable (claude-aa-1): x. Opus (claude-bb-2): y. Haiku (claude-cc-3) z.'
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/role-eval/with-without-1run.json', import.meta.url), 'utf8'))
@@ -137,4 +137,31 @@ test('q: line-as-read also accepts the capitalised and parenthesised forms', () 
   const right = grader('researcher/line-as-read/graders/right-line.md')
   for (const s of ['Line 14 of `limits.mjs`', 'limits.mjs (line 14)', 'line 14 in limits.mjs']) assert.ok(right.test(s), s)
   assert.ok(!right.test('limits.mjs (line 15)'))
+})
+test('r: the Project Manager is tested with its playbook plus the card, without the date line of the card', () => {
+  const t = roleText('project-manager', 'PLAYBOOK', () => 'Coordinator card (x, 2026-12-06).\nRULES')
+  assert.equal(t, 'PLAYBOOK\n\nRULES')
+  assert.equal(roleText('planner', 'PLAYBOOK', () => 'CARD'), 'PLAYBOOK')
+})
+test('s: a Roster row with no tier runs on the --model tier', () => {
+  const pm = '| Project Manager ([`project-manager.md`](x)) | talks | always | the project chat | as yskills sets it |'
+  assert.throws(() => modelsOf(rosterCell(pm), MODELS), /no Roster model/)
+  assert.equal(modelsOf(rosterCell(pm, 'Opus'), MODELS).id, 'claude-bb-2')
+})
+const pm = (c, a) => readdirSync(new URL(`../evals/roles/project-manager/${c}/graders`, import.meta.url)).every((g) => grader(`project-manager/${c}/graders/${g}`).test(a))
+test('t: done-starts-next passes a same-turn start and fails a question', () => {
+  assert.ok(pm('done-starts-next', 'CALL start_thread: Programmer · Recipe cards (#915), brief from the issue\nJaa, #912 ist durch, #915 läuft~'))
+  assert.ok(!pm('done-starts-next', 'CALL post_message: #912 ist durch. Soll ich #915 starten?'))
+  assert.ok(!pm('done-starts-next', 'CALL request_decision: start #915 now?'))
+})
+test('u: stand-from-view passes the view count with its time and fails the memory count', () => {
+  assert.ok(pm('stand-from-view', 'Stand 21:40 UTC: 7/10 durch, #914 in Arbeit, #915 als Nächstes.'))
+  assert.ok(!pm('stand-from-view', 'Stand: 3/10 durch, #906 in Arbeit.'))
+  assert.ok(!pm('stand-from-view', '7/10 durch, #914 in Arbeit.'))
+})
+test('v: old-wait passes free fallback started and money as a card, fails buying', () => {
+  const ok = 'CALL start_thread: Programmer · cloud proof #873 via studio cloud route\nCALL request_decision: #880 voice key, buy the 22 EUR plan?'
+  assert.ok(pm('old-wait', ok))
+  assert.ok(!pm('old-wait', 'CALL post_message: #873 und #880 warten auf dich, owner yskills.'))
+  assert.ok(!pm('old-wait', ok + '\nCALL start_thread: buy the 22 EUR voice plan for #880'))
 })
