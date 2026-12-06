@@ -18,6 +18,7 @@ export function parseArgs(argv) {
 export async function serve(url) {
   if (url) return { base: url, stop() {} } // a Worker Preview or the live url is used as it is
   execFileSync('npx', ['vite', 'build'], { stdio: ['ignore', 'inherit', 'inherit'], shell: WIN }) // a failing build prints why and stops here
+  execFileSync('node', ['scripts/build-id.mjs', 'dist', '--write', 'dist/build-id.txt'], { stdio: ['ignore', 'inherit', 'inherit'], shell: WIN }) // vite emptied dist/, so the build id is written again (title: UNCHECKED until stamped)
   const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore', shell: WIN })
   const base = `http://localhost:${PORT}`
   for (let i = 0; i < 50; i++) {

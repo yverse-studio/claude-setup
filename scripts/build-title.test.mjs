@@ -86,3 +86,26 @@ test('the Ren\'Py doc has the install line with the build id step', () => {
   const doc = readFileSync(new URL('../docs/renpy.md', import.meta.url), 'utf8')
   assert.ok(/build_check\.rpy/.test(doc) && /build-id\.mjs/.test(doc) && /build-check\.mjs check .*--build/.test(doc))
 })
+
+test('a Ren\'Py run writes log.txt and game/saves into the build: the id stays the same (gate round 1, fix 1)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'np-run-'))
+  try {
+    mkdirSync(join(dir, 'game'), { recursive: true })
+    writeFileSync(join(dir, 'game/script.rpyc'), 'x')
+    const before = idManifest(dir).id
+    writeFileSync(join(dir, 'game/build-id.txt'), `${before}\n`)
+    for (const f of ['log.txt', 'traceback.txt', 'errors.txt']) writeFileSync(join(dir, f), 'run')
+    mkdirSync(join(dir, 'game/saves'), { recursive: true }); mkdirSync(join(dir, 'game/cache'), { recursive: true })
+    writeFileSync(join(dir, 'game/saves/1-1.save'), 's'); writeFileSync(join(dir, 'game/cache/bytecode.rpyb'), 'c')
+    assert.equal(idManifest(dir).id, before)
+    assert.equal(manifest(dir).id, before)
+    writeFileSync(join(dir, 'game/new.rpyc'), 'y')
+    assert.notEqual(idManifest(dir).id, before, 'a real game file still changes the id')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('npm run play and shots rebuild with vite, which empties dist/: serve() writes build-id.txt again (gate round 1, fix 2)', () => {
+  const lib = readFileSync(new URL('scripts/lib.mjs', WEB), 'utf8')
+  const build = lib.indexOf("['vite', 'build']"), id = lib.indexOf("'scripts/build-id.mjs', 'dist', '--write', 'dist/build-id.txt'"), preview = lib.indexOf("'preview'")
+  assert.ok(build > 0 && id > build && preview > id, 'the id step sits between the vite build and the preview server')
+})
