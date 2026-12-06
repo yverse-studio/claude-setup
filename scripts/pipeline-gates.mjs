@@ -221,6 +221,7 @@ export function retiredPhrases(text) {
     if (!m) continue
     const date = l.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? 'undated'
     const quoted = [...m[1].matchAll(/"([^"]*)"/g)].map((q) => q[1])
+    if ((m[1].match(/"/g) ?? []).length % 2) { problems.push(`decision ${date}: unclosed quote after "Retired:"; keep the Retired: phrases on one line`); continue }
     if (!quoted.length) problems.push(`decision ${date}: "Retired:" names no "quoted phrase"`)
     for (const q of quoted) {
       if (squash(q).length < MIN_RETIRED) problems.push(`decision ${date}: retired phrase "${q}" is shorter than ${MIN_RETIRED} characters; name the whole wording that ends`)
@@ -232,7 +233,7 @@ export function retiredPhrases(text) {
 const docFiles = (path, skip) => {
   const p = resolve(path)
   if (!existsSync(p)) return []
-  if (statSync(p).isFile()) return /\.(md|json)$/i.test(p) && !skip.has(p) ? [p] : []
+  if (statSync(p).isFile()) return !skip.has(p) && /\.(md|json)$/i.test(p) ? [p] : []
   return readdirSync(p, { withFileTypes: true }).flatMap((e) => {
     if (/^[_.]/.test(e.name) || (e.isDirectory() && e.name === 'archive')) return []
     return docFiles(join(p, e.name), skip)
@@ -241,11 +242,20 @@ const docFiles = (path, skip) => {
 const hitAt = (file, key) => { const { s, lines } = norm(readFileSync(file, 'utf8')); const i = s.indexOf(key); return i < 0 ? 0 : lines[i] }
 const skills = (root) => { const w = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? w(join(d, e.name)) : e.name.endsWith('.md') ? [join(d, e.name)] : []) : []; return w(join(root, '.claude', 'skills')) }
 export function retiredCheck(decisionsFile, paths, rulesRoot) {
+  if (!decisionsFile) return { problems: ['no decisions file given: retired <decisions file> <doc or folder>...'] }
   const dec = resolve(decisionsFile)
   if (!existsSync(dec)) return { problems: [`${dec}: no such file`] }
+  if (!statSync(dec).isFile()) return { problems: [`${dec}: the decisions file is a folder, name the file`] }
   const { phrases, problems } = retiredPhrases(readFileSync(dec, 'utf8'))
   const skip = new Set([dec])
+  if (!paths.length) problems.push('no doc or folder given: name the plan, gate and handoff docs to search')
+  for (const x of paths) {
+    const p = resolve(x)
+    if (!existsSync(p)) problems.push(`${p}: no such file or folder`)
+    else if (statSync(p).isFile() && !/\.(md|json)$/i.test(p)) problems.push(`${p}: not a .md or .json file`)
+  }
   const files = [...new Set(paths.flatMap((p) => docFiles(p, skip)))]
+  if (phrases.length && !files.length && paths.length) problems.push('no doc file searched: the given paths hold no .md or .json file to check')
   for (const f of files) for (const ph of phrases) { const n = hitAt(f, ph.key); if (n) problems.push(`${f}:${n} still carries retired "${ph.phrase}" (decision ${ph.date})`) }
   const root = resolve(rulesRoot)
   let rules = []
