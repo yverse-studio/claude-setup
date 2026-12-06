@@ -278,7 +278,8 @@ test('#911: every rendered briefs/<role>.md names the role\'s Decides alone and 
     const file = renderBrief(role, teams)
     if (!file) continue
     n++
-    assert.ok(file.includes(roleOf(`Role: ${role} · Kit: setup · Size: S`, teams).decides.trim()), `${role}: brief file lacks its Decides row`)
+    const decides = roleOf(`Role: ${role} · Kit: setup · Size: S`, teams).decides.trim()
+    assert.ok(decides && file.includes(decides), `${role}: brief file lacks its Decides row`)
   }
   assert.ok(n > 10)
 })

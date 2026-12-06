@@ -240,7 +240,7 @@ thread as long memory) and "waiting costs no tokens" (unproven; an idle thread r
 
 ## Who checks
 
-Only the gate and yskills judge work, from fixed analysis scripts and their numbers, then the look. Every other role runs its brief and the fixed script its playbook names; it gives no verdict on images, content or quality, its own or another's, and adds no check. A builder iterates on its own previews and scores itself against the gate's rubric; a self-score of 4.8 or more is its ticket to the gate, not a. [guard: hook global/rule-guard.mjs]
+Only the gate and yskills judge work, from fixed analysis scripts and their numbers, then the look. Every other role runs its brief and the script its playbook names; it gives no verdict on images, content or quality, its own or another's, and adds no check. A builder iterates on its own previews and scores itself against the gate's rubric; a self-score of 4.8 or more is its ticket to the gate, not a verdict. [guard: hook global/rule-guard.mjs]
 
 | Role | Decides alone | Never (hands to) |
 |---|---|---|
