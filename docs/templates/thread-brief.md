@@ -25,6 +25,7 @@ Level: research <page> · plan <file> · design <file>, or `n/a <why>` (n/a only
 Pre-gate: <path of the asset's PREGATE.md in the project files; written before the plan, it quotes the project's recipe and pitfall docs; laptop offline means stop and report> (Animator and Character TD)
 Researcher: <subagent and model; research tasks only>
 Tester: <Tester thread; size L Programmer only>
+Owner correction: <link of his message; delete otherwise>
 Gate: <Reviewer thread> before owner (M or L)
 Done when: <command and expected output, or the screenshot that proves it>
 Stop when: <rounds or attempts, never tokens>

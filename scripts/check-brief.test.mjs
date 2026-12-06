@@ -64,7 +64,7 @@ test('every rendered briefs/<role>.md template, filled in, passes the start chec
       const lines = [`Role: ${role} · Kit: ${kit} · Size: ${size}`]
       for (const l of block.slice(1)) {
         const key = l.match(/^([A-Z][\w -]*?):/)[1]
-        if (['Round', 'Asset', 'Picture card', 'Topic', 'Target image', 'Source'].includes(key)) continue
+        if (['Round', 'Asset', 'Picture card', 'Topic', 'Target image', 'Source', 'Owner correction'].includes(key)) continue
         lines.push(key === 'Model' || key === 'Skills' ? l : key === 'Prior art' && !l.includes('<sources') ? l.replace(/<kit>/g, kit) : FILL[key] ?? assert.fail(`${role}: no fill for ${key}`))
       }
       const r = run([role, '-'], lines.join('\n'))

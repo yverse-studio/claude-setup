@@ -1373,6 +1373,35 @@ export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFi
   }
   return out
 }
+// #868 (owner-regressions plan, slice 3): a brief or relay line `Owner correction: <link of his message>` means yskills corrected a shown result. The thread cannot post `Done:` until
+// OWNER-REGRESSIONS.md holds an active row whose Source carries that message id and whose `Old files` cell is filled. Without the line nothing is checked (the chat has no hook:
+// putting the line into the brief is the coordinator's card line, advisory). briefText: the spawn brief and every coordinator relay, joined. A template line with `<` is no line.
+const OWNER_CORR_LINE = /^[ \t>*_`-]*(?:<[a-z][^>\n]*>[ \t]*)*Owner correction:[ \t]*([^\n]*)$/gim
+const OWNER_ROW_FORM = '| OR-<nn> | <date> | "<his words>" | <link of his message> | all | cmd: <command> or eye: <what must be seen> | <ref> | <sha256 of each replaced file, or `none, <why>`> | active | (template: .claude/skills/operator/templates/owner-regressions.md)'
+// The text the check reads: the spawn brief and every coordinator relay of the transcript (origin decides which rows the projects server delivered).
+export const ownerCorrectionBrief = (transcript, origin = () => false) => [spawnPrompt('', String(transcript)), ...coordinatorRelays(transcript, origin)].join('\n')
+export function ownerCorrectionMissing(tool, input = {}, briefText = '', env = process.env) {
+  if (tool !== 'mcp__hearthbot__post_message' || !DONE.test(String(input?.text ?? ''))) return null
+  // The harness writes a brief into the transcript with its angle brackets as entities: decode first, so the untouched template line is still a placeholder and a real link still counts.
+  const decoded = String(briefText).replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&amp;/gi, '&')
+  const AUTOLINK = /<(https?:\/\/[^>\s]+)>/gi   // a Markdown autolink is a link, not a tag and not a placeholder: its URL stays
+  const lines = [...decoded.matchAll(OWNER_CORR_LINE)].map((m) => m[1].replace(AUTOLINK, '$1').replace(/<\/?[a-z][^>]*>/gi, '').trim()).filter((l) => l && !/</.test(l))
+  if (!lines.length) return null
+  const ids = [...new Set(lines.flatMap((l) => l.match(/cmsg_\w+/g) ?? []))]
+  if (!ids.length) return `rule-guard: the brief carries \`Owner correction:\` with no message link, so the correction cannot become a row. Write the line as \`Owner correction: <link of his message>\` (a [title](#cmsg_...) or a URL with cmsg_...), or ask the coordinator for the link, then post Done: again (gate.md, Owner regression rows).`
+  const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(join(d, 'OWNER-REGRESSIONS.md')))
+  const list = roots.length ? ownerRows(read(join(roots[0], 'OWNER-REGRESSIONS.md'))) : null
+  const need = `Add the row (${OWNER_ROW_FORM}) to OWNER-REGRESSIONS.md at the project-files root, check it with node scripts/pipeline-gates.mjs rows <file> --root <project files folder>, then post Done: again.`
+  if (!list) return `rule-guard: this thread has \`Owner correction:\` ${ids.join(', ')} and there is no OWNER-REGRESSIONS.md in the project files. ${need}`
+  for (const id of ids) {
+    const mine = list.rows.filter((r) => new RegExp(`${id}(?!\\w)`).test(r.source))
+    if (!mine.length) return `rule-guard: this thread has \`Owner correction:\` ${id} and the list has no row with that message as its Source. ${need}`
+    if (!mine.some((r) => !r.retired)) return `rule-guard: the row for ${id} is retired, and only an active row counts. ${need}`
+    const act = mine.filter((r) => !r.retired)
+    if (!act.some((r) => /^none,\s*\S/i.test(r.old.trim()) || /^[0-9a-f]{12,64}([\s,;]+[0-9a-f]{12,64})*$/i.test(r.old.trim()))) return `rule-guard: the row ${act[0].id} for ${id} has an empty or wrong \`Old files\` cell: sha256 hashes of 12 or more hex characters, or \`none, <why no file was replaced>\`. ${need}`
+  }
+  return null
+}
 // The file side shared by the CLI and the hook: roots are tried in order for every doc and view, the docs list comes from roots[0] only.
 export function pregateCheck(file, stage, roots, { exists = existsSync, readText = read, size = (p) => { try { return statSync(p).isFile() ? statSync(p).size : 0 } catch { return 0 } } } = {}) {
   const text = exists(file) ? readText(file) : null
@@ -1742,7 +1771,7 @@ function neverPushBlock(tool, input, cwd) {
 export const GUARD_CHECKS = {
   lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', decide: 'safety',
   'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
-  kaomoji: 'form', 'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-docs': 'form', 'blender-runner': 'safety', grill: 'form',
+  kaomoji: 'form', 'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-docs': 'form', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
   'find-hang': 'safety', 'long-timeout': 'form',
 }
 const GUARD_CAP = 2
@@ -1861,6 +1890,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['kaomoji', () => kaomojiMissing(tool, input ?? {})],
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           ['pregate', () => pregateMissing(tool, input ?? {}, gateRole)],
+          ['owner-correction', async () => (tool === 'mcp__hearthbot__post_message' && DONE.test(String(input?.text ?? '')) ? ownerCorrectionMissing(tool, input ?? {}, ownerCorrectionBrief(transcript(), await projectsOrigin())) : null)],
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
           ['blender-docs', () => blenderDocsMissing(tool, input ?? {}, sessionTranscript)],
           ['blender-runner', () => blenderOutsideRunner(tool, input ?? {})],
