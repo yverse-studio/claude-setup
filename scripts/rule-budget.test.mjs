@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { measure, compare, capProblems, byteProblems, BYTE_FILES } from './rule-budget.mjs'
+import { measure, compare, capProblems, byteProblems, BYTE_FILES, freezeBytes } from './rule-budget.mjs'
 
 const guards = { 'test scripts/x.test.mjs': 1, 'hook global/h.mjs': 1, 'deny Bash(rm *)': 1 }
 const has = (kind, target) => `${kind} ${target}` in guards
@@ -136,6 +136,14 @@ test('#913 G8.2: gate.md is 3 KB under its start, its guarded paragraphs fell be
   const f = '.claude/skills/operator/gate.md'
   const size = readFileSync(new URL(`../${f}`, import.meta.url)).length
   assert.ok(size <= 43861 - 3072, `gate.md ${size} B`)
-  assert.ok(base.maxBytes[f] <= 44032 - 3072, `cap ${base.maxBytes[f]}`)
+  assert.ok(base.maxBytes[f] <= 44032 - (43861 - size) && base.maxBytes[f] >= size, `cap ${base.maxBytes[f]}: fell by the bytes removed`)
   assert.ok(base.guardedLong[f].count < 9 && base.guardedLong[f].bytes < 21784, JSON.stringify(base.guardedLong[f]))
+})
+
+test('#913 gate r1 fix 5: --freeze keeps an existing lower byte cap the file fits in, never rounds it up', () => {
+  assert.deepEqual(freezeBytes({ 'gate.md': 40508 }, { 'gate.md': 40679 }), { 'gate.md': 40679 })
+  assert.deepEqual(freezeBytes({ 'gate.md': 40508 }, { 'gate.md': 44032 }), { 'gate.md': 40960 }, 'a shrunk file still lowers a looser cap')
+  assert.deepEqual(freezeBytes({ 'gate.md': 41000 }, { 'gate.md': 40679 }), { 'gate.md': 41984 }, 'a raise on purpose rounds up')
+  assert.deepEqual(freezeBytes({ 'new.mjs': 100 }, {}), { 'new.mjs': 1024 })
+  assert.match(readFileSync(new URL('./rule-budget.mjs', import.meta.url), 'utf8'), /maxBytes: freezeBytes\(byteSizes\(\), was\.maxBytes\)/)
 })
