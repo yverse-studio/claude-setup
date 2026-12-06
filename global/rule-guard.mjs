@@ -1443,6 +1443,80 @@ export function pregateMissing(tool, input = {}, role = '', env = process.env) {
   if (!problems.length) return null
   return `rule-guard: the pre-gate file is red at stage ${stage}. Run node scripts/pipeline-gates.mjs pregate ${path} --stage ${stage} --root <project files folder> and fix it first; the first problems:\n${problems.slice(0, 3).map((p) => `  - ${p}`).join('\n')}`
 }
+// #869 (gate.md, Build check): BUILD-CHECK.md puts the played build beside the approved references: one row per scene of the list's `## Build scenes`
+// (`| Scene | Screenshot | Ref | Sheet | Verdict |`) and the rows block of type build. buildCheckProblems is pure; buildCheckFile is the file side shared by
+// scripts/build-check.mjs and the hand-in hook below (the build folder compare and the cmd: rows run only in the CLI).
+export function buildCheckProblems(text, list, { isFile = () => false, digest = () => null } = {}) {
+  text = String(text ?? '')
+  const out = []
+  if (String(pgField(text, 'Rows type') ?? '').toLowerCase() !== 'build') out.push('Rows type: build is missing (the line that makes this the build report)')
+  if (!/^[0-9a-f]{12}$/i.test(pgNorm(pgField(text, 'Build')))) out.push('Build: the 12-character id that `build-check.mjs manifest` printed for the played build')
+  out.push(...list.problems.map((p) => `OWNER-REGRESSIONS.md: ${p}`))
+  if (!list.scenes.length) out.push('OWNER-REGRESSIONS.md has no `## Build scenes` row: list the scenes a build is played through, each with its approved Ref')
+  const cell = (s) => pgPath(pgNorm(s).replace(/`/g, ''))
+  const rows = new Map()
+  for (const r of pgSection(text, 'Scenes').filter((x) => !/^scene$/i.test(x.cells[0]))) {
+    const name = pgNorm(r.cells[0])
+    if (rows.has(name)) out.push(`scene ${name}: two rows in ## Scenes`)
+    else if (!list.scenes.some((s) => pgNorm(s.scene) === name)) out.push(`scene ${name}: not a scene of the list's ## Build scenes`)
+    rows.set(name, r.cells.map(cell))
+  }
+  for (const s of list.scenes) {
+    const name = pgNorm(s.scene), want = cell(s.ref), row = rows.get(name)
+    if (!row) { out.push(`scene ${name}: no row in ## Scenes (| Scene | Screenshot | Ref | Sheet | Verdict |, one per scene of the list)`); continue }
+    const [, shot = '', ref = '', sheet = '', verdict = ''] = row
+    const noRef = orNone(want)
+    if (!shot || !isFile(shot)) out.push(`scene ${name}: screenshot ${shot || '(none)'} is missing or empty`)
+    if (ref !== want) out.push(`scene ${name}: Ref ${ref || '(none)'} differs from the list's ${want}`)
+    else if (!noRef && !isFile(ref)) out.push(`scene ${name}: Ref ${ref} is missing or empty`)
+    if (noRef && orNone(sheet)) { /* no approved picture: nothing to stand beside */ } else if (!sheet || !isFile(sheet)) out.push(`scene ${name}: sheet ${sheet || '(none)'} is missing or empty (the screenshot beside the Ref)`)
+    else {
+      const d = digest(sheet)
+      for (const [what, f] of [['screenshot', shot], ['Ref', noRef ? '' : ref]]) if (f && (f === sheet || (d && d === digest(f)))) out.push(`scene ${name}: the sheet is the same file as the ${what}; the sheet puts the screenshot beside the Ref`)
+    }
+    if (!/^pass$/i.test(verdict)) out.push(`scene ${name}: verdict ${verdict || '(none)'}; a played build needs pass on every scene`)
+  }
+  out.push(...ownerRowProblems(text, list, { stage: 'gate', type: 'build', isFile }).map((p) => `rows: ${p}`))
+  return out
+}
+export function buildCheckFile(file, roots, { exists = existsSync, readText = read, size = (p) => { try { return statSync(p).isFile() ? statSync(p).size : 0 } catch { return 0 } } } = {}) {
+  const text = exists(file) ? readText(file) : null
+  if (text === null) return { problems: [`${file}: no such file`] }
+  const listFile = roots[0] && join(roots[0], 'OWNER-REGRESSIONS.md')
+  if (!listFile || !exists(listFile)) return { problems: [`no OWNER-REGRESSIONS.md at the project-files root ${roots[0] ?? '(none)'}: the build check reads its ## Build scenes and rows there (template: .claude/skills/operator/templates/owner-regressions.md)`], text }
+  const list = ownerRows(readText(listFile))
+  const dirs = [...roots, dirname(file)]
+  const below = (p) => { p = pgPath(p); for (const r of roots) { const rr = r.replace(/\\/g, '/').replace(/\/$/, ''); if (p.startsWith(`${rr}/`)) return p.slice(rr.length + 1) } return p }
+  const at = (p) => { const rel = below(p); if (/^([a-z]:)?\//i.test(rel) || rel.split('/').includes('..')) return null; return dirs.map((d) => join(d, rel)).find((f) => size(f) > 0) ?? null }
+  const isFile = (p) => !!at(p)
+  const digest = (p) => { const f = at(p); try { return f ? createHash('sha256').update(readFileSync(f)).digest('hex') : null } catch { return null } }
+  const problems = buildCheckProblems(text, list, { isFile, digest })
+  const m = pgNorm(pgField(text, 'Manifest')).replace(/`/g, ''), mf = m && at(m)
+  const id = pgNorm(pgField(text, 'Build'))
+  if (!mf) problems.push(`Manifest: ${m || '(none)'} is missing or empty (build-check.mjs manifest <build dir> --out <file>)`)
+  else if (pgNorm(pgField(readText(mf), 'Build')) !== id) problems.push(`Manifest: ${m} names build ${pgNorm(pgField(readText(mf), 'Build')) || '(none)'}, this report ${id || '(none)'}`)
+  return { problems, text, list, id }
+}
+// The hook: a `Done:` of a builder, Playtester or Tester that names a build (a `Build:` line, a builds/ path, a .zip .apk .exe .app .dmg, also as an attachment)
+// carries `Build check: <path>` and that report is green. Any other Done: is untouched; a Reviewer's verdict is the round counter's (#867).
+const BUILD_ROLES = /^(programmer|animator|character td|playtester|tester)$/i
+export function buildHandInMissing(tool, input = {}, role = '', env = process.env) {
+  if (!PREGATE_TOOLS.test(tool) || !BUILD_ROLES.test(String(role).trim())) return null
+  const text = String(input.text ?? '')
+  if (!/^\s*Done:/.test(text)) return null
+  const refs = Array.isArray(input.attached_outputs) ? input.attached_outputs.map((a) => String(a?.ref ?? '')).join('\n') : ''
+  const hay = `${text.replace(/^\s*Build check:.*$/gim, '')}\n${refs}`
+  if (!(/^\s*Build:[ \t]*\S/im.test(text) || /(^|[\s/(\[`'"])builds\/\S/i.test(hay) || /\w\.(zip|apk|exe|app|dmg)\b/i.test(hay))) return null
+  const path = text.match(/^\s*Build check:[ \t*_`]*(\S+?)[ \t*_`]*$/im)?.[1]
+  const how = 'node scripts/build-check.mjs check <BUILD-CHECK.md> --root <project files folder> --build <build dir> --run'
+  if (!path) return `rule-guard: this Done: names a build, so it carries \`Build check: <path>\`: the Playtester (game) or Tester plays the build and writes BUILD-CHECK.md beside it (gate.md, Build check). Check it first: ${how}.`
+  const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
+  const rel = path.replace(/\\/g, '/').replace(/^\.\//, '')
+  const file = roots.map((r) => join(r, rel)).find((f) => existsSync(f)) ?? (existsSync(path) ? path : '')
+  const { problems } = file ? buildCheckFile(file, roots) : { problems: [`${path}: no such file below the project files`] }
+  if (!problems.length) return null
+  return `rule-guard: the build check ${path} is red. Run ${how} and fix it first; the first problems:\n${problems.slice(0, 3).map((p) => `  - ${p}`).join('\n')}`
+}
 const listProcs = () => {
   if (process.env.CLAUDE_SETUP_PROCS !== undefined) return process.env.CLAUDE_SETUP_PROCS // tests: a fake process list
   try {
@@ -1890,6 +1964,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['kaomoji', () => kaomojiMissing(tool, input ?? {})],
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           ['pregate', () => pregateMissing(tool, input ?? {}, gateRole)],
+          ['build-check', () => buildHandInMissing(tool, input ?? {}, gateRole)],
           ['owner-correction', async () => (tool === 'mcp__hearthbot__post_message' && DONE.test(String(input?.text ?? '')) ? ownerCorrectionMissing(tool, input ?? {}, ownerCorrectionBrief(transcript(), await projectsOrigin())) : null)],
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
           ['blender-docs', () => blenderDocsMissing(tool, input ?? {}, sessionTranscript)],
