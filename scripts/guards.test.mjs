@@ -73,6 +73,10 @@ test('the two deny lists are the same', () => {
 })
 
 // Install twice into a throwaway home: what lands in settings.json is what fires in every session.
+// #880: the cloud registers its hooks through the setup-guards plugin: global/hooks/hooks.json (one entry per guard mode).
+const pluginEntries = () => Object.entries(JSON.parse(readFileSync(join(root, 'global/hooks/hooks.json'), 'utf8')).hooks).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, matcher: h.matcher, ...x }))))
+const pluginMatcher = (re) => { const e = pluginEntries().filter((x) => x.event === 'PreToolUse' && re.test(x.command)); assert.equal(e.length, 1, String(re)); return e[0].matcher }
+
 function installedHooks() {
   const home = mkdtempSync(join(tmpdir(), 'guards-'))
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') }
@@ -478,8 +482,8 @@ test('check.mjs fails on a dead TEAMS.md section ref or a MAP.md Kits ref', () =
 })
 
 test('team guard: the registered matchers catch Agent and the thread-start tools only', () => {
-  for (const f of ['install.mjs', 'cloud/setup.sh']) {
-    const m = readFileSync(join(root, f), 'utf8').match(/\['?"?PreToolUse'?"?, ['"]([^'"]+)['"], ['"]pre['"]\]/)?.[1]
+  for (const f of ['install.mjs', 'global/hooks/hooks.json']) {
+    const m = f === 'install.mjs' ? readFileSync(join(root, f), 'utf8').match(/\['?"?PreToolUse'?"?, ['"]([^'"]+)['"], ['"]pre['"]\]/)?.[1] : pluginMatcher(/team-guard\.mjs" pre$/)
     assert.ok(m, `${f}: no team-guard PreToolUse matcher`)
     const re = new RegExp(`^(?:${m})$`)
     for (const t of ['Agent', 'Task', 'mcp__hearthbot__start_thread', 'mcp__hearthbot__start_thread_session', 'mcp__claude-code-remote__create_session']) assert.ok(re.test(t), `${f}: ${t}`)
@@ -572,8 +576,9 @@ test('rule guard: the spawn brief names a role, the thread gets its Roster row a
 test('team guard: refresh replaces only installed guards, and only with a whole, parsing copy', async () => {
   const { GUARD_FILES } = await import('../global/team-guard.mjs')
   for (const f of GUARD_FILES) assert.ok(readFileSync(join(root, 'global', f), 'utf8').startsWith('#!/usr/bin/env node'), `${f} must start with the node shebang the refresh checks`)
-  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
-  for (const f of GUARD_FILES) assert.ok(sh.includes(`/.claude/claude-setup/${f}"`), `cloud/setup.sh installs ${f}`)
+  // #880: the cloud installs them through the setup-guards plugin's mirror
+  const { MIRROR_FILES } = await import('../global/team-guard.mjs')
+  for (const f of GUARD_FILES) assert.ok(MIRROR_FILES.includes(f), `the mirror installs ${f}`)
 })
 
 // yskills 2026-10-27: threads that handed off or finished stayed open.
@@ -618,41 +623,47 @@ test('team guard: refresh keeps the boot files when a guard is missing on main',
   } finally { process.env.PATH = old; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
 })
 
+// #880: a plugin root as the mirror reads it: the repo's global/ files, the guards replaced by `guard(f)`, a matching guards.json.
+function pluginRootWith(guard, extra = {}) {
+  const src = mkdtempSync(join(tmpdir(), 'plugroot-'))
+  cpSync(join(root, 'global'), src, { recursive: true })
+  if (guard) for (const f of GUARD_FILES) writeFileSync(join(src, f), guard(f))
+  for (const [f, text] of Object.entries(extra)) writeFileSync(join(src, f), text)
+  writeFileSync(join(src, 'guards.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(readFileSync(join(src, f), 'utf8'))]))))
+  return src
+}
+
 // Routing test 2026-10-27: the self-update never replaced a guard, because `node --check` read the
 // `.new` download as CommonJS and failed on `import`; a cached cloud image then kept its old guards.
-test('team guard: refresh replaces an installed guard with main\'s ES module copy', async () => {
-  const { refresh } = await import('../global/team-guard.mjs')
-  const dir = mkdtempSync(join(tmpdir(), 'refresh-'))
-  const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
-  const old = process.env.PATH
+test('team guard: the mirror replaces an installed guard with the plugin\'s ES module copy', async () => {
+  const { mirror } = await import('../global/team-guard.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'mirror-'))
+  const src = pluginRootWith(() => '#!/usr/bin/env node\nimport { join } from "node:path"\n// new\n')
   try {
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*) printf '#!/usr/bin/env node\\nimport { join } from "node:path"\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
-    setManifest(bin, () => '#!/usr/bin/env node\nimport { join } from "node:path"\n// new\n')
     writeFileSync(join(dir, 'rule-guard.mjs'), '#!/usr/bin/env node\n// old\n')
-    process.env.PATH = `${bin}:${old}`
-    if (process.platform === 'win32') return
-    refresh(dir)
+    assert.equal(mirror(dir, src), true)
     assert.match(readFileSync(join(dir, 'rule-guard.mjs'), 'utf8'), /\/\/ new/)
-    assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.new')), [], 'no download is left behind')
-  } finally { process.env.PATH = old; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
+    assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.new')), [], 'no copy is left behind')
+  } finally { for (const d of [dir, src]) rmSync(d, { recursive: true, force: true }) }
 })
 
 // Live bug 2026-11-12: a cloud image pasted before the round counter existed never got it, because refresh only
 // updated guards already on disk; rule-guard then said "counter could not load" and refused posts and merges.
-test('team guard: refresh fetches a guard file the image never installed', async () => {
-  const { refresh, GUARD_FILES } = await import('../global/team-guard.mjs')
+test('team guard: fillMissing fetches a guard file the image never installed; refresh(only) fetches just what it names', async () => {
+  const { refresh, fillMissing, GUARD_FILES } = await import('../global/team-guard.mjs')
   const dir = mkdtempSync(join(tmpdir(), 'refresh-'))
   const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
   const old = process.env.PATH
   try {
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*) printf '#!/usr/bin/env node\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
-    setManifest(bin, () => '#!/usr/bin/env node\n// new\n')
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/*) printf '#!/usr/bin/env node\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
     writeFileSync(join(dir, 'rule-guard.mjs'), '#!/usr/bin/env node\n// old\n')
     process.env.PATH = `${bin}:${old}`
     if (process.platform === 'win32') return
-    refresh(dir)
-    for (const f of GUARD_FILES) assert.ok(existsSync(join(dir, f)), `${f} is installed by the refresh`)
-    assert.match(readFileSync(join(dir, 'rule-guard.mjs'), 'utf8'), /\/\/ new/, 'an installed guard is still replaced')
+    fillMissing(dir)
+    for (const f of GUARD_FILES) assert.ok(existsSync(join(dir, f)), `${f} is installed when missing`)
+    assert.match(readFileSync(join(dir, 'rule-guard.mjs'), 'utf8'), /\/\/ old/, 'an installed guard is left to the mirror')
+    refresh(dir, ['rule-guard.mjs'])
+    assert.match(readFileSync(join(dir, 'rule-guard.mjs'), 'utf8'), /\/\/ new/, 'a named guard is replaced')
     assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.new')), [], 'no download is left behind')
     rmSync(join(dir, 'context-guard.mjs'), { force: true })
     refresh(dir, ['rule-guard.mjs'])
@@ -684,7 +695,7 @@ test('rule guard: a missing round counter is fetched on first use, a verdict pos
 // fills in what its team-guard lists and the disk lacks, then names the version, on the spawn prompt and on the lookup path.
 // S10 (a): merged means live. A cached image's old team-guard refreshes first, then runs the refreshed copy once, so a merged
 // start-hook change reaches the session (#531 did not, 2026-11-13 00:26).
-test('team guard: start refreshes first and prints what the refreshed copy prints, once', () => {
+test('team guard: start prints what a newer installed copy prints, once (the mirror replaced it meanwhile)', () => {
   if (process.platform === 'win32') return
   const home = mkdtempSync(join(tmpdir(), 'start-home-'))
   const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
@@ -695,37 +706,35 @@ test('team guard: start refreshes first and prints what the refreshed copy print
     // The real hook runs the INSTALLED file, so the old copy is the guard itself, installed.
     cpSync(teamFile, join(dir, 'team-guard.mjs'))
     const runInstalled = (payload, env) => spawnSync(process.execPath, [join(dir, 'team-guard.mjs'), 'start'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000, env: { ...process.env, CLAUDE_CODE_CHILD_SESSION: '', ...env } })
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/team-guard.mjs) printf '#!/usr/bin/env node\\nimport "node:path"\\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\\n' > "$out" ;; *global/*.mjs) printf '#!/usr/bin/env node\\n// other\\n' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
-    setManifest(bin, (f) => (f === 'team-guard.mjs' ? '#!/usr/bin/env node\nimport "node:path"\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\n' : '#!/usr/bin/env node\n// other\n'))
+    // #880: the start no longer downloads guards; plugins-refresh.sh mirrors a new team-guard in parallel. The fake curl lands that copy
+    // while the boot files download, as the mirror would.
+    writeFileSync(join(bin, 'fresh.mjs'), '#!/usr/bin/env node\nimport "node:path"\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\n')
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\ncp "$(dirname "$0")/fresh.mjs" "${join(dir, 'team-guard.mjs')}"\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 3; mkdir -p "$(dirname "$out")"; echo doc > "$out"; else shift; fi\ndone\n`, { mode: 0o755 })
     const env = { CLAUDE_SETUP_HOME: home, PATH: `${bin}:${process.env.PATH}` }
     assert.equal(runInstalled({ cwd, session_id: 'r1' }, env).stdout, 'fresh start 1 off', 'the refreshed copy ran once, with the loop flag and no second fetch')
     cpSync(teamFile, join(dir, 'team-guard.mjs'))
     assert.doesNotMatch(runInstalled({ cwd, session_id: 'r2' }, { ...env, CLAUDE_SETUP_START_RERUN: '1' }).stdout, /^fresh/, 'with the flag set this copy answers itself')
     cpSync(teamFile, join(dir, 'team-guard.mjs'))
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 3; mkdir -p "$(dirname "$out")"; printf '#!/usr/bin/env node\\n// prints nothing\\n' > "$out"; else shift; fi\ndone\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'fresh.mjs'), '#!/usr/bin/env node\n// prints nothing\n')
     assert.match(runInstalled({ cwd, session_id: 'r3' }, env).stdout, /Team rule|Boot \(claude-setup\)/, 'a new copy that prints nothing falls back to the running one')
   } finally { for (const d of [home, bin, cwd]) rmSync(d, { recursive: true, force: true }) }
 })
 
 // S10 (b): git skips a hook without the exec bit and says nothing, so the fetched pre-push must be executable and whole.
-test('team guard: refresh fetches the pre-push hook, executable, and a cut-off download keeps the old one', () => {
+test('team guard: the mirror installs the pre-push hook executable, and a broken copy keeps the old one', async () => {
   if (process.platform === 'win32') return
-  const home = mkdtempSync(join(tmpdir(), 'hook-home-'))
-  const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
-  const cwd = mkdtempSync(join(tmpdir(), 'chat-'))
+  const { mirror } = await import('../global/team-guard.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'hook-'))
+  const good = pluginRootWith(null, { 'git-hooks/pre-push': '#!/bin/sh\necho new\n' })
+  const cut = pluginRootWith(null, { 'git-hooks/pre-push': 'echo ha' })
   try {
-    const dir = join(home, '.claude', 'claude-setup')
     const hook = join(dir, 'git-hooks', 'pre-push')
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/git-hooks/pre-push) printf '#!/bin/sh\\necho new\\n' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
-    const env = { CLAUDE_SETUP_HOME: home, PATH: `${bin}:${process.env.PATH}` }
-    runTeam('start', { cwd, session_id: 'h1' }, env)
-    assert.ok(existsSync(hook), 'the hook is fetched')
-    assert.ok((statSync(hook).mode & 0o111) !== 0, 'and executable')
-    assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh/)
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 3; mkdir -p "$(dirname "$out")"; printf '#!/bin/sh\\necho ha' > "$out"; else shift; fi\ndone\nexit 18\n`, { mode: 0o755 })
-    runTeam('start', { cwd, session_id: 'h2' }, env)
-    assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh\necho new/, 'a cut-off download keeps the installed hook')
-  } finally { for (const d of [home, bin, cwd]) rmSync(d, { recursive: true, force: true }) }
+    mirror(dir, good)
+    assert.ok((statSync(hook).mode & 0o111) !== 0, 'executable')
+    assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh\necho new/)
+    mirror(dir, cut)
+    assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh\necho new/, 'a copy without the shebang keeps the installed hook')
+  } finally { for (const d of [dir, good, cut]) rmSync(d, { recursive: true, force: true }) }
 })
 
 test('rule guard: a thread start installs the guards and boot files an old image never listed, and names them', () => {
@@ -1446,7 +1455,7 @@ test('rule guard: propose_skills is refused and names new-skill; hook matchers s
   const { proposeSkillsBlocked } = await import('../global/rule-guard.mjs')
   for (const t of ['propose_skills', 'mcp__hearthbot__propose_skills', 'mcp__x__propose_skills']) assert.match(proposeSkillsBlocked(t) ?? '', /new-skill/, t)
   for (const t of ['Bash', 'mcp__hearthbot__post_message', 'Skill', 'propose_skills_later']) assert.equal(proposeSkillsBlocked(t), null, t)
-  for (const f of ['cloud/setup.sh', 'install.mjs']) assert.match(readFileSync(join(root, f), 'utf8'), /\|propose_skills\|mcp__\.\*propose_skills/, `${f} matcher`)
+  for (const f of ['global/hooks/hooks.json', 'install.mjs']) assert.match(readFileSync(join(root, f), 'utf8'), /\|propose_skills\|mcp__\.\*propose_skills/, `${f} matcher`)
   const run = spawnSync('node', [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ tool_name: 'propose_skills', tool_input: {} }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' } })
   assert.equal(run.status, 2, 'the hook exits 2 for propose_skills')
   assert.match(run.stderr, /new-skill/)
@@ -1687,7 +1696,7 @@ test('gate fixes: no sheet demand for HUD or camera work, every app browser tool
   const { missingLines } = await import('../global/team-guard.mjs')
   const { dupeCheckMissing } = await import('../global/rule-guard.mjs')
   assert.equal(missingLines(`Role: Programmer · Kit: game · Size: M${FULL}\nFit the new character outfit`).length, 3)
-  for (const f of ['install.mjs', 'cloud/setup.sh']) assert.match(readFileSync(join(root, f), 'utf8'), /mcp__\.\*Claude_Browser__\.\*\|/, `${f} routes every Claude_Browser tool to rule-guard`)
+  for (const f of ['install.mjs', 'global/hooks/hooks.json']) assert.match(readFileSync(join(root, f), 'utf8'), /mcp__\.\*Claude_Browser__\.\*\|/, `${f} routes every Claude_Browser tool to rule-guard`)
   const seen = (command) => JSON.stringify({ message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command } }] } })
   const uid = '0123456789abcdef0123456789abcdef'
   assert.equal(dupeCheckMissing('Bash', { command: `curl -L -o a.zip https://sketchfab.com/3d-models/school-uniform-${uid}/download` }, seen(`python clothes_dupe.py ${uid}`)), null, 'the bare id counts')
@@ -2244,7 +2253,7 @@ test('rule guard: refusing checks have an id and a kind, log one line per refusa
     lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
     'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
     'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-    'settled-read': 'form', 'find-hang': 'safety', 'long-timeout': 'form',
+    'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
   }, 'the whole table: a flipped kind is a test failure')
   const session = `cap-test-${process.pid}-${Date.now()}`
   const form = [['grill', () => 'add a plan']]
@@ -2551,10 +2560,12 @@ test('fail closed: installed PreToolUse guards carry onFailure block, no other g
     for (const e of pre) assert.equal(e.onFailure, 'block', `${e.command}: a failed or timed-out PreToolUse guard must block`)
     for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two safety guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
   } finally { rmSync(home, { recursive: true, force: true }) }
-  // cloud/setup.sh registers the same two entries with the same field, only for mode pre (text check: the script is not run here)
-  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
-  assert.match(sh, /const team = \(mode\) =>[^\n]*\.\.\.\(mode === "pre" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh team builder')
-  assert.match(sh, /const rule = \(mode\) =>[^\n]*\.\.\.\(mode === "pre-safety" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh rule builder')
+  // the setup-guards plugin (global/hooks/hooks.json) registers the same entries with the same field
+  const all = pluginEntries()
+  const cpre = all.filter((e) => e.event === 'PreToolUse' && /(rule-guard\.mjs" pre-safety|team-guard\.mjs" pre)$/.test(e.command))
+  assert.equal(cpre.length, 2, 'hooks.json: rule-guard pre-safety and team-guard pre')
+  for (const e of cpre) assert.equal(e.onFailure, 'block', `hooks.json ${e.command}: a failed or timed-out PreToolUse guard must block`)
+  for (const e of all.filter((x) => !cpre.includes(x))) assert.equal(e.onFailure, undefined, `hooks.json ${e.event} ${e.command}: only the two safety guards fail closed`)
 })
 
 // #876: the rule guard's PreToolUse hook is two entries. `pre-safety` fails closed (onFailure block); `pre-form` has no onFailure, so a form fault or a slow form check never stops a call.
@@ -2633,8 +2644,13 @@ test('split guard (#876): both modes are installed with the right onFailure', ()
     assert.equal(safety[0].matcher, form[0].matcher, 'same tools')
     assert.equal(entries.filter((e) => /rule-guard\.mjs" pre$/.test(e.command)).length, 0, 'no single all-in-one entry any more')
   } finally { rmSync(home, { recursive: true, force: true }) }
-  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
-  assert.match(sh, /pre-safety/); assert.match(sh, /pre-form/)
+  // the setup-guards plugin registers both modes too, only the safety one failing closed, on the same tools
+  const cl = pluginEntries().filter((e) => e.event === 'PreToolUse')
+  const csafety = cl.filter((e) => /rule-guard\.mjs" pre-safety$/.test(e.command)), cform = cl.filter((e) => /rule-guard\.mjs" pre-form$/.test(e.command))
+  assert.equal(csafety.length, 1); assert.equal(cform.length, 1)
+  assert.equal(csafety[0].onFailure, 'block'); assert.equal(cform[0].onFailure, undefined)
+  assert.equal(csafety[0].matcher, cform[0].matcher, 'hooks.json: same tools')
+  assert.equal(cl.filter((e) => /rule-guard\.mjs" pre$/.test(e.command)).length, 0, 'hooks.json: no all-in-one entry')
 })
 
 // #885, gate round 1: bookkeeping after the checks (the Artifact ledger write) is not a check; its failure must not block the call.

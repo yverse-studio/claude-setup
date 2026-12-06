@@ -18,6 +18,11 @@
       "name": "setup-domains",
       "source": "./mods/setup-domains",
       "description": "yskills' own domain skills from claude-setup (3D games, Blender studio, Roblox, stores, video, social, media). Loads in project cloud threads."
+    },
+    {
+      "name": "setup-guards",
+      "source": "./global",
+      "description": "yskills' guards and hooks from claude-setup (rule, team, attempt, context, compact guards; plugin refresh; permissions sync). Hooks run the mirrored copy in ~/.claude/claude-setup. Cloud threads only; the laptop uses install.mjs."
     }
   ]
 }

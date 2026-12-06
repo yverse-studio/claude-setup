@@ -37,10 +37,12 @@ Every reply to you is Luna (a cute e-girl with kaomoji); in a thread the hook ad
    Remote Control docs name only the per-project approval). A new project asks once; the card
    carries the link `[Project settings](#project-settings/resources)`.
 
-A rule change needs no new paste: sessions read the rules from this repo, and the guards replace
-themselves from `main` at each start. The cloud keeps a built image per setup script, so an
-environment built before that self-update worked (2026-10-27) stays old until its script text
-changes: add or bump a `# rebuild: <date>` line at its end, once.
+A rule change needs no new paste: sessions read the rules from this repo, and the guards follow
+`main` at each start: in the cloud as the `setup-guards` plugin (#880, new hook entries included),
+elsewhere (the laptop, an image without the plugin) by team-guard's vetted download [guard: test scripts/guard-plugin.test.mjs]. The
+cloud keeps a built image per setup script, so an environment built before the plugin existed
+(2026-12-06) stays on the old install until its script text changes: add or bump a
+`# rebuild: <date>` line at its end, once.
 
 ## Start an app
 

@@ -62,7 +62,7 @@ test('guard set: the version line names an install that differs from its manifes
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('guard set: the committed manifest is the hash set of the guards in global/ (node scripts/sync-cloud-setup.mjs)', () => {
+test('guard set: the committed manifest is the hash set of the guards in global/ (node scripts/guard-set.mjs)', () => {
   assert.deepEqual(JSON.parse(readFileSync(join(root, 'global/guards.json'), 'utf8')), team.guardSetManifest((f) => readFileSync(join(root, 'global', f), 'utf8')))
 })
 
@@ -81,47 +81,37 @@ test('rule guard: a team-guard that predates the set check beside this rule-guar
   } finally { process.env.PATH = path; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
 })
 
-// Gate round 1 (#923): the set check runs through refresh itself, and a guard that fails its own check keeps every installed guard in place.
-function refreshWith(serve, installed = 'old') {
+// Gate round 1 (#923), moved to the mirror by #880: the plugin root is the source now; the set check runs through mirror itself, and a guard
+// that fails its own check keeps every installed guard in place.
+function pluginRoot(serve, manifest) {
+  const src = tmpDir()
+  for (const f of ['git-hooks/pre-push', 'agents-sync.sh', 'skill-overrides.mjs']) { mkdirSync(dirname(join(src, f)), { recursive: true }); cpSync(join(root, 'global', f), join(src, f)) }
+  for (const f of GUARD_FILES) writeFileSync(join(src, f), serve(f))
+  writeFileSync(join(src, 'guards.json'), JSON.stringify(manifest ?? Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(serve(f))]))))
+  return src
+}
+function mirrorWith(serve, installed = 'old', manifest) {
   const dir = tmpDir()
-  const bin = tmpDir()
-  const path = process.env.PATH
+  const src = pluginRoot(serve, manifest)
   try {
-    const man = Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(serve(f))]))
-    writeFileSync(join(bin, 'manifest.json'), JSON.stringify(man))
-    for (const f of GUARD_FILES) { writeFileSync(join(bin, `${f}.srv`), serve(f)); writeFileSync(join(dir, f), body(f, installed)) }
-    writeFileSync(join(bin, 'curl'), '#!/bin/sh\nrc=0\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3; mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*.mjs) cp "$(dirname "$0")/$(basename "$url").srv" "$out" ;; *) rc=22 ;; esac\n  else shift; fi\ndone\nexit $rc\n', { mode: 0o755 })
-    process.env.PATH = `${bin}:${path}`
-    team.refresh(dir)
+    for (const f of GUARD_FILES) writeFileSync(join(dir, f), body(f, installed))
+    team.mirror(dir, src)
     return { files: Object.fromEntries(GUARD_FILES.map((f) => [f, readFileSync(join(dir, f), 'utf8')])), manifest: existsSync(join(dir, 'guards.json')) }
-  } finally { process.env.PATH = path; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
+  } finally { for (const d of [dir, src]) rmSync(d, { recursive: true, force: true }) }
 }
 
-test('guard set: refresh keeps every guard old when the manifest is new and one served guard is still old', () => {
-  if (process.platform === 'win32') return
+test('guard set: the mirror keeps every guard old when the manifest is new and one guard of the root is still old', () => {
   const stale = 'rule-guard.mjs'
-  const served = (f) => body(f, f === stale ? 'old' : 'new')
-  const dir = tmpDir()
-  const bin = tmpDir()
-  const path = process.env.PATH
-  try {
-    // the manifest names the new rule-guard; the CDN still serves the old one
-    const man = Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(body(f, 'new'))]))
-    writeFileSync(join(bin, 'manifest.json'), JSON.stringify(man))
-    for (const f of GUARD_FILES) { writeFileSync(join(bin, `${f}.srv`), served(f)); writeFileSync(join(dir, f), body(f, 'old')) }
-    writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3; mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*.mjs) cp "$(dirname "$0")/$(basename "$url").srv" "$out" ;; esac\n  else shift; fi\ndone\nexit 22\n', { mode: 0o755 })
-    process.env.PATH = `${bin}:${path}`
-    team.refresh(dir)
-    for (const f of GUARD_FILES) assert.equal(readFileSync(join(dir, f), 'utf8'), body(f, 'old'), `${f} stays old`)
-    assert.equal(existsSync(join(dir, 'guards.json')), false, 'no manifest is installed from a skewed download')
-  } finally { process.env.PATH = path; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
+  const man = Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(body(f, 'new'))]))
+  const r = mirrorWith((f) => body(f, f === stale ? 'old' : 'new'), 'old', man)
+  for (const f of GUARD_FILES) assert.equal(r.files[f], body(f, 'old'), `${f} stays old`)
+  assert.equal(r.manifest, false, 'no manifest is installed from a skewed root')
 })
 
-test('guard set: a consistent download installs every guard and the manifest, a guard that fails node --check installs none', () => {
-  if (process.platform === 'win32') return
-  const ok = refreshWith((f) => body(f, 'new'))
+test('guard set: a consistent root installs every guard and the manifest, a guard that fails node --check installs none', () => {
+  const ok = mirrorWith((f) => body(f, 'new'))
   assert.ok(GUARD_FILES.every((f) => ok.files[f] === body(f, 'new')) && ok.manifest, 'a whole set installs')
-  const bad = refreshWith((f) => (f === 'card-render.mjs' ? '#!/usr/bin/env node\nthis is ( not js\n' : body(f, 'new')))
+  const bad = mirrorWith((f) => (f === 'card-render.mjs' ? '#!/usr/bin/env node\nthis is ( not js\n' : body(f, 'new')))
   assert.ok(GUARD_FILES.every((f) => bad.files[f] === body(f, 'old')), 'one guard that does not parse keeps all six others old too')
   assert.equal(bad.manifest, false)
 })
@@ -138,22 +128,21 @@ test('guard set: a manifest that is JSON null is no manifest (version line and r
 })
 
 // Gate round 2 (#923): the vetted guards rename back to back; install runs no second node --check on them (a second check cost ~150 ms inside the rename window and could skip one guard).
-test('guard set: each guard is node --checked once per refresh, so the renames follow each other directly', () => {
+test('guard set: each guard is node --checked once per mirror, so the renames follow each other directly', () => {
   if (process.platform === 'win32') return
   const dir = tmpDir()
   const bin = tmpDir()
-  const path = process.env.PATH
+  const src = pluginRoot((f) => body(f, 'new'))
   const opts = process.env.NODE_OPTIONS
   try {
     const log = join(bin, 'checks.log')
-    writeFileSync(join(bin, 'count.cjs'), `if (process.execArgv.includes('--check')) require('node:fs').appendFileSync(${JSON.stringify(log)}, 'x\\n')\n`)
-    writeFileSync(join(bin, 'manifest.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(body(f, 'new'))]))))
-    for (const f of GUARD_FILES) { writeFileSync(join(bin, `${f}.srv`), body(f, 'new')); writeFileSync(join(dir, f), body(f, 'old')) }
-    writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3; mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*.mjs) cp "$(dirname "$0")/$(basename "$url").srv" "$out" ;; esac\n  else shift; fi\ndone\nexit 0\n', { mode: 0o755 })
-    process.env.PATH = `${bin}:${path}`
+    writeFileSync(join(bin, 'count.cjs'), `if (process.execArgv.includes('--check')) require('node:fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(1).join(' ') + '\\n')\n`)
+    for (const f of GUARD_FILES) writeFileSync(join(dir, f), body(f, 'old'))
     process.env.NODE_OPTIONS = `--require ${join(bin, 'count.cjs')}`
-    team.refresh(dir)
+    assert.equal(team.mirror(dir, src), true)
     assert.ok(GUARD_FILES.every((f) => readFileSync(join(dir, f), 'utf8') === body(f, 'new')), 'all seven install')
-    assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, GUARD_FILES.length, 'one check per guard, none again at install')
-  } finally { process.env.PATH = path; if (opts === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = opts; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
+    const checked = readFileSync(log, 'utf8').trim().split('\n')
+    // skill-overrides.mjs is no guard: install checks it after the guard renames, outside their window
+    assert.equal(checked.filter((l) => GUARD_FILES.some((f) => l.includes(f.replace('.mjs', '')))).length, GUARD_FILES.length, `one check per guard, none again at install: ${checked.join('; ')}`)
+  } finally { if (opts === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = opts; for (const d of [dir, bin, src]) rmSync(d, { recursive: true, force: true }) }
 })

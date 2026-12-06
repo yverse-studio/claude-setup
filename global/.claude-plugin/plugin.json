@@ -1,0 +1,5 @@
+{
+  "name": "setup-guards",
+  "description": "yskills' guards and hooks from claude-setup (rule, team, attempt, context and compact guards, plugin refresh, permissions sync). The hooks run the installed copy in ~/.claude/claude-setup, which plugins-refresh.sh mirrors from this plugin as one set.",
+  "author": { "name": "yskills" }
+}

@@ -11,6 +11,8 @@ export function modelId(cell, models) {
   if (!id) throw new Error(`no Roster model in "${cell}"`)
   return id
 }
+export const rosterCell = (line, tier) => tier ?? line.split('|').at(-2)
+export const roleText = (role, playbook, card) => (role === 'project-manager' ? `${card().replace(/^.*\n/, '')}\n\n${playbook}` : playbook)
 export const modelsOf = (cell, t, id = modelId(cell, t)) => ({ id, model: id.slice(7), judge: modelId('Opus', t) })
 export const buildArgs = ({ dir, model, judge, out, json, maxUsd = 3 }) => [
   'plugin', 'eval', dir, '--runs', '3', '--ablation', 'none', '--keep-temp', '--max-cost-usd', `${maxUsd}`, '--no-publish', '--trust-plugin', '--model', model,
@@ -52,8 +54,9 @@ if (process.argv[1].endsWith('eval.mjs')) {
   const { opt, pos: [role, open = '-'] } = parseArgs(process.argv.slice(2)), root = join(import.meta.dirname, '..')
   const rd = (...p) => rf(join(root, ...p)) + '', teams = rd('docs/TEAMS.md')
   const line = teams.split('\n').find((l) => l.includes(`[\`${role}.md\`]`))
-  const { id, model, judge } = modelsOf(line.split('|').at(-2), teams)
-  const text = rd('docs', line.match(/\]\(([^)]+)\)/)[1])
+  const { id, model, judge } = modelsOf(rosterCell(line, opt('--model')), teams)
+  const { buildCard } = await import('./coordinator-card.mjs')
+  const text = roleText(role, rd('docs', line.match(/\]\(([^)]+)\)/)[1]), buildCard)
   const base = `evals/roles/${role}`, cases = {}
   for (const c of ls(join(root, base))) {
     const g = `${base}/${c}/graders`

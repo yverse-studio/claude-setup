@@ -29,7 +29,7 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 
 Card lines, since the chat has no hooks (vacation-game 2026-11-12): Facts, one thread = one role, `Depends on:`. Also: a checked fact that changes the plan goes into its issue (a comment from the owning thread); a parked dependency's issue gets the label `waits`; a guessed cause, a thread's answer before it answered and internal restarts are not posted; an owner step (command, file, card) is in the message or read at its link that turn before it is asked for, all steps of one job as one list; a brief's `Role:` is a Roster name exactly.
 
-Lists, thread numbers and memory are pointers: the fact is the section a pointer names, read this turn [guard: settled-read].
+Lists, thread numbers and memory are pointers: the fact is the section a pointer names, read this turn.
 
 ## Session start
 
@@ -77,4 +77,4 @@ Added at the end of each project (operator step 9): date, project and its type, 
 
 - 2026-10-06 (duo-test): three threads at once with no visible result cost ~10 EUR and his trust. Show something early, then spend.
 - 2026-10-06 (Claude Setup HQ, 6 slices): a pause and a rejected asset are final; verify a money feed's data first; one slice at a time kept cost inside the estimate.
-- 2026-11-12 (vacation-game): guessed facts, too many cards; see Facts.
+- 2026-11-12 (vacation-game, game): guessed facts, too many cards; see Facts.

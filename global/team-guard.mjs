@@ -9,7 +9,7 @@
 // CLAUDE_SETUP_TEAM_GUARD=off turns it off. #885: the pre mode fails closed (a crash blocks the call, and onFailure "block" covers a timeout); other modes never break a call on their own errors.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,9 +44,7 @@ export function rulesLoaded(cwd, home) {
 
 // One curl for all files (it honours HTTPS_PROXY). A failed or cut-off run replaces nothing; a file
 // replaces the copy only when it arrived whole. The .new names carry the pid, so two starts never share one.
-// The guards update themselves the same way (yskills 2026-10-27: a rule change on main must reach
-// every session without a cloud rebuild): an installed guard is replaced by main's copy when that
-// copy arrived whole and passes `node --check`; a guard added to GUARD_FILES later is installed the same way. A new hook entry still needs install.mjs or a rebuild.
+// #880: the guards come from the setup-guards plugin, mirrored here by plugins-refresh.sh (`mirror`); a guard is downloaded only when missing.
 export const GUARD_FILES = ['context-guard.mjs', 'compact-guard.mjs', 'attempt-guard.mjs', 'team-guard.mjs', 'rule-guard.mjs', 'gate-rounds.mjs', 'card-render.mjs']
 const parses = (f) => { try { execFileSync(process.execPath, ['--check', f], { stdio: 'ignore', timeout: 2000 }); return true } catch { return false } }
 // Two downloads, so a guard missing on main (renamed, or not merged yet) never costs the boot files,
@@ -64,9 +62,9 @@ function fetchAll(dir, files, url, seconds, parallel = false) {
   // curl -f writes nothing for a missing file; a cut-off run (ok false) keeps a guard only if it still parses.
   return files.map((f) => ({ f, tmp: tmp(f), got: existsSync(tmp(f)) && statSync(tmp(f)).size > 0, ok }))
 }
-// The pre-push hook rides the guard download: git skips a hook without the exec bit and says nothing (S10).
+// git skips a pre-push hook without the exec bit and says nothing (S10).
 const PREPUSH = 'git-hooks/pre-push'
-const SET = 'guards.json' // #922: hashes of one commit's guards; they install with it or not at all (raw URLs are cached apart for 300 s, so one download can mix commits)
+const SET = 'guards.json' // #922: hashes of one commit's guards; they install with it or not at all
 const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH || f === SET ? `${RAW}global/${f}` : RAW + f)
 export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/g, '')).digest('hex').slice(0, 12)
 export const guardSetManifest = (read) => Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(read(f))]))
@@ -90,10 +88,26 @@ export function refresh(dir, only = null) {
   const left = (cap) => Math.min(cap, (REFRESH_BUDGET_MS - (Date.now() - t0) - GRACE_MS) / 1000)
   const get = (files, url, cap, parallel) => { const seconds = left(cap); return seconds < 0.3 ? [] : fetchAll(dir, files, url, Math.round(seconds * 10) / 10, parallel) }
   const guards = GUARD_FILES.filter((f) => !only || only.includes(f)) // a guard missing on disk is fetched too: an image pasted before a guard existed never had it (2026-11-12)
-  const boot = only ? [] : get(BOOT_FILES, (f) => RAW + f, 2.5)
+  if (only) return install(dir, get(guards, guardUrl, 1.5))
+  const boot = get(BOOT_FILES, (f) => RAW + f, 2.5)
   if (boot.length) install(dir, boot) // TEAMS.md first: it names the playbooks of the last download
-  const fresh = get([...guards, ...(only ? [] : [SET, PREPUSH])], guardUrl, 1.5)
-  install(dir, [...(only ? fresh : vetSet(fresh)), ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
+  // Without setup-guards (the laptop, an image built before #880 or whose plugin failed) the guards still follow main: one vetted download.
+  const fresh = pluginRoot(dir) ? [] : vetSet(get([...guards, SET, PREPUSH], guardUrl, 1.5))
+  install(dir, [...fresh, ...get(roleFiles(dir), (f) => RAW + f, 1.5, true)])
+}
+// setup-guards' recorded installPath for the home that holds dir (<home>/.claude/claude-setup), or ''.
+export function pluginRoot(dir) {
+  try { return JSON.parse(text(join(dirname(dir), 'plugins', 'installed_plugins.json'))).plugins['setup-guards@claude-setup-mods'].map((e) => e.installPath).filter(Boolean).pop() ?? '' } catch { return '' }
+}
+// #880: plugins-refresh.sh and cloud/setup.sh copy these from the plugin root; the guards go in as one set (vetSet).
+export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
+export function mirror(dir, root) {
+  const tmp = (f) => join(dir, f.replace(/(\.\w+)?$/, `.${process.pid}.new$1`))
+  const vetted = vetSet(MIRROR_FILES.map((f) => {
+    try { mkdirSync(dirname(tmp(f)), { recursive: true }); copyFileSync(join(root, f), tmp(f)); return { f, tmp: tmp(f), got: statSync(tmp(f)).size > 0, ok: true } } catch { rmSync(tmp(f), { force: true }); return { f, tmp: tmp(f), got: false } }
+  }))
+  install(dir, vetted)
+  return vetted.filter((e) => GUARD_FILES.includes(e.f)).every((e) => e.vetted)
 }
 function install(dir, fetched) {
   for (const { f, tmp, got, ok, vetted } of fetched) {
@@ -619,7 +633,13 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       process.exit(found.length ? 1 : 0)
     })()
   }
-  if (mode && !['start', 'pre', 'check'].includes(mode)) { console.error(`team-guard: unknown mode "${mode}" (modes: start, pre, check); an old installed copy knows no \`check\`, it refreshes at the next session start`); process.exit(2) }
+  if (mode === 'mirror') {
+    // only from setup-guards' recorded root: any other dir could swap the installed set, the gate counter included
+    const root = pluginRoot(dir), ok = root && resolve(process.argv[3] ?? '') === resolve(root) && mirror(dir, root)
+    if (!ok) console.log(`claude-setup: guards not mirrored from ${process.argv[3]} (setup-guards root: ${root || 'none'}); ${dir} unchanged`)
+    process.exit(ok ? 0 : 1)
+  }
+  if (mode && !['start', 'pre', 'check'].includes(mode)) { console.error(`team-guard: unknown mode "${mode}" (modes: start, pre, check, mirror); an old installed copy knows no \`check\`, it refreshes at the next session start`); process.exit(2) }
   let raw = ''
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (c) => { raw += c })

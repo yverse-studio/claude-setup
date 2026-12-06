@@ -224,8 +224,13 @@ test('briefs: a gate round without Asset and round 4 without the director are bl
 })
 
 
-test('the ledger CLI is wired in both installers and the cloud setup (checked by scripts/check.mjs too)', () => {
-  for (const f of ['install.mjs', 'cloud/setup.sh']) assert.match(readFileSync(join(root, f), 'utf8'), /gate-rounds\.mjs/, f)
+test('the ledger CLI is wired in both installers and the cloud setup (checked by scripts/check.mjs too)', async () => {
+  assert.match(readFileSync(join(root, 'install.mjs'), 'utf8'), /gate-rounds\.mjs/, 'install.mjs')
+  // cloud: the file arrives through the mirror of the setup-guards plugin, which setup.sh runs
+  const { MIRROR_FILES } = await import('../global/team-guard.mjs')
+  assert.ok(MIRROR_FILES.includes('gate-rounds.mjs'), 'the mirror copies the ledger CLI')
+  assert.ok(existsSync(join(root, 'global/gate-rounds.mjs')), 'the plugin ships it')
+  assert.match(readFileSync(join(root, 'cloud/setup.sh'), 'utf8'), /team-guard\.mjs" mirror "\$GUARDS"/, 'cloud/setup.sh mirrors the plugin')
 })
 
 const MERGE = { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }

@@ -92,12 +92,12 @@ test('plugins-refresh: plugins not installed (no file, or one plugin absent) run
   }
 })
 
-test('plugins-refresh: cloud/setup.sh registers the hook on startup and resume, with a timeout above the 19 s of step caps (gate F3, F5)', () => {
-  const sh = readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8')
-  const line = sh.split('\n').find((l) => l.includes('SessionStart.push') && l.includes('plugins-refresh.sh'))
-  assert.ok(line, 'no SessionStart registration for plugins-refresh.sh')
-  assert.match(line, /matcher: "startup\|resume"/)
-  assert.ok(Number(line.match(/timeout: (\d+)/)[1]) >= 22)
+test('plugins-refresh: global/hooks/hooks.json registers the hook on startup and resume, with a timeout above the 19 s of step caps (gate F3, F5)', () => {
+  const hooks = JSON.parse(readFileSync(fileURLToPath(new URL('../global/hooks/hooks.json', import.meta.url)), 'utf8')).hooks
+  const entry = (hooks.SessionStart ?? []).find((h) => h.hooks.some((c) => c.command.includes('plugins-refresh.sh')))
+  assert.ok(entry, 'no SessionStart registration for plugins-refresh.sh')
+  assert.equal(entry.matcher, 'startup|resume')
+  assert.ok(entry.hooks.find((c) => c.command.includes('plugins-refresh.sh')).timeout >= 22)
 })
 
 // #750: the agent copy follows the plugins. A stub agents-sync.sh in the test HOME logs each call.
@@ -194,8 +194,8 @@ test('plugins-refresh: plugins not installed leave the overrides alone (#810)', 
   assert.deepEqual(r.o, { legal: 'off' })
 })
 
-test('plugins-refresh: the embedded copy in cloud/setup.sh runs the override step (#810)', () => {
-  const sh = readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8')
-  const plugref = sh.match(/<<'PLUGREF'\n([\s\S]*?)\nPLUGREF\n/)[1]
-  assert.match(plugref, /skill-overrides\.mjs/)
+test('plugins-refresh: global/plugins-refresh.sh itself runs the override step (#810); cloud/setup.sh holds no copy of it', () => {
+  const sh = readFileSync(fileURLToPath(new URL('../global/plugins-refresh.sh', import.meta.url)), 'utf8')
+  assert.match(sh, /skill-overrides\.mjs/)
+  assert.doesNotMatch(readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8'), /<<'PLUGREF'/)
 })

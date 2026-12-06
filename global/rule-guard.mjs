@@ -912,6 +912,10 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
   }
   return null
 }
+// #880: the plugin record is written only by plugins-refresh.sh and cloud/setup.sh. Write and Edit here; the shell forms (redirect, writer, cp into the
+// plugins dir, curl -o, a node run of the mirror verb) by command position in the ledger check's tokenizer (bashProblem).
+export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /(^|[\\/])installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim())
+  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')
@@ -1895,7 +1899,7 @@ export const GUARD_CHECKS = {
   lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
   'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
   'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-  'settled-read': 'form', 'find-hang': 'safety', 'long-timeout': 'form',
+  'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
 }
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
@@ -2032,6 +2036,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['blender-busy', () => blenderServerBusy(tool, input ?? {}, listProcs)],
           ['blender-runner', () => blenderOutsideRunner(tool, input ?? {})],
           ['find-hang', () => findHang(tool, input ?? {})],
+          ['guard-mirror', () => guardMirror(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
           ['grill', grill],
           ['settled-read', () => settledUnread(tool, tool === 'mcp__hearthbot__request_decision' ? transcript() : '')],
