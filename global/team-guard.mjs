@@ -76,7 +76,7 @@ export function vetSet(fetched) {
   try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) ?? {} } catch { /* no manifest */ }
   // every guard passes its own checks here too, before any of them is renamed: one that fails after the others moved would leave a mixed set
   const whole = GUARD_FILES.every((f) => { const t = by.get(f)?.got && text(by.get(f).tmp); return t && setHash(t) === want[f] && t.startsWith('#!/usr/bin/env node') && parses(by.get(f).tmp) })
-  return fetched.map((e) => ((GUARD_FILES.includes(e.f) || e.f === SET) && !whole ? { ...e, got: false } : e))
+  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
 const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
@@ -96,8 +96,8 @@ export function refresh(dir, only = null) {
   install(dir, [...(only ? fresh : vetSet(fresh)), ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
 }
 function install(dir, fetched) {
-  for (const { f, tmp, got, ok } of fetched) {
-    const whole = got && (f === SET ? true : f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
+  for (const { f, tmp, got, ok, vetted } of fetched) {
+    const whole = got && (vetted || f === SET ? true : f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
     if (whole) { renameSync(tmp, join(dir, f)); if (f === PREPUSH) chmodSync(join(dir, f), 0o755) }
     else rmSync(tmp, { force: true })
   }

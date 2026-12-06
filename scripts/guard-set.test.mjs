@@ -136,3 +136,24 @@ test('guard set: a manifest that is JSON null is no manifest (version line and r
     assert.ok(team.vetSet([{ f: 'guards.json', tmp, got: true, ok: true }]).every((e) => !e.got))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// Gate round 2 (#923): the vetted guards rename back to back; install runs no second node --check on them (a second check cost ~150 ms inside the rename window and could skip one guard).
+test('guard set: each guard is node --checked once per refresh, so the renames follow each other directly', () => {
+  if (process.platform === 'win32') return
+  const dir = tmpDir()
+  const bin = tmpDir()
+  const path = process.env.PATH
+  const opts = process.env.NODE_OPTIONS
+  try {
+    const log = join(bin, 'checks.log')
+    writeFileSync(join(bin, 'count.cjs'), `if (process.execArgv.includes('--check')) require('node:fs').appendFileSync(${JSON.stringify(log)}, 'x\\n')\n`)
+    writeFileSync(join(bin, 'manifest.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(body(f, 'new'))]))))
+    for (const f of GUARD_FILES) { writeFileSync(join(bin, `${f}.srv`), body(f, 'new')); writeFileSync(join(dir, f), body(f, 'old')) }
+    writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3; mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*.mjs) cp "$(dirname "$0")/$(basename "$url").srv" "$out" ;; esac\n  else shift; fi\ndone\nexit 0\n', { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    process.env.NODE_OPTIONS = `--require ${join(bin, 'count.cjs')}`
+    team.refresh(dir)
+    assert.ok(GUARD_FILES.every((f) => readFileSync(join(dir, f), 'utf8') === body(f, 'new')), 'all seven install')
+    assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, GUARD_FILES.length, 'one check per guard, none again at install')
+  } finally { process.env.PATH = path; if (opts === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = opts; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
+})
