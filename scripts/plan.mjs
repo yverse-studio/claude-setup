@@ -93,6 +93,12 @@ export function addItem(plan, fields, date = today()) {
   return valid({ ...plan, updated: date, items: [...plan.items, { id: `M${next}`, status: 'todo', ...fields }] })
 }
 
+// Ready: todo with every dep done, by id. global/card-render.mjs `ready` is the same rule for ISSUES.md (it cannot import this script: scripts/plan.test.mjs pins that both agree).
+export const ready = (items) => {
+  const open = new Set(items.filter(OPEN).map((it) => it.id))
+  return items.filter((it) => it.status === 'todo' && idList(it.deps).every((d) => !open.has(d))).sort((a, b) => idNum(a.id) - idNum(b.id))
+}
+
 export function stand(plan, now = Date.now()) {
   const age = now - Date.parse(plan.updated), hours = Math.floor(age / 3_600_000) // NaN for a missing or odd value: no stale line
   const by = (s) => plan.items.filter((it) => it.status === s)
@@ -105,7 +111,7 @@ export function stand(plan, now = Date.now()) {
     `${by('done').length}/${open.length} done`,
     `Läuft: ${list(by('doing'), (it) => line(it))}`,
     `Wartet: ${list(by('wartet'), (it) => line(it, `: ${it.waits_on}`))}`,
-    `Als Nächstes: ${list(by('todo').slice(0, 3), (it) => line(it))}`,
+    `Als Nächstes: ${list(ready(plan.items).slice(0, 3), (it) => line(it))}`,
   ].join('\n')
 }
 

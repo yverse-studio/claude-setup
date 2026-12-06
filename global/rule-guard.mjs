@@ -428,7 +428,7 @@ export function planIssues(cwd) {
   const since = new Date(Date.now() - 86_400_000).toISOString()
   const closedGot = get(`repos/${repo}/issues?labels=plan&state=closed&per_page=100&since=${since}`)
   const closed = closedGot ?? []
-  const map = (i) => ({ number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at })
+  const map = (i) => ({ number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at, deps: (i.body?.match(/^Depends on:.*$/im)?.[0].match(/#\d+/g) ?? []).join(', '), brief: /^## Brief\b/m.test(i.body ?? ''), milestone: i.milestone && { title: i.milestone.title, open: i.milestone.open_issues, closed: i.milestone.closed_issues } })
   return { repo, truncated: open.length >= 100, closedMissing: closedGot === null, issues: [...open, ...closed].filter((i) => !i.pull_request).map(map) }
 }
 async function itemContext(brief, cwd, session) {
@@ -1819,7 +1819,7 @@ export async function countStart({ session, brief, checkNow, modelNote, guard, c
     const plain = stampView(brief).replace(/[*_`]/g, '')
     const field = (re) => plain.match(re)?.[1]?.trim() ?? ''
     const project = brief.match(/<project\b[^>]*\bname=\\?"([^"\\]+)/)?.[1] ?? brief.match(/<project\b[^>]*\bid=\\?"([^"\\]+)/)?.[1] ?? ''
-    logStart({ session, project, role: field(/\bRole:[ \t]*([^·|\n]+)/i), kit: field(/\bKit:[ \t]*([\w-]+)/i), size: field(/\bSize:[ \t]*([SML])\b/i), guard: guard.match(/Guards in this session: (\w+)/)?.[1] ?? '', card: card.match(/Card refreshed (\w+)/)?.[1] ?? (existsSync(join(base, 'docs', 'TEAMS.md')) ? cardHash(base) : ''), ...(ms ? { ms } : {}), ...startOutcome(checkNow, modelNote) })
+    logStart({ session, project, role: field(/\bRole:[ \t]*([^·|\n]+)/i), kit: field(/\bKit:[ \t]*([\w-]+)/i), size: field(/\bSize:[ \t]*([SML])\b/i), item: field(/\bItem:[ \t]*(?:issue )?(#\d+)/i), guard: guard.match(/Guards in this session: (\w+)/)?.[1] ?? '', card: card.match(/Card refreshed (\w+)/)?.[1] ?? (existsSync(join(base, 'docs', 'TEAMS.md')) ? cardHash(base) : ''), ...(ms ? { ms } : {}), ...startOutcome(checkNow, modelNote) })
   } catch { /* counting is never a reason to stop a start */ }
 }
 async function countRelay(session) {
