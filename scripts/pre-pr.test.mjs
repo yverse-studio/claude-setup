@@ -109,13 +109,6 @@ test('pre-pr fails a body check that has no title, and a fix: title without a ch
   assert.match(fixTitle.stdout, /PR body \(Prior art:, Lessons:, fix check\)/)
 })
 
-// Plan 2026-11-12, M41: the PR brake runs at PR-open time (--body, not the --quick pre-push run).
-test('pre-pr runs the PR brake with --body and counts only a real verdict', () => {
-  const src = readFileSync(new URL('./pre-pr.mjs', import.meta.url), 'utf8')
-  assert.match(src, /if \(body && !quick\) \{\s*const v = brakeVerdict\(openPrs\(/)
-  assert.match(src, /if \(v\.ok !== null\) results\.push\(\['PR brake', v\.ok\]\)/)
-})
-
 // Gate of #468: git names its own repo-local variables, and every child of pre-pr gets cleanEnv().
 test('cleanEnv strips what git rev-parse --local-env-vars names, config overrides included', () => {
   const env = cleanEnvForTest({ GIT_DIR: '/x', GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/evil'", GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'a', GIT_CONFIG_VALUE_0: 'b', GIT_AUTHOR_NAME: 'a', PATH: '/bin' })

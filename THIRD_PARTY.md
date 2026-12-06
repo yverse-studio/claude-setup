@@ -19,7 +19,6 @@ change config/ecc.json and re-run the script.
 - skills/i18n-sync
 - skills/seo
 - skills/docker-patterns
-- agents/planner
 - agents/architect
 - agents/code-reviewer
 - agents/typescript-reviewer
@@ -28,9 +27,7 @@ change config/ecc.json and re-run the script.
 - agents/database-reviewer
 - agents/build-error-resolver
 - agents/e2e-runner
-- agents/refactor-cleaner
 - agents/silent-failure-hunter
-- agents/doc-updater
 - agents/a11y-architect
 - agents/performance-optimizer
 - agents/seo-specialist

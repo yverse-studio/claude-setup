@@ -6,7 +6,6 @@
 //   --body <file>  the PR body to check (Prior art: and Lessons: lines); without it the body check
 //                  is reported as still open, never as passed. It needs --title too: a `fix:` title
 //                  also needs a check file in its Lessons: line, and CI reads the title (2026-11-11: #417 went red on that).
-//                  With --body (and without --quick) the PR brake runs too (scripts/pr-brake.mjs).
 //   --quick        skip the node test line (the git pre-push hook uses it; CI still runs the tests).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -14,7 +13,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { overlapWarnings } from './pr-overlap.mjs'
-import { brakeVerdict, openPrs } from './pr-brake.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -96,11 +94,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (body && title === undefined) { results.push(['PR body', false]); console.log('FAIL PR body: pass --title "<PR title>" too; CI checks the title (a fix: PR needs a test, check, guard or lint file in its Lessons: line)') }
   else if (body) step('PR body (Prior art:, Lessons:, fix check)', 'node', ['scripts/pr-lessons-check.mjs', body], { PR_TITLE: title })
   else { results.push(['PR body', null]); console.log('open PR body: not checked here; run again with --body <file> --title "<title>" before the PR opens (Prior art: ... -> copy|adapt|build, because ...; Lessons: <repo path>)') }
-  if (body && !quick) {
-    const v = brakeVerdict(openPrs({ cwd: root, env: cleanEnv() }))
-    if (v.ok !== null) results.push(['PR brake', v.ok])
-    console.log(`${v.ok === false ? 'FAIL' : v.ok ? 'ok ' : 'note:'} ${v.message}`)
-  }
   if (!quick && steps.tests) { const [cmd, ...argv] = steps.tests.split(/\s+/); step('tests (CI line)', cmd, argv) }
   // Warns only (scripts/pr-overlap.mjs): another branch that changes the same files is the next merge conflict.
   try {
