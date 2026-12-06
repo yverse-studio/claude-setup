@@ -184,7 +184,12 @@ Claude:
 
 ### Preview journey and preview login
 
-Preview journey and preview login. Detail: [refs/preview-journey.md](refs/preview-journey.md) (read it when the task touches this).
+Detail and the login mechanics: [refs/preview-journey.md](refs/preview-journey.md).
+
+- Every site, app or game needs `npm run journey` (the template scaffolds one); UI PRs are judged on the real preview, not local tests.
+- Never enable Playwright tracing in the specs (a trace stores the Authorization header). [advisory]
+- Builds run one at a time on Workers Builds: push once per finished round, at most three branches building at once. [advisory]
+- Open the ref for a stuck or missed branch build or a changed `build` command.
 
 ## Two routes to Cloudflare, and what the deploy tests taught
 
