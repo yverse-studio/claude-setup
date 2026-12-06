@@ -2729,7 +2729,7 @@ test('#911: every Roster role has a Decides row; roleOf keeps it in its own fiel
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   for (const role of rosterNames(teams)) {
     const r = roleOf(`Role: ${role} · Kit: setup · Size: S`, teams)
-    assert.match(r.decides, /^Decides alone: .+\. Never: .+\.$/, `${role} has no Decides row in docs/TEAMS.md, Who checks`)
+    assert.match(r.decides, /^ Decides alone: .+\. Never: .+\.$/, `${role} has no Decides row in docs/TEAMS.md, Who checks`)
     assert.doesNotMatch(r.row, /Decides alone/, `${role}: row is read to its end by modelCell and wrongModel, nothing is appended to it`)
   }
   assert.equal(roleOf('Role: Programmer · Kit: setup · Size: S', teams).decides.match(/reversible.*Never: re-plans/s)?.length, 1, 'a builder decides reversible details and never re-plans')
