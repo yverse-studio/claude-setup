@@ -1,6 +1,6 @@
 # Hourly tick: the stored prompt
 
-Shape and cost (`/mnt/project-files/claude-setup/audit/2026-12-06-tick-proof.md`): a fresh Sonnet session per fire, about $0.26 to $0.34;
+Shape and cost (`/mnt/project-files/claude-setup/audit/2026-12-06-tick-proof.md`): a fresh Sonnet session per fire, about $0.26 to $0.39;
 a coordinator wake pays its whole context per call ($0.79 at 90k), so the tick reads and the coordinator acts only on its message.
 The thread that puts a plan issue into a new milestone creates the task with `create_trigger` (name `Goal tick <project>`,
 `create_new_session_on_fire: true`, `0 * * * *`, `notifications: {}`) and posts one line with the cost; the tick switches itself off.

@@ -42,7 +42,7 @@ Growth). Then PostHog's API joins the inbox as a second source; the issues stay 
 - An urgent error reaches a thread within a day (the routine's cadence), not within minutes. The
   Monday and after-deploy smoke failures email yskills at once as before. Faster needs a routine
   every hour, about 30 cheap runs a day; switch it on per project when it earns money.
-- The hourly goal tick (`templates/loop/tick.md`, only while a milestone is open) costs about $0.26 to $0.34 per tick, $6 to $8 a day, plus a coordinator wake ($0.79 or more) for each tick with an action (measured 2026-12-06, audit `2026-12-06-tick-proof.md`); it does not run when the usage limit is hit.
+- The hourly goal tick (`templates/loop/tick.md`, only while a milestone is open) costs about $0.26 to $0.39 per tick, $6 to $9 a day, plus a coordinator wake ($0.79 or more) for each tick with an action (measured 2026-12-06, audit `2026-12-06-tick-proof.md`); it does not run when the usage limit is hit.
 - Mail replies and store reviews are not sensors yet: mail waits for the worker's `email:read`
   job, store and Play reviews for the `store` skill's API step, Roblox has votes only.
 - The report lists only what the app stored: a Worker that dies before `serverError()` runs leaves
