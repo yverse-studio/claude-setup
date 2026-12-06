@@ -9,25 +9,14 @@
 //   stamp <BUILD-CHECK.md> --root <project files> --build <dir> [--run]
 //                                         writes <build dir>/build-check.json only when check --build is green
 // Each prints OK or RED lines and exits 1 on any RED. --root falls back to CLAUDE_SETUP_PROJECT_FILES.
-import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCheckFile } from '../global/rule-guard.mjs'
 import { runOwnerRows } from './pipeline-gates.mjs'
+import { manifest } from './build-id.mjs'
 
-const SKIP = new Set(['build-check.json', 'build-id.txt'])
-const sha256 = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
-
-export function manifest(dir) {
-  const files = []
-  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) walk(f); else if (e.isFile() && !SKIP.has(e.name)) files.push(f) } }
-  walk(dir)
-  const lines = files.map((f) => ({ f, rel: relative(dir, f).split(sep).join('/') })).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
-    .map(({ f, rel }) => `${rel}\t${statSync(f).size}\t${sha256(f)}`)
-  const id = createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 12)
-  return { id, lines }
-}
+export { manifest }
 
 export function check(file, { root, build, run = false, exec } = {}) {
   const roots = [root ?? process.env.CLAUDE_SETUP_PROJECT_FILES].filter(Boolean).map((r) => resolve(r))
