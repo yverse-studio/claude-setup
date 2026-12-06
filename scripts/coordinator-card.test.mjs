@@ -48,7 +48,7 @@ test('#761: the short block of the card, filled in, starts a thread for Programm
   const block = buildCard({ hash: 'x', date: 'd' }).match(/```\n([\s\S]*?)```/)[1]
   for (const [role, kit, size] of [['Programmer', 'setup', 'M'], ['Reviewer', 'setup', 'M'], ['Programmer', 'setup', 'S'], ['Researcher', 'app', 'M']]) {
     const model = modelFor(role, size, teams)
-    const filled = block.split('\n').map((l) => (/^Role:/.test(l) ? `Role: ${role} · Kit: ${kit} · Size: ${size}` : /^Model:/.test(l) ? `Model: ${model}` : /^Item:/.test(l) ? 'Item: new' : /^Plan:/.test(l) ? 'Plan: docs/plans/x.md'
+    const filled = block.split('\n').map((l) => (/^Role:/.test(l) ? `Role: ${role} · Kit: ${kit} · Size: ${size}` : /^Model:/.test(l) ? `Model: ${model}` : /^Item:/.test(l) ? 'Item: new' : /^Plan:/.test(l) ? 'Plan: #714'
       : /^Acceptance:/.test(l) ? 'Acceptance: node --test passes' : /^Prior art:/.test(l) ? 'Prior art: obra/superpowers -> adapt, because the skill exists' : /^<the task/.test(l) ? 'Fix the thing. Done when: tests pass. Stop when: two rounds.' : l)).join('\n')
     assert.doesNotMatch(filled, /<[^>\n]+>/, `${role}: every placeholder is filled`)
     const r = decide('mcp__hearthbot__start_thread', { title: `${role} · x`, instructions: filled, model }, [], [], teams)
@@ -330,7 +330,7 @@ const ROOT = join(import.meta.dirname, '..')
 const modelId = (tier) => readFileSync(join(ROOT, 'docs/TEAMS.md'), 'utf8').match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`))[1]
 const [SONNET_ID, FABLE_ID] = [modelId('Sonnet'), modelId('Fable')]
 const spawned = (brief) => `<wake reason="spawn"><relay>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</relay></wake>` // #872: stamped like a rendered brief
-const BODY = '\nItem: M50\nPlan: p.md\nAcceptance: tests pass\nModel: x\nSkills: x\nDone when: tests pass\nStop when: 3 rounds\nStart: read MEMORY.md first\nThreads: list_threads checked, none open on this topic'
+const BODY = '\nItem: M50\nPlan: #714\nAcceptance: tests pass\nModel: x\nSkills: x\nDone when: tests pass\nStop when: 3 rounds\nStart: read MEMORY.md first\nThreads: list_threads checked, none open on this topic'
 test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is repaired, a wrong model next to another gap is wrong-model', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')
   const repaired = await briefCheck(spawned(`Role: Reviewer · Kit: setup · Size: S${BODY}\nPrior art: our notes -> adapt, because they exist`), ROOT, null)
@@ -383,7 +383,7 @@ test('#602: the brief check tool of the folder runs from the rendered folder wit
 
 test('F1 #613: the card tells the compaction summary to carry the re-read order (the card itself is dropped by a compaction)', () => {
   const pre = buildCard({ hash: 'x', date: 'd' }).split('## Thread brief')[0]
-  assert.match(pre, /A summary of this chat \(compaction\) starts with the line: "read COORDINATOR-CARD\.md again, reopen with the header"/)
+  assert.match(pre, /A summary of this chat \(compaction\) starts with the line: "read COORDINATOR-CARD\.md and MEMORY\.md again, reopen with the header"/)
 })
 
 test('#595: the card says no post per review round, only a PASS or an ask (advisory in the chat, a hook for threads)', () => {

@@ -465,7 +465,9 @@ export const knownModel = (session, transcript) => sessionModel(transcript) ?? (
 export const GATE_ROLES = /^(Tester|Reviewer|Security|Legal|Playtester|Hook Checker|Critic|Story Editor|Evaluator)$/i
 export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 
-export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
+// An escaped `\n` or `\t` is a line break, except inside a drive path whose folder starts with n or t (#714), unless a key line, a tag or the end follows it.
+const inDrivePath = (str, off) => /(?:^|[^A-Za-z])[A-Za-z]:(?:\\[^\s\\]*)*$/.test(str.slice(Math.max(0, off - 300), off)) && !/^[ \t>*_`-]*(?:[A-Z][\w -]{0,30}:|\\[nt]|<|$)/.test(str.slice(off + 2, off + 40))
+export const stripTags = (t) => t.replace(/\\[nt]/g, (m, off, str) => (inDrivePath(str, off) ? m : '\n')).replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
 // The template a refusal carries: the stamp, one line per applicable row of BRIEF_FIELDS. #872: `found` (a typed brief) fills the rows with its values and keeps its gate-round lines; `bare` drops untouched placeholders.
 // One split for every found line (#872): open marks, key, close marks, rest; the value's first character is never looked at. Marks right after the colon belong to the key
@@ -534,6 +536,9 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
     return got && got[1].trim() && !/<[^>\n]+>/.test(got[1]) ? `${f.key} is there but not in the asked form (found "${got[0].replace(/^[ \t>-]+/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work').slice(0, 80)}"; asked: ${f.tpl})` : `${f.key} is missing or still a <placeholder>`
   }
   found.push(...sorted.judgment.map(wrongForm))
+  // #714: at size M or L a builder's Plan line names a plan that exists (the same line `team-guard.mjs check` prints).
+  const planGap = guard.planProblem?.(brief, cwd) // #714: an M or L builder's Plan line names a plan that exists (the line `team-guard.mjs check` prints too)
+  if (planGap) found.push(planGap)
   // #702 (gate fix 6): an n/a in the brief does not outvote the target its own item names.
   const itemTarget = guard.TARGET_NA.test(plain) && itemPlain.match(/^[ \t>-]*Target image:[ \t]*([^<\n]*approval[\\/][^\n]*)$/im)?.[1].trim()
   if (itemTarget) found.push(`the item names a target image (${itemTarget}), so \`Target image: n/a\` is refused: name that path in the brief`)
@@ -556,6 +561,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const gate = role?.name
   if (gate && GATE_ROLES.test(gate) && !GATE_PRIOR.test(plain) && !mine.some((f) => f.key === 'Prior art')) notes.push(`Brief repair (no block): a ${gate} brief names gate.md and the kit's checks in its \`Prior art:\` line; read .claude/skills/operator/gate.md first.`)
   if (item && !item.error && /\bv([2-9]|\d\d+)\b/i.test(`${item.head.replace(/^.*?\): /, '')}\n${itemPlain.match(/^[ \t>-]*Asset:[^\n]*/im)?.[0] ?? ''}`) && !/^[ \t>-]*Basis:[ \t]*[^<\s]/im.test(itemPlain)) notes.push('Item check: this item is a version above 1 and has no `Basis:` line. Find the passed predecessor in LIVE.md, write Basis and Assets into the item, then build from those files.')
+  if (guard.needsPlanRef?.(plain) && guard.planDrive?.(brief)) notes.push('Plan check: the Plan line names a laptop path (drive letter). Read the plan from the device or ask the coordinator one line before you build.')
   const absent = targetAbsent(brief, cwd)
   if (absent) notes.push(`Target check: ${absent} is not on this machine. Open the target first (read it from the project files or the device) or ask the coordinator one line; do no work before you have seen it.`)
   if (role && /\bSize:[ \t]*[ML]\b/i.test(plain)) notes.push(`Title check (docs/TEAMS.md, Roster "Runs as"): this thread's title starts with \`${role.name} · \`; if it does not, rename_thread to \`${role.name} · <what>\` first.`)

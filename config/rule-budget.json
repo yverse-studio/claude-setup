@@ -241,10 +241,10 @@
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 56320,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 185520,
+    "global/rule-guard.mjs": 186468,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
-    "global/team-guard.mjs": 64512,
+    "global/team-guard.mjs": 66945,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
     ".claude/skills/operator/gate.md": 40736

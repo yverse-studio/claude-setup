@@ -639,10 +639,36 @@ const itemFreeText = (p) => /^[ \t>-]*Item:[ \t]*[^<\s][^<\n]*$/im.test(p) && !I
 export const TARGET_FILE = /^[ \t>-]*Target image:[ \t]*[^<\n]*(?<![\w-])(?:approval|reference)[\\/][^\s<>()]*\.(?:png|jpe?g|webp|gif|pdf|mp4|webm)(?=[\s),;]|\.?\s|\.?$)/im
 export const TARGET_NA = /^[ \t>-]*Target image:[ \t]*n\/a[ \t]+\S[^\n]{9,}$/im
 const targetNa = (plain) => /^[ \t>-]*Role:[ \t]*Programmer\b/im.test(plain) && TARGET_NA.test(plain)
+// #714: an M or L builder's Plan line is a reference (file .md/.json, issue, link, laptop path), never a word; planAbsent finds the file as given, under cwd, under the project
+// files and one folder below each (40 folders, one listing per root, #608). null: found, laptop path, no file. An absolute path is looked up as given.
+export const PLAN_BUILDER_ROLES = ['Programmer', 'Designer', 'Animator', 'Character TD', 'Story Writer', 'Game Designer', 'Content Designer', 'Sound Designer']
+const PLAN_REF = /\.(?:md|json)\b|(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|https?:\/\/|#cmsg_?[A-Za-z0-9]{6,}|^[A-Za-z]:[\\/]/i
+const planLine = (plain) => plain.match(/^[ \t>-]*Plan:[ \t]*([^\n]*)/im)?.[1] ?? ''
+export const needsPlanRef = (plain) => PLAN_BUILDER_ROLES.some((r) => new RegExp(`^[ \\t>-]*Role:[ \\t]*${r}\\b`, 'im').test(plain)) && /\bSize:[ \t]*[ML]\b/i.test(plain)
+export const projectFileRoots = (env = process.env) => (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES ? [] : [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter(Boolean))
+// The newest Plan line's value, marks off; `[label](target)` reads its target. A drive path or a link is judged on the whole value first (spaces, labels).
+const planValue = (text) => { const v = planLine(String(text).replace(/[*`]/g, '')).trim(); return v.match(/^\[[^\]]*\]\(([^)\s]*)\)/)?.[1] ?? v }
+export const planDrive = (text) => /^[A-Za-z]:[\\/]/.test(planValue(text))
+export function planAbsent(brief, cwd, exists = existsSync, list = readdirSync, roots = projectFileRoots()) {
+  const v = planValue(brief)
+  const path = /^\w+:\/\/|^[A-Za-z]:[\\/]/.test(v) ? null : v.match(/[^\s<>()[\]"']*\.(?:md|json)\b/i)?.[0]
+  if (!path || /^\w+:\/\//.test(path)) return null
+  if (path.startsWith('/')) return exists(path) ? null : path
+  const bases = [cwd, ...roots]
+  const sub = (b) => { try { return list(b, { withFileTypes: true }).filter((d) => d.isDirectory?.()).slice(0, 40) } catch { return [] } }
+  return bases.some((b) => exists(join(b, path)) || sub(b).some((d) => exists(join(b, d.name, path)))) ? null : path
+}
+export const planGap = (path, cwd) => `Plan names ${path}, which is not under ${cwd}, /mnt/project-files/ or one folder below them: the senior (Planner) writes the plan first. Copy the plan to /mnt/project-files/<project>/plans/ or name its issue or card.`
+// The one gap text of a plan that is nowhere, for the start hook and `team-guard.mjs check`; null when the line is ok, not asked for, or found.
+export const planProblem = (brief, cwd, ...rest) => {
+  const plain = String(brief).replace(/[*_`]/g, '')
+  const gone = needsPlanRef(plain) && BRIEF_FIELDS.find((f) => f.key === 'Plan').ok(plain) ? planAbsent(brief, cwd, ...rest) : null
+  return gone ? planGap(gone, cwd) : null
+}
 const sizeCls = (plain) => (small(plain) ? 'recoverable' : 'judgment')
 export const BRIEF_FIELDS = [
   { key: 'Item', name: 'Item: (#n of its issue, M<n> from PLAN.json, or new)', tpl: 'Item: <issue #n, M<n> or new>', ok: line(ITEM_REF), clean: (p) => /^[ \t>-]*Item:[ \t]*(?:issue )?(M\d+|new|(?:[\w.-]+\/[\w.-]+)?#\d+)[ \t]*$/m.test(p.replace(/^([ \t>-]*)item:/gim, '$1Item:')), cls: (p) => (itemFreeText(p) ? 'derived' : sizeCls(p)), fill: (p) => `Item: ${itemTok(p) ?? 'new'}` },
-  { key: 'Plan', name: 'Plan: (the plan file or card this thread builds)', tpl: 'Plan: <plan file or card it builds>', ok: line(/^[ \t>-]*Plan:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
+  { key: 'Plan', name: 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', tpl: 'Plan: <plan file, issue or card; M or L builder: it must exist>', ok: (p) => /^[ \t>-]*Plan:[ \t]*[^<\s]/im.test(p) && (!needsPlanRef(p) || PLAN_REF.test(planLine(p))), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
   { key: 'Acceptance', name: 'Acceptance: (what counts as accepted)', tpl: 'Acceptance: <what counts as accepted>', ok: line(/^[ \t>-]*Acceptance:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Acceptance: propose one from the task, say so in your first checklist line' },
   { key: 'Model', name: 'Model:', tpl: 'Model: <model id of the role\'s Roster row>', ok: line(/^[ \t>-]*Model:[ \t]*[^<\s]/im), cls: () => 'derived', fill: () => 'Model: the model this thread runs on' },
   // vacation-game 2026-11-30 (#818): the game skills were loaded only after yskills asked. A game-kit builder or designer names all three.
@@ -672,7 +698,7 @@ export const BRIEF_FIELDS = [
 ]
 // #872: the stamp hash over the `tpl` cells; a PR that changes a `tpl` moves the old value to [1] (a test fails until it does).
 export const templateHash = (fields = BRIEF_FIELDS) => createHash('sha256').update(fields.map((f) => f.tpl).join('\n')).digest('hex').slice(0, 8)
-export const TEMPLATE_HASHES = ['612f5fca', '612f5fca'] // [current, previous]
+export const TEMPLATE_HASHES = ['4f241f68', '612f5fca'] // [current, previous]
 // #761: only the gaps the coordinator must decide (class judgment); what follows from Role, Kit and Size or what the thread fetches itself is no refusal.
 // Acceptance stays a gap at size M and L whenever its own line is not ok, also next to a filled Done when (as before #761); classify (briefCheck) treats the two as one datum.
 export function missingLines(text) {
@@ -884,6 +910,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const { modelFor } = await import('./card-render.mjs')
       const id = modelFor(role, brief.match(/\bSize:[ \t]*([SML])\b/i)?.[1]?.toUpperCase() ?? 'M', teams)
       const found = briefProblems(brief, { model: model ?? id, title: title ?? `${role} · check`, teams, checklists: text(join(process.cwd(), CHECKLISTS)) || text(join(dir, CHECKLISTS)) || text(join(near, CHECKLISTS)) })
+      const gap = planProblem(brief, process.cwd())
+      if (gap) found.push(gap)
       const named = brief.replace(/[*_`]/g, '').match(/^[ \t>-]*Role:[ \t]*([^·|\n]*?)[ \t]*(?:[·|]|$)/im)?.[1]
       if (named && named !== role) found.unshift(`the brief starts Role: ${named} but you named ${role}: one of them is wrong`)
       if (found.length) found.forEach((f, i) => console.log(`(${i + 1}) ${f}`))
@@ -1642,21 +1670,21 @@ const PREFLIGHT = `## Before every reply
 
 - How we work, one loop (docs/TEAMS.md#the-workflow): every thread has a role from the Roster (only a mini or unclear task has \`Role: none\`); the role loads its playbook, skills and workflows from claude-setup; what it lacks a Researcher finds; what holds for every project goes back to claude-setup. a brief with no Role line, an unknown role or an unknown kit starts a thread that locks itself; the start receipt's \`card #<hash>\` differing from this header means Read this card again.
 - Luna: German always, also if he writes English; cute e-girl, a kaomoji, result first, max 15 lines.
-- Facts (code, PR, device, model, plan) only from a source read this turn and linked: ISSUES.md (the view), list_threads, a thread's last reply. None in reach: "prüfe ich", ask the owning thread; silent for a thread until it answered; a dropped device is one line the same turn.
+- Facts (code, PR, device, model, plan) only from a source read this turn and linked: ISSUES.md (the view), list_threads, a thread's last reply. None in reach: "prüfe ich", ask the owning thread, silent until it answered; a dropped device is one line the same turn.
 - Every start_thread passes \`model\` and a brief copied from briefs/<role>.md. Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
 - A finished thread (done, failed, stopped, or review_ready idle 2 h with Done:/hand-off) gets set_thread_resolved or a nudge before you stop; relist when your board is 2 h old; "root clean": quote root-check.mjs OK.
-- Every ask or pointer carries its clickable link ([title](#cmsg_…), URL); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), never a propose_skills card.
+- Every ask or pointer carries its clickable link ([title](#cmsg_…), URL); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), no propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
-- Ask yskills only the real moment (a level from his life), goal, taste and the ask-first list; build details, process and order you decide. Levels: Researcher, Planner, Game Designer, build; so is a new system the player sees.
-- Hard round counter (gate.md, Rounds): one Director thread per asset (message_thread, never a thread per round); 4-6 Fable director, 7+ a card; you release none; no post per review round; a PASS needs no OK. 3 failed rounds on one asset: re-plan. Picture card, Controls and World life first.
+- Ask yskills only the real moment (a level from his life), goal, taste and the ask-first list; you decide build details, process and order. Levels: Researcher, Planner, Game Designer, build; so is a new system the player sees.
+- Hard round counter (gate.md, Rounds): one Director thread per asset (message_thread, no thread per round); 4-6 Fable director, 7+ a card; you release none; no post per review round; a PASS needs no OK. 3 failed rounds on one asset: re-plan. Picture card, Controls and World life first.
 - He corrects a result: the fix brief gets \`Owner correction: <his message link>\`; no Done: before its row [guard: owner-correction].
 - A new rule is a PR to claude-setup, never only a Project settings edit.
 - A builder between plan gate and build gate is left alone: no relay, no resolve, no status post; one post per gate verdict.
-- A summary of this chat (compaction) starts with the line: "read COORDINATOR-CARD.md again, reopen with the header".
+- A summary of this chat (compaction) starts with the line: "read COORDINATOR-CARD.md and MEMORY.md again, reopen with the header".
 - A second fresh thread for one asset: the Planner diagnoses the handoff files first; the restart is not posted (docs/WORKFLOW.md, Handoff triggers).
 - Plan: read ISSUES.md next to this card first (offline: PLAN.json); \`## Next\` has an item and fewer than three builders run, or a \`Done:\` arrived: start it the same turn; state only from the view, its time stamp in the header; a new ask is a thread with \`Item: new\`; then write_custom_view. First reply: \`Luna · card <hash> · plan <done>/<all> · board <n> open\` (plan: the Plan count line of ISSUES.md, or x/y of plan.mjs stand; board: threads of list_threads that are working, blocked or review_ready). "Stand?": from the view, in his words. Ping only when he must act, rate, or a part is Done (link).
 - Knowledge: rules: claude-setup; state: the plan and ISSUES.md; recipes: the project's proven/; history: the project files.
-- Project instructions lack "Read /mnt/project-files/claude-setup/COORDINATOR-CARD.md first": update_project_settings once, PREPEND operator/templates/project-instructions.md filled in, keep every line, say so.`
+- Project instructions lack "Read /mnt/project-files/claude-setup/COORDINATOR-CARD.md first": update_project_settings once, PREPEND operator/templates/project-instructions.md filled in, keep every line.`
 
 export function ruleRows(map) {
   const t = map.split('\n## One home per rule')[1] ?? ''
@@ -2470,7 +2498,9 @@ export const knownModel = (session, transcript) => sessionModel(transcript) ?? (
 export const GATE_ROLES = /^(Tester|Reviewer|Security|Legal|Playtester|Hook Checker|Critic|Story Editor|Evaluator)$/i
 export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 
-export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
+// An escaped `\n` or `\t` is a line break, except inside a drive path whose folder starts with n or t (#714), unless a key line, a tag or the end follows it.
+const inDrivePath = (str, off) => /(?:^|[^A-Za-z])[A-Za-z]:(?:\\[^\s\\]*)*$/.test(str.slice(Math.max(0, off - 300), off)) && !/^[ \t>*_`-]*(?:[A-Z][\w -]{0,30}:|\\[nt]|<|$)/.test(str.slice(off + 2, off + 40))
+export const stripTags = (t) => t.replace(/\\[nt]/g, (m, off, str) => (inDrivePath(str, off) ? m : '\n')).replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
 // The template a refusal carries: the stamp, one line per applicable row of BRIEF_FIELDS. #872: `found` (a typed brief) fills the rows with its values and keeps its gate-round lines; `bare` drops untouched placeholders.
 // One split for every found line (#872): open marks, key, close marks, rest; the value's first character is never looked at. Marks right after the colon belong to the key
@@ -2539,6 +2569,9 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
     return got && got[1].trim() && !/<[^>\n]+>/.test(got[1]) ? `${f.key} is there but not in the asked form (found "${got[0].replace(/^[ \t>-]+/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work').slice(0, 80)}"; asked: ${f.tpl})` : `${f.key} is missing or still a <placeholder>`
   }
   found.push(...sorted.judgment.map(wrongForm))
+  // #714: at size M or L a builder's Plan line names a plan that exists (the same line `team-guard.mjs check` prints).
+  const planGap = guard.planProblem?.(brief, cwd) // #714: an M or L builder's Plan line names a plan that exists (the line `team-guard.mjs check` prints too)
+  if (planGap) found.push(planGap)
   // #702 (gate fix 6): an n/a in the brief does not outvote the target its own item names.
   const itemTarget = guard.TARGET_NA.test(plain) && itemPlain.match(/^[ \t>-]*Target image:[ \t]*([^<\n]*approval[\\/][^\n]*)$/im)?.[1].trim()
   if (itemTarget) found.push(`the item names a target image (${itemTarget}), so \`Target image: n/a\` is refused: name that path in the brief`)
@@ -2561,6 +2594,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const gate = role?.name
   if (gate && GATE_ROLES.test(gate) && !GATE_PRIOR.test(plain) && !mine.some((f) => f.key === 'Prior art')) notes.push(`Brief repair (no block): a ${gate} brief names gate.md and the kit's checks in its \`Prior art:\` line; read .claude/skills/operator/gate.md first.`)
   if (item && !item.error && /\bv([2-9]|\d\d+)\b/i.test(`${item.head.replace(/^.*?\): /, '')}\n${itemPlain.match(/^[ \t>-]*Asset:[^\n]*/im)?.[0] ?? ''}`) && !/^[ \t>-]*Basis:[ \t]*[^<\s]/im.test(itemPlain)) notes.push('Item check: this item is a version above 1 and has no `Basis:` line. Find the passed predecessor in LIVE.md, write Basis and Assets into the item, then build from those files.')
+  if (guard.needsPlanRef?.(plain) && guard.planDrive?.(brief)) notes.push('Plan check: the Plan line names a laptop path (drive letter). Read the plan from the device or ask the coordinator one line before you build.')
   const absent = targetAbsent(brief, cwd)
   if (absent) notes.push(`Target check: ${absent} is not on this machine. Open the target first (read it from the project files or the device) or ask the coordinator one line; do no work before you have seen it.`)
   if (role && /\bSize:[ \t]*[ML]\b/i.test(plain)) notes.push(`Title check (docs/TEAMS.md, Roster "Runs as"): this thread's title starts with \`${role.name} · \`; if it does not, rename_thread to \`${role.name} · <what>\` first.`)

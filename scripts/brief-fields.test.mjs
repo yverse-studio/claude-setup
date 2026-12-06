@@ -14,7 +14,7 @@ const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
 // #872: a hand-written fixture is stamped like a rendered brief, so these tests keep proving the rows; the typed path has its own file (brief-template-stamp.test.mjs)
 const stamped = (brief) => (/^Template:/m.test(brief) ? brief : `Template: x ${TEMPLATE_HASHES[0]}\n${brief}`)
 const check = (brief, model = null) => briefCheck(spawn(stamped(brief)), root, model)
-const LINES = { Item: 'Item: M50', Plan: 'Plan: p.md', Acceptance: 'Acceptance: tests pass', Model: 'Model: sonnet', Skills: 'Skills: .claude/skills/operator/roles/programmer.md, game-3d, game-ux, game-study',
+const LINES = { Item: 'Item: M50', Plan: 'Plan: #714', Acceptance: 'Acceptance: tests pass', Model: 'Model: sonnet', Skills: 'Skills: .claude/skills/operator/roles/programmer.md, game-3d, game-ux, game-study',
   'Done when': 'Done when: tests pass', 'Stop when': 'Stop when: 3 rounds', Start: 'Start: read MEMORY.md first', Threads: 'Threads: list_threads checked, none open on this topic',
   'Prior art': 'Prior art: obra/superpowers -> adapt, because it exists', Gate: 'Gate: Reviewer · x before owner', Sheet: 'Sheet: sheet.md', 'Target image': 'Target image: lib/characters/CH_x/approval/A.png', Source: 'Source: lib/characters/CH_x/source/A.blend',
   Researcher: 'Researcher: Opus subagent', Tester: 'Tester: Tester · app', 'Pre-gate': 'Pre-gate: gate/bikini/PREGATE.md',
@@ -70,11 +70,11 @@ test('#761: `Role · Kit · Size: Reviewer · setup · M` passes the brief check
 })
 
 test('live fixtures: the Researcher start of 16:40 gets one refusal with every error and the template, and its restart passes', async () => {
-  const first = await check(`Role: Researcher · Kit: research · Size: M\nItem: PLAN.json item M29\nThreads: none\nPlan: p.md\nAcceptance: ok\nModel: opus\nSkills: s\nStart: read MEMORY.md first\nDone when: x\nStop when: y\nPrior art: .claude/skills/operator/gate.md -> adapt, because it exists`)
+  const first = await check(`Role: Researcher · Kit: research · Size: M\nItem: PLAN.json item M29\nThreads: none\nPlan: #714\nAcceptance: ok\nModel: opus\nSkills: s\nStart: read MEMORY.md first\nDone when: x\nStop when: y\nPrior art: .claude/skills/operator/gate.md -> adapt, because it exists`)
   assert.match(first, /^Brief check[\s\S]*Kit: research is no kit/, 'the kit is refused')
   assert.doesNotMatch(first.split('\n')[0], /Item|Threads/, 'Item and Threads are no refusal: the format is repaired, the thread lists threads itself')
   assert.match(first, /Role: Researcher · Kit: <kit>[\s\S]*Item: <issue #n, M<n> or new>/, 'the refusal carries the Researcher template')
-  const second = await check(`Role: Researcher · Kit: setup · Size: M\nItem: PLAN.json item M29\nThreads: none\nPlan: p.md\nAcceptance: ok\nModel: opus\nSkills: s\nStart: read MEMORY.md first\nDone when: x\nStop when: y\nPrior art: .claude/skills/operator/gate.md -> adapt, because it exists`)
+  const second = await check(`Role: Researcher · Kit: setup · Size: M\nItem: PLAN.json item M29\nThreads: none\nPlan: #714\nAcceptance: ok\nModel: opus\nSkills: s\nStart: read MEMORY.md first\nDone when: x\nStop when: y\nPrior art: .claude/skills/operator/gate.md -> adapt, because it exists`)
   assert.doesNotMatch(second, /^Brief check/, 'the restart is not refused')
   assert.match(second, /^Brief repair[^\n]*lacks Threads/m, 'the repair is named')
   assert.match(second, /^Brief fill:[^\n]*Item: M29/m, 'the fill is named')
@@ -134,7 +134,7 @@ test('a brief with a wrong kit, a wrong model and no gate gets ONE refusal that 
   const checklists = readFileSync(join(root, '.claude/skills/operator/checklists.md'), 'utf8')
   const id = (tier) => teams.match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`))[1]
   const [opusId, sonnetId] = [id('Opus'), id('Sonnet')]
-  const brief = ['Role: Character TD · Kit: references · Size: M', 'Item: new', 'Plan: p.md', 'Acceptance: ok', 'Model: opus', 'Skills: blender-body', 'Done when: x', 'Stop when: 3', 'Start: read MEMORY.md first', 'Threads: none open on this topic'].join('\n')
+  const brief = ['Role: Character TD · Kit: references · Size: M', 'Item: new', 'Plan: #714', 'Acceptance: ok', 'Model: opus', 'Skills: blender-body', 'Done when: x', 'Stop when: 3', 'Start: read MEMORY.md first', 'Threads: none open on this topic'].join('\n')
   const out = decide('mcp__hearthbot__start_thread', { prompt: brief, model: opusId, title: 'Character TD · Lily' }, [], [], teams, checklists, []).block
   for (const part of [/Kit: references is no kit/, /Sheet:/, /Target image:/, /Source:/, /Prior art/, new RegExp(`runs on sonnet \\(${sonnetId}\\)`)]) assert.match(out, part)
   assert.doesNotMatch(out, /Gate:/, 'Gate is a recoverable gap the thread closes (#761)')

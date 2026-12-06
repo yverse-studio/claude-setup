@@ -27,10 +27,10 @@ const withText = (row, text) => {
 }
 const CRON = { type: 'user', isMeta: true, promptSource: 'system', turnOrigin: 'scheduled', wakeupSource: 'schedule_wakeup' } // plan section 1 (synthetic text)
 const PROJECTS = { kind: 'task-notification', subkind: 'projects-relay' }
-const BLOCKS = 'Item: M30\nPlan: docs/plans/x.md\nAcceptance: the test passes\nThreads: list_threads checked, none open on this topic\nModel: sonnet\nSkills: none\nPrior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools\nStart: read MEMORY.md, then claude-setup CLAUDE.md\nDone when: the test passes\nStop when: 3 attempts'
+const BLOCKS = 'Item: M30\nPlan: #714\nAcceptance: the test passes\nThreads: list_threads checked, none open on this topic\nModel: sonnet\nSkills: none\nPrior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools\nStart: read MEMORY.md, then claude-setup CLAUDE.md\nDone when: the test passes\nStop when: 3 attempts'
 const queued = (body) => `<relay from="coordinator" session="s1" current-time="2026-11-12T16:33:53Z">\n  <note>\n${body}\n\nAll other lines are unchanged from the start brief.\n  </note>\n</relay>`
 const leadIn = (body) => `<system-note>Thread state: the user last wrote 1h ago.</system-note>\n<system-reminder>\nA message from this project’s coordinator session — a Claude session working for the members of this project.\n<coordinator-relay>\n<relay from="coordinator" session="s1" current-time="2026-11-12T15:00:00Z">\n  <note>\n${body}\n  </note>\n</relay>\n</coordinator-relay>\n</system-reminder>`
-const FIX = 'Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes'
+const FIX = 'Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes'
 const spawn = (brief) => `<wake reason="spawn"><relay>${brief}</relay></wake>`
 const NO_PLAN = `Role: Programmer · Kit: setup · Size: M\nItem: M50\nModel: sonnet\nSkills: none\nStart: read MEMORY.md first\nGate: Reviewer · Gate brief-fix plan M50 (cmsg_1) before owner`
 
