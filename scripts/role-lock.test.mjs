@@ -6,7 +6,9 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath } from 'node:url'
+sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 let n = 0

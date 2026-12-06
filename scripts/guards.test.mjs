@@ -7,9 +7,11 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
+sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
@@ -122,6 +124,20 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     const r = run()
     assert.equal(r.status, 1)
     for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
+  } finally { rmSync(copy, { recursive: true, force: true }) }
+})
+
+test('check.mjs fails when a skill is over 20,000 bytes (#879)', () => {
+  const copy = mkdtempSync(join(tmpdir(), 'guards-repo-'))
+  try {
+    cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
+    const run = () => spawnSync(process.execPath, [join(copy, 'scripts', 'check.mjs')], { encoding: 'utf8' })
+    assert.equal(run().status, 0)
+    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    writeFileSync(skill, `${readFileSync(skill, 'utf8')}\n${'x'.repeat(20000)}\n`)
+    const r = run()
+    assert.equal(r.status, 1)
+    assert.ok(/watch\/SKILL\.md: \d+ bytes, the cap is 20000/.test(r.stderr), r.stderr)
   } finally { rmSync(copy, { recursive: true, force: true }) }
 })
 
