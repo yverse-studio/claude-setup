@@ -257,7 +257,9 @@ export function roleOf(prompt, teams) {
   // Only a playbook path of the shape every Roster link has: nothing outside .claude/skills/<skill>/roles/.
   const link = row.match(/\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
   const cells = row.split('|').map((c) => c.trim())
-  return { name: cells[1].slice(0, cells[1].indexOf(' (')), path: link, row: `Job: ${cells[2]}. Runs as: ${cells[4]}. Model: ${cells[5]}.` }
+  const name = cells[1].slice(0, cells[1].indexOf(' ('))
+  const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table, same read as team-guard decidesOf
+  return { name, path: link, row: `Job: ${cells[2]}. Runs as: ${cells[4]}. Model: ${cells[5]}.${d ? ` Decides alone: ${d[2]}. Never: ${d[3]}.` : ''}` }
 }
 
 export function roleCard(role, playbook, load = []) {

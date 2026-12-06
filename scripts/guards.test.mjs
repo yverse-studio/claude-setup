@@ -2697,3 +2697,18 @@ test('fail closed: the brief lock is set on every retry, whatever the transcript
     } finally { t.clean() }
   }
 })
+
+// #911 (plan #905, slice 6): every Roster role has a row in the Decides table of docs/TEAMS.md (Who checks): what it decides alone and what it never does.
+test('#911: every Roster role has a Decides row with a Decides alone and a Never cell', async () => {
+  const { rosterNames } = await import('../global/team-guard.mjs')
+  const { decidesOf } = await import('../global/card-render.mjs')
+  const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
+  for (const role of rosterNames(teams)) {
+    const d = decidesOf(teams, role)
+    assert.ok(d?.decides && d?.never, `${role} has no Decides row in docs/TEAMS.md, Who checks`)
+  }
+  assert.ok(!decidesOf(teams, 'Nobody'), 'an unknown role has no row')
+  assert.match(decidesOf(teams, 'Programmer').decides, /reversible/, 'a builder decides the reversible details of its item')
+  const { roleOf } = await import('../global/rule-guard.mjs')
+  assert.match(roleOf('Role: Programmer · Kit: setup · Size: S', teams).row, /Decides alone: .*reversible.* Never: /, 'the role card carries the row')
+})

@@ -155,7 +155,10 @@ const STANDING = {
   Planner: 'Standing, every project: PLAN.md has a `## Copy and do better` table from the Researcher\'s page, popularity numbers and user complaints included; hand the Researcher the owner\'s own words and this requirement (roles/planner.md, Copy and do better).',
   Designer: 'Standing, every project: the first card is a lettered gallery of existing projects, templates and effects, HUD, sound (popularity, user complaints) he picks letters from; your own proposals come after his pick; no gate round before he has seen them (roles/designer.md, Gallery first).',
 }
+// #911 Decides row
+export const decidesOf = (teams, role) => { const c = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((x) => x.trim())).find((r) => r[1]?.split(',').some((n) => n.trim() === role)); return c && { decides: c[2], never: c[3] } }
 export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
+  let d
   const info = roleOf(stub(role, 'setup', 'M'), teams)
   if (!tierOf(info.row)) return null // the Project Manager's model is set by yskills: no thread brief
   const kits = kitNames(teams).filter((kit) => sizesOf(role, kit, teams).length)
@@ -180,7 +183,7 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
     else if (key === 'Gate' && !new RegExp(`^${GATE_BUILDER_ROLES}$`).test(role)) continue
     else lines.push(f.tpl)
   }
-  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? `; size S ${modelFor(role, 'S', teams)}; size L or a hard task ${modelFor(role, 'L', teams)}, said as \`Model: <tier> (<why>)\`` : ''}). Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
+  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? `; size S ${modelFor(role, 'S', teams)}; size L or a hard task ${modelFor(role, 'L', teams)}, said as \`Model: <tier> (<why>)\`` : ''}). ${(d = decidesOf(teams, role)) ? `Decides alone: ${d.decides}. Never: ${d.never}. ` : ''}Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
 }
 export const briefFileName = (role) => `${role.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`
 
