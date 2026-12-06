@@ -142,7 +142,7 @@
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 56320,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 183296,
+    "global/rule-guard.mjs": 185344,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 62464,
