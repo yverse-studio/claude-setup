@@ -32,7 +32,9 @@ export function problems(plan, { approval = false } = {}) {
     if (!it.title) out.push(`${id}: title is missing`)
     if (!STATUSES.includes(it.status)) out.push(`${id}: status "${it.status}" is not one of ${STATUSES.join(', ')}`)
     if (it.status === 'done' && !it.evidence) out.push(`${id}: done needs evidence (PR, live URL or screenshot link)`)
-    if (it.status === 'wartet' && !it.waits_on) out.push(`${id}: wartet needs waits_on (a card, his hands, another item)`)
+    // #909: a wait names what, who owns it and what runs meanwhile; the view and the daily reader show its age (waits_since)
+    if (it.status === 'wartet') for (const [k, hint] of [['waits_on', 'a card, his hands, another item'], ['waits_owner', 'yskills, a thread or external'], ['fallback', 'what runs meanwhile, or "none, <why>"']]) if (!it[k]) out.push(`${id}: wartet needs ${k} (${hint})`)
+    if (/^none\W*$/i.test(it.fallback ?? '')) out.push(`${id}: fallback "none" needs a why`)
     if (it.status === 'drop' && !it.why) out.push(`${id}: drop needs why`)
     const target = String(it.target_image ?? '').trim()
     if (approval && it.status === 'doing' && (!target || (/^n\/a\b/i.test(target) && target.replace(/^n\/a\W*/i, '').length < 10))) out.push(`${id}: doing needs target_image, the locked picture or "n/a <why, 10+ characters>" (approve.mjs lock --item ${id} --plan <this file>, or plan.mjs set ${id} target_image=<path | n/a why>)`)
@@ -85,12 +87,12 @@ const valid = (plan) => { const p = problems(plan); if (p.length) throw new Erro
 
 export function setItem(plan, id, fields, date = today()) {
   if (!plan.items.some((it) => it.id === id)) throw new Error(`no item ${id}`)
-  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? { ...it, ...fields } : it)) })
+  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? { ...it, ...(fields.status === 'wartet' && it.status !== 'wartet' && { waits_since: date }), ...fields } : it)) })
 }
 
 export function addItem(plan, fields, date = today()) {
   const next = Math.max(0, ...plan.items.map((it) => Number(String(it.id).slice(1)) || 0)) + 1
-  return valid({ ...plan, updated: date, items: [...plan.items, { id: `M${next}`, status: 'todo', ...fields }] })
+  return valid({ ...plan, updated: date, items: [...plan.items, { id: `M${next}`, status: 'todo', ...(fields.status === 'wartet' && { waits_since: date }), ...fields }] })
 }
 
 // Ready: todo with every dep done, by id. global/card-render.mjs `ready` is the same rule for ISSUES.md (it cannot import this script: scripts/plan.test.mjs pins that both agree).
@@ -110,7 +112,7 @@ export function stand(plan, now = Date.now()) {
     ...(age > 7_200_000 ? [`stale: last change ${hours} h ago (the thread that finishes an item sets it: plan.mjs set <id> status=done evidence=<link>)`] : []),
     `${by('done').length}/${open.length} done`,
     `Läuft: ${list(by('doing'), (it) => line(it))}`,
-    `Wartet: ${list(by('wartet'), (it) => line(it, `: ${it.waits_on}`))}`,
+    `Wartet: ${list(by('wartet'), (it) => line(it, `: ${it.waits_on}, owner ${it.waits_owner ?? '?'}, fallback ${it.fallback ?? '?'}${it.waits_since ? `, ${Math.floor((now - Date.parse(it.waits_since)) / 36e5)} h` : ''}`))}`,
     `Als Nächstes: ${list(ready(plan.items).slice(0, 3), (it) => line(it))}`,
   ].join('\n')
 }
