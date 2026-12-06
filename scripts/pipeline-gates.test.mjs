@@ -567,13 +567,14 @@ test('#866 G1.2/G1.3: the rows job prints the OK line; --run names the row whose
     writeFileSync(join(dir, 'ok.mjs'), 'process.exit(0)')
     const ok = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md'), '--run', '--root', dir], { encoding: 'utf8' })
     assert.equal(ok.status, 0, ok.stdout)
-    assert.match(ok.stdout, /^OK rows: 2 active, 0 retired, list [0-9a-f]{8}$/m)
+    assert.match(ok.stdout, /^OK rows: 2 active, 0 retired, list [0-9a-f]{8}, 1 commands run$/m)
     writeFileSync(join(dir, 'OWNER-REGRESSIONS.md'), GOOD.replace('node ok.mjs', 'node nope.mjs'))
     const bad = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md'), '--run', '--root', dir], { encoding: 'utf8' })
     assert.equal(bad.status, 1)
     assert.match(bad.stdout, /^RED OR-02.*exit/m)
     const shapeOnly = spawnSync(process.execPath, [orCli, 'rows', join(dir, 'OWNER-REGRESSIONS.md')], { encoding: 'utf8' })
     assert.equal(shapeOnly.status, 0, 'without --run no command is executed')
+    assert.match(shapeOnly.stdout, /^OK rows: 2 active, 0 retired, list [0-9a-f]{8}$/m, 'the shape check prints no commands count')
     assert.deepEqual(runOwnerRows(ownerRows(GOOD).active, dir, () => ({ status: 0 })), [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -607,7 +608,7 @@ test('#866 G1.5: stage gate is red on open, fail, a missing evidence file, a wro
 
 test('#866: the report types (build never n/a, code passes eye rows as n/a, plan is a line per row)', () => {
   const eyeNa = ['| OR-01 | n/a: no picture in this result | |']
-  const cmdPass = `| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8} |`
+  const cmdPass = `| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8}, 1 commands run |`
   assert.deepEqual(probs(blockOf([...eyeNa, cmdPass]), { stage: 'gate', type: 'code' }), [])
   assert.ok(probs(blockOf([...eyeNa, '| OR-02 | open | |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02/.test(p)))
   assert.ok(probs(blockOf([...eyeNa, '| OR-02 | pass | fine |']), { stage: 'gate', type: 'code' }).some((p) => /OR-02.*OK rows/.test(p)), 'a code PR cmd row quotes the rows --run OK line')
@@ -676,10 +677,17 @@ test('#866 gate r1 F4: a code report cannot n/a a cmd: row and must quote the OK
   const c = (v) => probs(blockOf([eyeNa, v]), { stage: 'gate', type: 'code' })
   assert.ok(c('| OR-02 | n/a: only scenes and builds run this command | |').some((x) => /OR-02.*cmd/.test(x)))
   assert.ok(c('| OR-02 | pass | not run, no OK rows line |').some((x) => /OR-02/.test(x)))
-  assert.ok(c('| OR-02 | pass | OK rows: 2 active, 0 retired, list 00000000 |').some((x) => /OR-02/.test(x)), 'another list hash')
+  assert.ok(c(`| OR-02 | pass | OK rows: 2 active, 0 retired, list ${LISTED.sha8} |`).some((x) => /OR-02/.test(x)), 'the shape-check line has no commands count: nothing ran')
+  assert.ok(c('| OR-02 | pass | OK rows: 2 active, 0 retired, list 00000000, 1 commands run |').some((x) => /OR-02/.test(x)), 'another list hash')
 })
 test('#866 gate r1 F5: a command may hold | when written \\|', () => {
   const r = ownerRows(orList([orRow('OR-01', { check: 'cmd: grep x f \\| wc -l', ref: 'none, number', old: 'none, nothing replaced' })]))
   assert.deepEqual(r.problems, [])
   assert.equal(r.active[0].check, 'cmd: grep x f | wc -l')
+})
+
+test('#866 gate r2: one cell-count fault is one problem (not an outside-row and a gap too), and names the \\| hint', () => {
+  const r = ownerRows(orList([orRow('OR-01'), orRow('OR-02', { check: 'cmd: grep x f | wc -l', ref: 'none, n', old: 'none, n' }), orRow('OR-03')]))
+  assert.equal(r.problems.length, 1, JSON.stringify(r.problems))
+  assert.match(r.problems[0], /OR-02.*cells needed.*\\\|/)
 })

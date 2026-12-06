@@ -187,7 +187,7 @@ export function refreshPreview(finalFile, exec = run) {
 }
 
 // #866 the cmd: rows of a list, run from root; a non-zero exit or a timeout is a problem that names the id. The CLI runs commands, the hook never does.
-const runShell = (command, cwd) => spawnSync(command, { shell: true, cwd, timeout: 120000, encoding: 'utf8' })
+const runShell = (command, cwd) => spawnSync(command, { shell: true, cwd, timeout: 120000, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 export function runOwnerRows(active, root, exec = runShell) {
   const out = []
   for (const r of active) {
@@ -236,7 +236,7 @@ function main([cmd, ...args]) {
         if (!root) return [...out, '--root <dir> is needed with --run (the commands run from there)']
         out.push(...runOwnerRows(list.active, resolve(root)))
       }
-      if (!out.length) note = `: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}`
+      if (!out.length) note = `: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}${args.includes('--run') ? `, ${list.active.filter((r) => r.kind === 'cmd').length} commands run` : ''}`   // only --run prints the commands count: a code report quotes that line
       return out
     },
     previews: () => stalePreviews(args[0]).map((s) => {

@@ -3220,17 +3220,19 @@ const orId = (n) => `OR-${String(n).padStart(2, '0')}`
 export function ownerRows(text) {
   text = String(text ?? '').replace(/\r\n/g, '\n')
   const problems = [], count = new Map(), rows = []
+  let seen = 0
   const section = pgSection(text, 'Rows')
   if (!/^#{1,6}\s*Rows\b/im.test(text)) problems.push('no `## Rows` section (the list is a table under that heading)')
   else if (!section.some((r) => /^id$/i.test(r.cells[0]) && r.cells.length === OR_COLS.length)) problems.push(`no header row under ## Rows: | ${OR_COLS.join(' | ')} |`)
   section.filter((r) => !/^id$/i.test(r.cells[0])).forEach((r, i) => {
     const c = r.line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => x.replace(/\\\|/g, '|').trim()), id = c[0] || `row ${i + 1}`
     const bad = (why) => problems.push(`${id}: ${why}`)
-    if (c.length !== OR_COLS.length) return bad(`${OR_COLS.length} cells needed (${OR_COLS.join(' | ')}), got ${c.length}`)
-    const [, date, said, source, applies, check, ref, old, status] = c
+    seen++
     const num = Number(c[0].match(/^OR-(\d+)$/)?.[1])
+    if (num) count.set(num, (count.get(num) ?? 0) + 1)
+    if (c.length !== OR_COLS.length) return bad(`${OR_COLS.length} cells needed (${OR_COLS.join(' | ')}), got ${c.length} (a \`|\` inside a cell is written \`\\|\`)`)
+    const [, date, said, source, applies, check, ref, old, status] = c
     if (!num) bad('ID is OR-<nn>')
-    else count.set(num, (count.get(num) ?? 0) + 1)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad('Date is YYYY-MM-DD')
     if (pgQuote(said).length < 15) bad('Owner said: his words, 15 characters or more')
     if (!/https?:\/\/\S|cmsg_\w/.test(source)) bad('Source: the link of his message')
@@ -3247,7 +3249,7 @@ export function ownerRows(text) {
     rows.push({ id: c[0], num, date, said: pgQuote(said), source, applies: apps, check, kind, ref, old, retired, status })
   })
   for (const [n, k] of count) if (k > 1) problems.push(`${orId(n)}: id used twice`)
-  const outside = text.split('\n').filter((l) => /^\s*\|\s*OR-\d+\s*\|/.test(l)).length - rows.length
+  const outside = text.split('\n').filter((l) => /^\s*\|\s*OR-\d+\s*\|/.test(l)).length - seen
   if (outside > 0) problems.push(`${outside} table row(s) with an OR- id sit outside the parsed \`## Rows\` table (a sub-heading or a second heading hides them)`)
   const ids = [...count.keys()].sort((a, b) => a - b)   // one problem per gap, never one per missing id (a date as id would be millions)
   if (ids.length && ids[0] > 1) problems.push(`${orId(1)}${ids[0] > 2 ? ` to ${orId(ids[0] - 1)}` : ''}: missing before ${orId(ids[0])} (a row is never deleted, only he retires one)`)
@@ -3286,7 +3288,7 @@ export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFi
       const e = l.evidence, first = pgPath(e.split(/[\s,]+/)[0])
       const pic = (f) => /\.(png|jpe?g|webp|gif|webm|mp4)$/i.test(f) && isFile(f)
       if (row.kind === 'eye' ? !(e && (pic(pgPath(e)) || pic(first))) : !e) out.push(`${row.id}: pass needs its evidence (${row.kind === 'eye' ? 'a picture or video file that exists' : 'the OK line of the command'}), got ${e || '(none)'}`)
-      else if (row.kind === 'cmd' && type === 'code' && !new RegExp(`OK rows: \\d+ active, \\d+ retired, list ${list.sha8}\\b`).test(e)) out.push(`${row.id}: a code result quotes the line \`OK rows: <n> active, <m> retired, list ${list.sha8}\` that \`pipeline-gates.mjs rows --run\` prints for the current list`)
+      else if (row.kind === 'cmd' && type === 'code' && !new RegExp(`OK rows: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}, ${list.active.filter((r) => r.kind === 'cmd').length} commands run\\b`).test(e)) out.push(`${row.id}: a code result quotes the line \`OK rows: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}, ${list.active.filter((r) => r.kind === 'cmd').length} commands run\` that \`pipeline-gates.mjs rows --run\` prints for the current list`)
     } else if (/^n\/a:/.test(v)) {
       const why = v.replace(/^n\/a:\s*/, '')
       if (why.length < 10) out.push(`${row.id}: n/a: needs a reason of 10 characters or more`)
