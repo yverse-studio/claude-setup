@@ -108,3 +108,10 @@ test('BYTE_FILES covers every guard script and TEAMS, MAP and gate.md; the froze
   for (const f of ['global/rule-guard.mjs', 'docs/TEAMS.md', 'docs/MAP.md', '.claude/skills/operator/gate.md']) assert.ok(BYTE_FILES().includes(f), f)
   for (const f of BYTE_FILES()) assert.ok(base.maxBytes?.[f] >= readFileSync(new URL(`../${f}`, import.meta.url)).length, f)
 })
+
+test('#907 G2.2: the Project Manager playbook has a byte budget under 9 KB and stays inside it', () => {
+  const f = '.claude/skills/operator/roles/project-manager.md'
+  const base = JSON.parse(readFileSync(new URL('../config/rule-budget.json', import.meta.url), 'utf8'))
+  assert.ok(BYTE_FILES().includes(f), 'BYTE_FILES lists the playbook')
+  assert.ok(base.maxBytes[f] <= 9216, String(base.maxBytes[f]))
+})
