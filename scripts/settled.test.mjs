@@ -92,15 +92,53 @@ test('G8.2 a missing list or a dead read leaves the old file and never throws', 
   } finally { none.done() }
 })
 
-test('G8.2 a planted link as the decisions file is not read', () => {
+test('G8.2 a link out of the project files is never followed: as the decisions file, as a folder on the way, as the list', () => {
   const p = project()
+  const away = mkdtempSync(join(tmpdir(), 'settled-away-'))
   try {
-    rmSync(join(p.dir, 'CH_Luna', 'DECISIONS.md'))
-    const secret = join(p.dir, 'secret.txt')
-    writeFileSync(secret, '- token abc\n')
-    symlinkSync(secret, join(p.dir, 'CH_Luna', 'DECISIONS.md'))
+    writeFileSync(join(away, 'DECISIONS.md'), '- token abc outside\n')
+    writeFileSync(join(away, 'OWNER-REGRESSIONS.md'), list(row('OR-07', 'active', 'outside list text that must stay out')))
+    rmSync(join(p.dir, 'CH_Luna'), { recursive: true })
+    mkdirSync(join(p.dir, 'CH_Luna'))
+    symlinkSync(join(away, 'DECISIONS.md'), join(p.dir, 'CH_Luna', 'DECISIONS.md'))
     refreshSettled(p.out, NOW)
-    assert.ok(!existsSync(p.file) || !readFileSync(p.file, 'utf8').includes('token abc'))
+    assert.ok(!existsSync(p.file) || !readFileSync(p.file, 'utf8').includes('token abc'), 'a linked file')
+    rmSync(join(p.dir, 'CH_Luna'), { recursive: true })
+    symlinkSync(away, join(p.dir, 'CH_Luna'))
+    refreshSettled(p.out, NOW)
+    assert.ok(!existsSync(p.file) || !readFileSync(p.file, 'utf8').includes('token abc'), 'a linked folder on the way')
+    rmSync(join(p.dir, 'CH_Luna'))
+    writeFileSync(join(p.dir, 'PREGATE-DOCS.md'), '| Type | Doc | Laptop path |\n|---|---|---|\n')
+    rmSync(join(p.dir, 'OWNER-REGRESSIONS.md'))
+    symlinkSync(join(away, 'OWNER-REGRESSIONS.md'), join(p.dir, 'OWNER-REGRESSIONS.md'))
+    refreshSettled(p.out, NOW)
+    assert.ok(!existsSync(p.file) || !readFileSync(p.file, 'utf8').includes('outside list'), 'a linked list')
+  } finally { p.done(); rmSync(away, { recursive: true, force: true }) }
+})
+
+test('G8.2 a project that never had a list renders its decisions alone, and again after a new decision', () => {
+  const p = project({ rows: null })
+  try {
+    assert.equal(refreshSettled(p.out, NOW), p.file)
+    const first = readFileSync(p.file, 'utf8')
+    assert.match(first, /## Owner rows\n\n- none\n/)
+    writeFileSync(join(p.dir, 'CH_Luna', 'DECISIONS.md'), '- 2026-12-01 hair stays copper, no bangs\n- 2026-12-02 eyes amber\n- 2026-12-03 freckles stay\n')
+    age(p.file, 120)
+    assert.equal(refreshSettled(p.out, NOW), p.file, 'no list is a normal state: rendered again')
+    const second = readFileSync(p.file, 'utf8')
+    assert.match(second, /freckles stay/)
+    assert.notEqual(hashOf(second), hashOf(first))
+  } finally { p.done() }
+})
+
+test('a decisions file kept as a table: its header row is not a settled line', () => {
+  const p = project({ decisions: '| Date | Decision |\n|---|---|\n| 2026-12-01 | hair copper |\n' })
+  try {
+    refreshSettled(p.out, NOW)
+    const text = readFileSync(p.file, 'utf8')
+    assert.doesNotMatch(text, /Date \| Decision/)
+    assert.match(text, /hair copper/)
+    assert.match(head(text), /settled 2 /, 'one row, one decision line')
   } finally { p.done() }
 })
 
@@ -120,6 +158,12 @@ test('G8.3 a request_decision with no Read of SETTLED.md is refused and names th
     assert.match(settledUnread(card, '', env), /SETTLED\.md/, 'no Read: refused, the file named')
     assert.match(settledUnread(card, use('x', 'Read', { file_path: join(p.dir, 'OWNER-REGRESSIONS.md') }), env), /SETTLED\.md/, 'a Read of another file does not count')
     assert.equal(settledUnread(card, readOf(p.file, text), env), null, 'after the Read it passes')
+    const other = join(p.dir, 'notes.md')
+    writeFileSync(other, text)
+    assert.match(settledUnread(card, readOf(other, text), env), /SETTLED\.md/, 'a Read of another file holding the header does not count')
+    assert.match(settledUnread(card, [use('b1', 'Bash', { command: `cat ${p.file}` }), res('b1', text)].join('\n'), env), /SETTLED\.md/, 'a non-Read call does not count')
+    const errored = JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: 'e1', is_error: true, content: text }] } })
+    assert.match(settledUnread(card, [use('e1', 'Read', { file_path: p.file }), errored].join('\n'), env), /SETTLED\.md/, 'an errored Read does not count')
     assert.equal(settledUnread('mcp__hearthbot__post_message', '', env), null, 'only the decision card is checked')
   } finally { p.done() }
 })
@@ -138,6 +182,33 @@ test('G8.3 the hook: a request_decision is refused before the Read and passes af
     assert.match(refused.stderr, /SETTLED\.md/)
     const ok = run(readOf(p.file, readFileSync(p.file, 'utf8')))
     assert.doesNotMatch(ok.stderr, /SETTLED\.md/, ok.stderr)
+  } finally { p.done() }
+})
+
+test('G8.1, G8.2 the hook: a post_message writes SETTLED.md, and with no list and no decisions it writes nothing and does not block', () => {
+  const post = (dir) => {
+    const t = join(dir, 't.jsonl')
+    writeFileSync(t, '')
+    return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: dir, session_id: randomUUID(), transcript_path: t, tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'working on it' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_PROJECT_FILES: dir, TMPDIR: dir } })
+  }
+  const p = project()
+  const none = project({ rows: null, docs: null, decisions: null })
+  try {
+    const r = post(p.dir)
+    assert.notEqual(r.status, 2, r.stderr)
+    assert.match(readFileSync(p.file, 'utf8'), /OR-01/)
+    const n = post(none.dir)
+    assert.notEqual(n.status, 2, n.stderr)
+    assert.equal(existsSync(none.file), false)
+  } finally { p.done(); none.done() }
+})
+
+test('settled 0 asks no Read first', () => {
+  const p = project({ rows: list(row('OR-02', 'retired https://claude.ai/x#cmsg_09')), docs: null, decisions: null })
+  try {
+    refreshSettled(p.out, NOW)
+    assert.match(head(readFileSync(p.file, 'utf8')), /settled 0/)
+    assert.equal(settledUnread('mcp__hearthbot__request_decision', '', { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }), null)
   } finally { p.done() }
 })
 
@@ -177,6 +248,13 @@ test('G8.4 the card holds the Settled line and the header part and stays under 7
   assert.match(card, /^- Settled: [^\n]*SETTLED\.md[^\n]*not asked again[^\n]*\[guard: settled-read\]/m)
   assert.ok(card.includes('`Luna · card <hash> · plan <done>/<all> · board <n> open · settled <n>`'), 'the header part')
   assert.ok(card.length < CARD_MAX, String(card.length))
+})
+
+test('docs/character-workflow.md names the decisions row of PREGATE-DOCS.md, and project-manager.md keeps the DECISIONS.md read duty', () => {
+  const cw = readFileSync(join(root, 'docs/character-workflow.md'), 'utf8')
+  assert.match(cw.split('**Owner decisions')[1].split('\n')[0], /\| decisions \|[^\n]*PREGATE-DOCS\.md/)
+  const pm = readFileSync(join(root, '.claude/skills/operator/roles/project-manager.md'), 'utf8')
+  assert.match(pm, /SETTLED\.md[^\n]*DECISIONS\.md[^\n]*docs\/character-workflow\.md/)
 })
 
 test('project-manager.md Facts: a list, a thread number or memory is a pointer; the fact is the section it names, read this turn', () => {

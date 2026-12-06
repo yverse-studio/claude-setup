@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -1424,9 +1424,11 @@ export function settledUnread(tool, transcript = '', env = process.env) {
   if (tool !== 'mcp__hearthbot__request_decision' || (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES)) return null
   const dir = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].find((d) => d && existsSync(d))
   const file = dir && join(dir, 'claude-setup', 'SETTLED.md')
-  const hash = file && existsSync(file) ? read(file).split('\n', 1)[0].match(/ · rows ([0-9a-f]{8})/)?.[1] : null
-  if (!hash) return null
-  if (toolCalls(String(transcript)).some((c) => c.name === 'Read' && /(^|[\\/])SETTLED\.md$/.test(String(c.input?.file_path ?? '')) && !c.error && c.result.includes(`rows ${hash}`))) return null
+  const head = file && existsSync(file) ? read(file).split('\n', 1)[0] : ''
+  const hash = head.match(/ · rows ([0-9a-f]{8})/)?.[1]
+  if (!hash || / · settled 0 · /.test(head)) return null // nothing settled: nothing to read first
+  const same = (p) => { try { return realpathSync(p) === realpathSync(file) } catch { return false } }
+  if (toolCalls(String(transcript)).some((c) => c.name === 'Read' && same(String(c.input?.file_path ?? '')) && !c.error && c.result.includes(`rows ${hash}`))) return null
   return `rule-guard: Read ${file} before a decision card (card line Settled, project-manager.md Facts): its rows are settled and are not asked again. Read it now (current \`rows ${hash}\`), cite the row or the section it names instead of asking; ask only what no row answers.`
 }
 // The file side shared by the CLI and the hook: roots are tried in order for every doc and view, the docs list comes from roots[0] only.
