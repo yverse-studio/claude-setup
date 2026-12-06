@@ -28,7 +28,7 @@ const GAP = /Plan names [^\n]*which is not under [^\n]*the senior \(Planner\) wr
 
 test('G2.1: Plan: later locks and shows the asked form; a missing file locks with the gap text; a file one level under the project files starts', async () => {
   const later = await check('later')
-  assert.ok(locked(later) && /Plan is there but not in the asked form[^\n]*asked: Plan: <plan file, issue or card the senior wrote; M or L builders: it must exist>/.test(later), later)
+  assert.ok(locked(later) && /Plan is there but not in the asked form[^\n]*asked: Plan: <plan file, issue or card; M or L builder: it must exist>/.test(later), later)
   const gone = await check('docs/plans/x.md')
   assert.ok(locked(gone) && GAP.test(gone), gone)
   assert.ok(!locked(await check('plans/real.md')), 'one level under the project files')

@@ -354,7 +354,7 @@ export const planGap = (path, cwd) => `Plan names ${path}, which is not under ${
 const sizeCls = (plain) => (small(plain) ? 'recoverable' : 'judgment')
 export const BRIEF_FIELDS = [
   { key: 'Item', name: 'Item: (#n of its issue, M<n> from PLAN.json, or new)', tpl: 'Item: <issue #n, M<n> or new>', ok: line(ITEM_REF), clean: (p) => /^[ \t>-]*Item:[ \t]*(?:issue )?(M\d+|new|(?:[\w.-]+\/[\w.-]+)?#\d+)[ \t]*$/m.test(p.replace(/^([ \t>-]*)item:/gim, '$1Item:')), cls: (p) => (itemFreeText(p) ? 'derived' : sizeCls(p)), fill: (p) => `Item: ${itemTok(p) ?? 'new'}` },
-  { key: 'Plan', name: 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', tpl: 'Plan: <plan file, issue or card the senior wrote; M or L builders: it must exist>', ok: (p) => /^[ \t>-]*Plan:[ \t]*[^<\s]/im.test(p) && (!needsPlanRef(p) || PLAN_REF.test(planLine(p))), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
+  { key: 'Plan', name: 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', tpl: 'Plan: <plan file, issue or card; M or L builder: it must exist>', ok: (p) => /^[ \t>-]*Plan:[ \t]*[^<\s]/im.test(p) && (!needsPlanRef(p) || PLAN_REF.test(planLine(p))), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
   { key: 'Acceptance', name: 'Acceptance: (what counts as accepted)', tpl: 'Acceptance: <what counts as accepted>', ok: line(/^[ \t>-]*Acceptance:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Acceptance: propose one from the task, say so in your first checklist line' },
   { key: 'Model', name: 'Model:', tpl: 'Model: <model id of the role\'s Roster row>', ok: line(/^[ \t>-]*Model:[ \t]*[^<\s]/im), cls: () => 'derived', fill: () => 'Model: the model this thread runs on' },
   // vacation-game 2026-11-30 (#818): the game skills were loaded only after yskills asked. A game-kit builder or designer names all three.
@@ -384,7 +384,7 @@ export const BRIEF_FIELDS = [
 ]
 // #872: the stamp hash over the `tpl` cells; a PR that changes a `tpl` moves the old value to [1] (a test fails until it does).
 export const templateHash = (fields = BRIEF_FIELDS) => createHash('sha256').update(fields.map((f) => f.tpl).join('\n')).digest('hex').slice(0, 8)
-export const TEMPLATE_HASHES = ['fdfd39df', '612f5fca'] // [current, previous]
+export const TEMPLATE_HASHES = ['4f241f68', '612f5fca'] // [current, previous]
 // #761: only the gaps the coordinator must decide (class judgment); what follows from Role, Kit and Size or what the thread fetches itself is no refusal.
 // Acceptance stays a gap at size M and L whenever its own line is not ok, also next to a filled Done when (as before #761); classify (briefCheck) treats the two as one datum.
 export function missingLines(text) {
