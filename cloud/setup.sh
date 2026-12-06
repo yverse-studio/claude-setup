@@ -1965,7 +1965,7 @@ CARD
 # rules that were text only become checks on tool calls and notes on yskills' messages.
 cat > "$HOME/.claude/claude-setup/rule-guard.mjs" <<'RULE'
 #!/usr/bin/env node
-// Rule guard. Usage: rule-guard.mjs pre|prompt|stop (hook entries PreToolUse, UserPromptSubmit, Stop),
+// Rule guard. Usage: rule-guard.mjs pre-safety|pre-form|prompt|stop (hook entries PreToolUse x2, UserPromptSubmit, Stop; `pre` runs both halves, #876),
 // or rule-guard.mjs read <url> [max chars] to read a whole web page as text without an Allow prompt.
 // Turns CLAUDE.md rules that were text only into checks; each check below names its rule. stop: a thread that posted `Done:` resolves itself.
 // prompt: a bare "stop" gets its CLAUDE.md line, a brief gets its checks and its role's card (yskills 2026-10-27). pre also warns, never blocks, on a PR without its `## Jetzt` update.
@@ -3758,19 +3758,19 @@ async function logGuard(session, id, outcome) {
   try { (await import(new URL('./card-render.mjs', import.meta.url))).logDecision(entry) } catch { /* same */ }
 }
 // steps: [[id, () => block text | null]...], run in order, lazily; the first refusal wins. A form check past its cap passes and the chain goes on.
-export async function runChecks(steps, { session } = {}) {
+export async function runChecks(steps, { session, probe = false } = {}) {
   for (const [id, fn] of steps) {
     let text
     try { text = await fn() } catch (e) {
       // #885: a check that crashes. A form check is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
-      if (GUARD_CHECKS[id] === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
-      if (session) await logGuard(session, id, 'crash-block')
+      if (GUARD_CHECKS[id] === 'form') { if (session && !probe) await logGuard(session, id, 'crash-pass'); continue }
+      if (session && !probe) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
     }
     if (!text) continue
     if (!session) return text
-    if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
-    await logGuard(session, id, 'block')
+    if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { if (!probe) await logGuard(session, id, 'cap'); continue }
+    if (!probe) await logGuard(session, id, 'block')
     return text
   }
   return null
@@ -3843,23 +3843,27 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (why) process.stdout.write(JSON.stringify({ decision: 'block', reason: why }))
           return
         }
-        if (mode !== 'pre') return
+        // #876: `pre` runs both halves (tests, an old install); the installed hook is two entries. `pre-safety` fails closed (onFailure block, a crash blocks); `pre-form` has no onFailure,
+        // so a slow or crashing form check never stops a call. Each half has its own 5 s.
+        if (!['pre', 'pre-safety', 'pre-form'].includes(mode)) return
+        const doSafety = mode !== 'pre-form', doForm = mode !== 'pre-safety'
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
         const transcript = () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
-        const startNote = agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
-        await soft(() => stampFromTranscript(session, transcript, cwd))
+        const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
+        if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd)) // safety half only: it sets the brief lock first, so a rejected brief gets no role stamp (#876 gate round 2); a first reply before the stamp exists misses the receipt check: #894
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
         let rebriefNote = ''
-        if (session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
+        if (doSafety && session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
-        if (tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
+        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
-        let block = await runChecks([
+        // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
+        const allSteps = [
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
@@ -3880,17 +3884,27 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['find-hang', () => findHang(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
           ['grill', grill],
-        ], { session })
-        if (!block) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath) // commit the round only now: no other guard refused the post
-        if (!block && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
+        ]
+        const safetySteps = allSteps.filter(([id]) => GUARD_CHECKS[id] !== 'form'), formSteps = allSteps.filter(([id]) => GUARD_CHECKS[id] === 'form')
+        let block = null
+        block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session })
+        // Commit the gate round only now, when no other guard refused the post. The safety script cannot see the form script's verdict (a parallel process), so for a gate verdict
+        // post it asks the form checks without logging or capping (probe) and does not commit when one of them would refuse.
+        if (!block && doSafety) {
+          // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
+          const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill', 'blender-docs'].includes(id))
+          const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
+          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath)
+        }
+        if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
-          const note = [rebriefNote, startNote, await soft(() => jetztWarning(tool, input ?? {}, cwd))].filter(Boolean).join('\n')
+          const note = [rebriefNote, startNote, doForm ? await soft(() => jetztWarning(tool, input ?? {}, cwd)) : ''].filter(Boolean).join('\n')
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }))
         }
       } catch (e) {
         // #885: prompt and stop stay soft (a guard must never break a prompt). The pre hook fails closed: a crash blocks the call, like the timeout does through onFailure.
-        if (mode === 'pre') { process.stderr.write(`rule-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
+        if (mode === 'pre' || mode === 'pre-safety') { process.stderr.write(`rule-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
       }
     })
   }
@@ -4042,9 +4056,10 @@ const team = (mode) => ({ type: "command", command: `node "${require("os").homed
 const teamHooks = [["SessionStart", "startup|clear|compact", "start"], ["PreToolUse", "Agent|Task|mcp__.*start_thread.*|mcp__.*create_session", "pre"]]
 for (const event of new Set(teamHooks.map(([e]) => e))) s.hooks[event] = (s.hooks[event] || []).filter((h) => !JSON.stringify(h).includes("team-brief.mjs") && !JSON.stringify(h).includes("team-guard.mjs"))
 for (const [event, matcher, mode] of teamHooks) s.hooks[event].push({ matcher, hooks: [team(mode)] })
-const rule = (mode) => ({ type: "command", command: `node "${require("os").homedir()}/.claude/claude-setup/rule-guard.mjs" ${mode}`, timeout: 5, ...(mode === "pre" ? { onFailure: "block" } : {}) }) // #885
-for (const [event, matcher, mode] of [["PreToolUse", "Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills", "pre"], ["UserPromptSubmit", "", "prompt"], ["Stop", "", "stop"]]) {
-  s.hooks[event] = (s.hooks[event] || []).filter((h) => !JSON.stringify(h).includes("rule-guard.mjs"))
+const rule = (mode) => ({ type: "command", command: `node "${require("os").homedir()}/.claude/claude-setup/rule-guard.mjs" ${mode}`, timeout: 5, ...(mode === "pre-safety" ? { onFailure: "block" } : {}) }) // #885; #876: the form half has none
+const RULE_PRE = "Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills"
+for (const [event, matcher, mode] of [["PreToolUse", RULE_PRE, "pre-safety"], ["PreToolUse", RULE_PRE, "pre-form"], ["UserPromptSubmit", "", "prompt"], ["Stop", "", "stop"]]) {
+  if (mode !== "pre-form") s.hooks[event] = (s.hooks[event] || []).filter((h) => !JSON.stringify(h).includes("rule-guard.mjs"))
   s.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [rule(mode)] })
 }
 s.hooks.SessionStart = s.hooks.SessionStart.filter((h) => !JSON.stringify(h).includes("permissions-sync.sh"))

@@ -2483,14 +2483,95 @@ test('fail closed: installed PreToolUse guards carry onFailure block, no other g
   const { home, settings } = installedHooks()
   try {
     const entries = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, ...x }))))
-    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule|team)-guard\.mjs" pre$/.test(e.command))
-    assert.equal(pre.length, 2, 'rule-guard pre and team-guard pre are installed')
+    const pre = entries.filter((e) => e.event === 'PreToolUse' && /(rule-guard\.mjs" pre-safety|team-guard\.mjs" pre)$/.test(e.command))
+    assert.equal(pre.length, 2, 'rule-guard pre-safety and team-guard pre are installed (the rule form entry is soft, #876)')
     for (const e of pre) assert.equal(e.onFailure, 'block', `${e.command}: a failed or timed-out PreToolUse guard must block`)
-    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two pre guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
+    for (const e of entries.filter((x) => !pre.includes(x))) assert.equal(e.onFailure, undefined, `${e.event} ${e.command}: only the two safety guards fail closed (a prompt hook that blocks on failure would stop every prompt)`)
   } finally { rmSync(home, { recursive: true, force: true }) }
   // cloud/setup.sh registers the same two entries with the same field, only for mode pre (text check: the script is not run here)
   const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
-  for (const b of ['team', 'rule']) assert.match(sh, new RegExp(`const ${b} = \\(mode\\) =>[^\\n]*\\.\\.\\.\\(mode === "pre" \\? \\{ onFailure: "block" \\} : \\{\\}\\)`), `cloud/setup.sh ${b} builder`)
+  assert.match(sh, /const team = \(mode\) =>[^\n]*\.\.\.\(mode === "pre" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh team builder')
+  assert.match(sh, /const rule = \(mode\) =>[^\n]*\.\.\.\(mode === "pre-safety" \? \{ onFailure: "block" \} : \{\}\)/, 'cloud/setup.sh rule builder')
+})
+
+// #876: the rule guard's PreToolUse hook is two entries. `pre-safety` fails closed (onFailure block); `pre-form` has no onFailure, so a form fault or a slow form check never stops a call.
+test('split guard (#876): pre-safety crash blocks and refuses a safety call, pre-form crash and a safety call pass, a form refusal comes only from pre-form', () => {
+  const run = (mode, input, env = {}) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', ...env } })
+  assert.equal(run('pre-safety', 'not json {').status, 2, 'a crash in the safety script blocks')
+  assert.equal(run('pre-form', 'not json {').status, 0, 'a crash in the form script lets the call through')
+  const push = { tool_name: 'mcp__github__push_files', tool_input: { owner: 'o', repo: 'r', branch: 'b', message: 'm', files: [{ path: 'game/nacht-03.rpy', content: 'x' }] }, cwd: tmpdir(), session_id: 'split1' }
+  assert.equal(run('pre-safety', push).status, 2, 'neverpush is a safety check')
+  assert.equal(run('pre-form', push).status, 0, 'the form script does not run safety checks')
+  const post = { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'ohne Kaomoji' }, cwd: tmpdir(), session_id: `split2-${process.pid}` }
+  rmSync(join(tmpdir(), `claude-setup-guardlog-split2-${process.pid}.jsonl`), { force: true })
+  assert.equal(run('pre-safety', post).status, 0, 'the kaomoji rule is a form check: the safety script lets it pass')
+  assert.equal(run('pre-form', post).status, 2, 'the form script refuses it')
+})
+
+test('split guard (#876): a Done post that names Gate with an open plan item: pre-safety writes no once-mark, pre-form refuses and marks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'split-plan-'))
+  const id = `splitplan${process.pid}`
+  const once = join(tmpdir(), `claude-setup-plan-${id}`), log = join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`)
+  try {
+    mkdirSync(join(dir, 'claude-setup'), { recursive: true })
+    writeFileSync(join(dir, 'PLAN.json'), JSON.stringify({ items: [{ id: 'M7', status: 'open' }] }))
+    const t = join(dir, 't.jsonl')
+    writeFileSync(t, JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S\nItem: M7</wake>' } }))
+    const run = (mode) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, agent_id: 'a1', transcript_path: t, tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Done: Gate PASS https://github.com/o/r/pull/1 (◕‿◕)' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_HOME: dir, PLAN_FILE: join(dir, 'PLAN.json') } })
+    run('pre-safety')
+    assert.equal(existsSync(once), false, 'pre-safety never spends a form check\'s once-mark')
+    assert.equal(run('pre-form').status, 2, 'pre-form still refuses the open plan item'); assert.equal(existsSync(once), true)
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(once, { force: true }); rmSync(log, { force: true }) }
+})
+
+test('split guard (#876): a rejected brief naming a real role gets no role stamp from either half, in either order, and the lock is set', () => {
+  for (const order of [['pre-form', 'pre-safety'], ['pre-safety', 'pre-form']]) {
+    const dir = mkdtempSync(join(tmpdir(), 'split-stamp-'))
+    const id = `splitstamp${process.pid}${order[0]}`.replace(/\W/g, '')
+    const files = ['role', 'badbrief', 'start', 'startpending', 'card'].map((k) => join(tmpdir(), `claude-setup-${k}-${id}`))
+    try {
+      for (const f of files) rmSync(f, { force: true })
+      const t = join(dir, 't.jsonl')
+      writeFileSync(t, JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Reviewer</wake>' } })) // a role and nothing else: the brief check rejects it
+      for (const mode of order) spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: t, tool_name: 'Write', tool_input: { file_path: join(dir, 'a.txt'), content: 'x' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_HOME: dir } })
+      assert.equal(existsSync(files[1]), true, `${order}: the brief lock is set`)
+      assert.equal(existsSync(files[0]) ? readFileSync(files[0], 'utf8').trim() : '', '', `${order}: a rejected brief gets no role stamp`)
+    } finally { rmSync(dir, { recursive: true, force: true }); for (const f of files) rmSync(f, { force: true }) }
+  }
+})
+
+test('split guard (#876): the gate probe: a raised timeout on a gate post is refused by pre-form and pre-safety issues no grant; without it the grant is issued', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'split-probe-'))
+  const id = `splitprobe${process.pid}`
+  const rolefile = join(tmpdir(), `claude-setup-role-${id}`)
+  try {
+    writeFileSync(rolefile, 'Reviewer')
+    const t = join(dir, 't.jsonl')
+    writeFileSync(t, JSON.stringify({ type: 'assistant', message: { model: 'sonnet-test', content: [] } }))
+    const body = join(dir, 'body.md'); writeFileSync(body, 'Gate 4/5 (S, round 1)\n1 CI pass\n')
+    const cmd = `node ~/.claude/claude-setup/gate-rounds.mjs record split_probe_asset --body-file ${body}`
+    const run = (mode, tool_input) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: t, tool_name: 'Bash', tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), OS: 'Windows_NT' } })
+    const grants = () => (existsSync(join(dir, 'gate', 'grants')) ? readdirSync(join(dir, 'gate', 'grants')) : [])
+    assert.equal(run('pre-form', { command: cmd, timeout: 300000 }).status, 2, 'long-timeout refuses in pre-form')
+    assert.equal(run('pre-safety', { command: cmd, timeout: 300000 }).status, 0, 'pre-safety passes the call')
+    assert.deepEqual(grants(), [], 'pre-safety asked the form checks (probe) and issued no grant for a call pre-form refuses')
+    assert.equal(run('pre-safety', { command: cmd }).status, 0)
+    assert.equal(grants().length, 1, 'the same call without the raised timeout issues the grant')
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(rolefile, { force: true }) }
+})
+
+test('split guard (#876): both modes are installed with the right onFailure', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const entries = (settings.hooks.PreToolUse ?? []).flatMap((h) => h.hooks.map((x) => ({ matcher: h.matcher, ...x })))
+    const safety = entries.filter((e) => /rule-guard\.mjs" pre-safety$/.test(e.command)), form = entries.filter((e) => /rule-guard\.mjs" pre-form$/.test(e.command))
+    assert.equal(safety.length, 1); assert.equal(form.length, 1)
+    assert.equal(safety[0].onFailure, 'block'); assert.equal(form[0].onFailure, undefined, 'a form entry that times out must not block')
+    assert.equal(safety[0].matcher, form[0].matcher, 'same tools')
+    assert.equal(entries.filter((e) => /rule-guard\.mjs" pre$/.test(e.command)).length, 0, 'no single all-in-one entry any more')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+  const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
+  assert.match(sh, /pre-safety/); assert.match(sh, /pre-form/)
 })
 
 // #885, gate round 1: bookkeeping after the checks (the Artifact ledger write) is not a check; its failure must not block the call.
