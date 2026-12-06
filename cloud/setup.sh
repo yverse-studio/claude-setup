@@ -1619,7 +1619,7 @@ import { dirname, join } from 'node:path'
 import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, TEMPLATE_HASHES, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
 import { GATE_ROLES, roleOf } from './rule-guard.mjs'
 
-export const CARD_MAX = 7400 // grows only on purpose; history in git
+export const CARD_MAX = 7400 // grows on purpose only
 export const INDEX_MAX = 20000
 const cells = (l) => l.split('|').map((c) => c.trim())
 const today = () => new Date().toISOString().slice(0, 10)
@@ -1843,7 +1843,7 @@ export function projectFolder(env = process.env) {
   for (const d of [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files']) if (d && existsSync(d)) return join(d, 'claude-setup')
   return null
 }
-// A thread's start: rewrites the folder when the card is missing or stale. Returns the hash written, or null.
+// Thread start: rewrites the folder when the card is missing or stale. Returns the hash written, or null.
 // A failure never stops the start (the card stays as it was).
 export function refreshCard(base, out = projectFolder()) {
   try {
