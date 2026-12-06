@@ -32,6 +32,12 @@ A builder of an asset or a scene (Animator, Character TD) writes one pre-gate fi
 
 A project lists its docs per type in `PREGATE-DOCS.md` at the root of its project files (a table: Type, Doc, Laptop path; read from there only); the checker's OK line says when a project has no list, so the gate sees that the set was the builder's choice. Code roles keep their own gate (`ship-check`, the PR table).
 
+## Owner regression rows
+
+yskills 2026-12-06 (game project): corrections he gave weeks ago came back in the build because they lived as notes. Every correction of his is a row in `OWNER-REGRESSIONS.md` at the root of the project files (template: [`templates/owner-regressions.md`](templates/owner-regressions.md); columns ID, Date, Owner said, Source, Applies, Check, Ref, Old files, Status). Rows only grow: ids are never reused or deleted, and only he retires one. `Check` is `cmd: <command>` (exit 0 passes) or `eye: <what must be seen beside Ref>`; `Old files` holds the sha256 of each file the fix replaced, or `none, <why>`. `node scripts/pipeline-gates.mjs rows <list> [--run --root <dir>]` prints the shape problems, and with `--run` runs every `cmd:` row (120 s each, from `--root`); only the CLI runs commands, the hook never does. [guard: test scripts/pipeline-gates.test.mjs]
+
+A result that goes to a gate carries a rows block in its report (`PREGATE.md` or a gate file): `List: <first 8 of the list's sha256>`, then `## Owner rows` with `| ID | Verdict | Evidence |` and one line for every active row, nothing filtered by the writer. A report with no pre-gate `Type:` names its type in a line `Rows type: code|plan|build`. At stage `plan` (and for type `plan`) a line per row is enough, `open` included. At stage `gate`: `pass` with a picture file that exists (`eye:`) or the command's OK line (`cmd:`), or `n/a: <why, 10+ characters>` only when `Applies` names neither `all` nor this type; a `code` result quotes the `OK rows` line of `rows --run` and passes `eye:` rows as `n/a: no picture in this result`; a `build` report never uses `n/a`. `open`, `fail` and a `List:` hash of an older list are red. The pre-gate check reads the list from the first root only; a project with no list gets no rows check and the OK line says `no OWNER-REGRESSIONS.md`. [guard: hook global/rule-guard.mjs]
+
 ## Reviewers
 
 Reviewers run after code; `security-reviewer` on auth, payments and user input (moved here from `CLAUDE.md`, S11a).
