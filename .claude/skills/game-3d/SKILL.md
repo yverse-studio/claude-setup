@@ -129,74 +129,11 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 
 ## 4. Testing in cloud threads
 
-- **Unit**: Vitest on the rules, no renderer.
-- **Screenshots**: in a new game `npm run shots -- [url] [--out dir]` (`scripts/shots.mjs`) builds, then
-  runs the installed Chromium (`/opt/pw-browsers/chromium`) with `--use-angle=swiftshader
-  --enable-unsafe-swiftshader --ignore-gpu-blocklist` and a fixed seed, and captures every spot of
-  `test/game.mjs` (`spots`: the bot plays `steps` decisions first) at 390 and 1440 px. An older game
-  copies `templates/shots.mjs` (camera spots by `?spot=`). New shots go through `design-critic`; the PR shows them.
-  A page opened with `?paused=1` paints only inside `advanceTime()` and CSS fades run on the real
-  clock: paint once with `advanceTime(16)` and wait about 700 ms before every screenshot (`settle()` in `scripts/lib.mjs`).
-- **Play it, not just look at it**: a game exposes three hooks (`src/hooks.ts` in the starter):
-  `window.render_game_to_text()` (the visible state as JSON: mode, score, time, positions),
-  `window.advanceTime(ms)` (play that much game time at once; open the page with `?paused=1` so it
-  is the only clock) and `window.__playInput(x, z)` (hold a direction). `test/game.mjs` is the one file
-  a new game fills in (`decide` from the text, `min`, `stepMs`, `spots`); `npm run play -- [url] [--out dir]`
-  (`scripts/play.mjs` + `scripts/lib.mjs`, copy all three into an older game; the url comes first; a Worker Preview or the live url plays as is, no url builds and serves `dist/`) plays a whole round,
-  keeps three screenshots and fails on a page error, a round that never ends or a score under
-  `min`. Rewrite `game.mjs` together with `rules.ts`: `min` is about 60 % of what the bot scores; a bot that dies is fine, one that cannot move is not. Run it on the Worker Preview before every gate; add each new state a bot needs to the text.
-  `npm run phone -- [url] [--streaming "<plan>"]` (`scripts/phone.mjs`) is the gate's phone line as a command: boots `devices['iPhone 13']`, prints WebGL, first frame, console errors, fps over 10 s of walking and first-load MB, exit 1 on a first load over 20 MB without a streaming plan or fps under 20 (an older game copies `phone.mjs`, `phone-verdict.mjs`, `phone-frame.mjs` and `lib.mjs`).
-  QA after every slice, not at the end (idea from OpusGameLabs/game-creator, written in our words).
-  `play` and `shots` build first when they have no url; a Preview or live url is shown as deployed.
-- **Perf budget per scene** (`tests/perf`, reads `renderer.info` after one frame): under 300
-  draw calls (mobile about 150, a guess), under 500 000 triangles, textures at most 2048 px; asset budgets are split by target (next bullet).
-  SwiftShader cannot measure frame rate: yskills' PC runs the perf scene once per milestone and
-  the number goes into PROGRESS.md.
-- **Asset budgets by target** (CrazyGames technical docs, via the 5a table; the Steam number is our own guess): **browser first load about 20 MB** (CrazyGames allows 50 MB, 20 MB for the mobile homepage; a free demo is the same build), stream chapter 2 and splats after first play; total browser build at most 250 MB and 1500 files. **Steam build**: assets under 150 MB are a comfortable default, Electron adds about 250 MB on top and Steam uploads only changed chunks. Splats: about 500k per scene, SPZ only (third-party figure, unchecked). The 20 MB first-load check of the web build is `npm run phone` (`scripts/phone.mjs`, section 4).
-- **Per-asset defaults** for low-poly web games (low-poly-and-sources, 2026-10-24; common practice, no primary source): mobile character 3 to 10k triangles, mobile prop 300 to 1,500, PC character 20 to 80k, Polycount's mobile figure about 1 to 3k with 512 px maps; shaders and overdraw hurt mobile more than triangles. Our proposed defaults: character 3 to 8k, prop 100 to 1,500, scene under 150k visible triangles on web, 1 material per object, 512 to 1024 px textures. The scene numbers above (500k) are the test ceiling; `starter/figures.md` (full figure at most 100k) and `refs/.../profiling-and-budgets.md` (30 to 80k / 5 to 20k) are other contexts.
-- **LOD** is usually not worth it for stylised web games under about 5k triangles per object; instancing and culling matter more [U]. Godot has visibility-range LOD (low-poly-and-sources, 2026-10-24).
-- **Greybox before art** (a level's metrics card, `?look=grey` from the layout's blocks, bot walk and sightline checks, blind plays, the greybox gate, footprints kept by the art pass): [`refs/greybox.md`](refs/greybox.md) (vacation-game, 2026-11-24).
-- **A map of a real place** (country outline + real elevation as terraced diorama, stations at real coordinates, travel animation): [`refs/real-map-overworld.md`](refs/real-map-overworld.md) (vacation-game, 2026-11-12).
-- **Realistic figures and crowds** (SFW game base, LOD chain 10k/5k/2k/700, three-tier crowds with instanced skinning): [`refs/crowds-and-lod.md`](refs/crowds-and-lod.md) (vacation-game research, 2026-11-10).
-- **Instance or merge**: merged geometry loses per-object frustum culling, so merge only parts smaller than the viewport. Rule of thumb: instance 100+ identical objects, merge static non-identical parts (low-poly-and-sources, 2026-10-24).
-- **Electron smoke**: CI runs the packaged app under `xvfb-run`, waits for the first frame and
-  quits; Steam calls are stubbed outside Steam (`platform/web.ts`).
-- **Gate preview**: the web build deploys to a Worker Preview like every project, so the
-  evaluator plays the branch in a browser.
-- **Local test server** must send `charset=utf-8`: Python's `http.server` alone garbles "Büro" and a click on it fails (set `extensions_map` for .html and .js and '' as octet-stream); copy the page files, never symlink (hq-characters HANDOFF, 2026-10-07).
+Test recipe for cloud threads (build, phone check, screenshots, bot playtest) and the asset and draw-call budgets: [refs/testing.md](refs/testing.md). Play on the Worker Preview before every gate; QA after every slice, not at the end. Other pointers (each its own ref): [greybox before art](refs/greybox.md), [a map of a real place](refs/real-map-overworld.md), [realistic figures and crowds](refs/crowds-and-lod.md).
 
 ## 5. Steam checklist
 
-| Step | Who | Cost or time |
-|---|---|---|
-| Steamworks partner account (partner.steamgames.com): identity, bank, tax interview (W-8BEN, needs a Gewerbe) | yskills | free |
-| Steam Direct fee per game | yskills | 100 $, back after 1 000 $ revenue |
-| Store page: capsules 920×430, 462×174, 1232×706, 748×896, 600×900; 5 screenshots 1920×1080; trailer; texts de + en | threads make, yskills uploads | 1 to 5 days review |
-| Content survey (gives the IARC label; without it the game is hidden in Germany) | yskills, from the thread's draft answers | free |
-| Coming-soon page live 2 weeks; release at the earliest 21 days after the fee (Valve onboarding doc, read 2026-11-10; an older note here said 30) | calendar | |
-| Builds: Windows + Linux depots (Linux covers Steam Deck), `electron-builder --dir`, uploaded by `steamcmd` through the `steam-deploy` action (`templates/steam-deploy.yml`) with a builder account whose Steam Guard config is a repo secret | yskills makes the builder account once; threads do the rest | free |
-| Build review, release click | yskills | 1 to 5 days |
-| Money: Steam keeps 30 %, pays monthly by bank; Gewerbe income, Kleinunternehmer is fine | yskills | |
-
-### Wishlists, demo, Next Fest
-
-Steam is a bet on an audience that already exists (`docs/research/2026-10-18-game-money.md`), so build it before launch:
-
-- **Store page early**: the coming-soon page goes live at least 2 weeks before release, in practice months, and starts collecting wishlists.
-- **Demo = the free chapters** of the browser build, uploaded as its own Steam app; the demo and full game can share one Cloud save through the Shared cloud APP ID field.
-- **Wishlist target before Next Fest**: set a number first and join the fest only when the page is near it. Third-party benchmarks (HowToMarketAGame, Feb 2026, search summary only): wishlists before the fest track wishlists gained (r 0.825), median 806 wishlists in the fest, demo conversion median 16 % (12 to 20 %). No data for narrative games.
-- **Track**: chapter-1 finish, chapter-2 start, wishlist click (`operator/roles/analytics.md`).
-- **Price**: a 1 to 2 hour game is about 5 to 15 USD in 2026 guides (search summaries); start at 4.99 to 6.99 EUR, 9.99 only with 2+ hours, because Steam refunds under 2 hours played. Browser purchase at the same price; see `docs/research/2026-11-10-paid-games-and-service.md`.
-
-### Saves and Steam Cloud
-
-- Write one JSON save file (versioned, `{version, data}`) to a fixed folder; never rely on Chromium `localStorage` in the Electron build (it lives in the profile folder Steam does not sync). The web build keeps `localStorage`/IndexedDB behind the same `save.ts` interface.
-- Auto-Cloud (Steamworks, Cloud settings; no code): one Root path per file group, OS restriction left on **Cross-Platform** (Valve's recommendation: a file locked to one OS never syncs to another later); add Root Overrides for Windows (e.g. `WinAppDataLocal`) and Linux (e.g. `LinuxXdgDataHome`) pointing at the same save folder. Keep machine-specific settings (video quality) out of cloud files. Steam drops a `steam_autocloud.vdf` next to the saves; ignore it.
-- Test Windows to Steam Deck sync on a real client before release (`steamworks.js` also has its own overlay issues on Linux).
-- Source: partner.steamgames.com/doc/features/cloud, read 2026-11-10.
-
-Only yskills' hands: account, tax interview, fee, first upload, release click. Everything else
-is a thread's job; when yskills must act, give the exact Steamworks page and the field names.
+Steam checklist, wishlists, demo, Next Fest, saves and Steam Cloud. Detail: [refs/steam.md](refs/steam.md) (read it when the task touches this).
 
 ## 5a. CrazyGames checklist (web portal, free; checked 2026-10-17 against docs.crazygames.com)
 
@@ -227,36 +164,7 @@ Store art (Igelgarten crazygames-listing, 2026-10-18): covers and gameplay shots
 
 ## 5b. Tools: what is installed and why (checked 2026-10-07)
 
-Plugin directory, skills.sh and the ECC index were searched (`toolbox` `find.mjs`,
-`SearchPlugins`, `SearchSkills`). Nothing in the Anthropic Directory fits a cloud three.js
-team: the Unity plugin is for Unity, CellCog and Mojulo are generation services. One candidate
-to read on the PC later: `parallax-threejs` (community: three.js and GLSL debugging, visual
-regression tests; needs its own MCP servers). The two best community skill packs were read in
-full and vendored as text into `refs/` (licences in `THIRD_PARTY.md`); a game thread reads the
-ones its slice needs:
-
-| Folder under `refs/` | Use it for |
-|---|---|
-| `threejs-api/threejs-<topic>` (fundamentals, geometry, materials, lighting, textures, animation, loaders, shaders, postprocessing, interaction, performance, asset-pipeline) | current three.js API, verified against `three@0.186.1` (cloudai-x/threejs-skills, 2026-11-30; replaces the three gamedev-skills `threejs-*` copies). Each ends in Common Mistakes: the outdated calls models still write |
-| [`game-study`](../game-study/SKILL.md) (ours) | which official example and open-source game to open and copy from per system (animation, crowds, LOD, camera, NPC AI, vehicles, light) |
-| `gamedev-skills/camera-systems`, `game-feel`, `level-design`, `audio-design` | the follow camera, juice, pacing, adaptive music |
-| `gamedev-skills/performance-optimization` | frame and asset budgets (engine-neutral) |
-| `gamedev-skills/steam-publish` | SteamPipe, depots, branches, store page (engine exports there are Godot/Unity; our Electron path is §5) |
-| `threejs-game-skills/threejs-gameplay-systems` | Vite + TypeScript scaffold (`assets/threejs-vite-game`), physics choice, genre notes |
-| [`game-ux`](../game-ux/SKILL.md) (ours), [`controls-baseline`](../game-ux/refs/controls-baseline.md) | controls floor, mouse look, HUD, onboarding, idle NPCs |
-| `refs/low-poly.md`, `refs/asset-sources.md` (ours) | sourced low-poly budgets, shading, rigging and glTF rules; the pick-the-best-source table with licence checks (2026-10-25) |
-| `threejs-game-skills/threejs-aaa-graphics-builder` | `references/visual-scorecard.md`: the 10-point look check the design critic uses with the references |
-| `threejs-game-skills/threejs-qa-release` | Playwright canvas inspector, bot playtest, release checks |
-
-Libraries are per game via npm (§1); nothing global to install. Blender's official connector
-(PC only) and VRoid Studio stay yskills' PC tools (`toolbox` catalog `data-web.md`). When a
-better tool appears, fix this table and the catalog, not a thread's memory.
-
-Verdicts that cost a search each:
-
-- Autodesk Fusion: free personal use is non-commercial with revenue under 1000 USD a year, and it is CAD, not a game-base tool: skip (3d-route, 2026-10-18).
-- Do not install OpusGameLabs/game-creator: no licence file (all rights reserved by default), its money step is a crypto wallet and it deploys to GitHub Pages; copy only the ideas (QA after every step, play hooks) (game-route, 2026-10-17).
-- Selling 3D models comes last, from assets our games already made: Fab pays 88 % but needs clean topology, which AI meshes rarely have [inferred]; CGTrader payout is 55 % rising to 80 % by yearly sales since 2026-09-15 and sellers report falling sales (game-route, 2026-10-17).
+What is installed and why, and the index of every reference folder (three.js API, camera, game feel, level design, audio, performance, QA and release, `game-study`, `game-ux`, asset sources): [refs/tools.md](refs/tools.md). Open it to pick the references your slice needs.
 
 ## 6. Lessons
 
