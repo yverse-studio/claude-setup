@@ -12,7 +12,7 @@ export function modelId(cell, models) {
   return id
 }
 export const rosterCell = (line, tier) => tier ?? line.split('|').at(-2)
-export const roleText = (role, playbook, card) => (role === 'project-manager' ? `${playbook}\n\n${card().replace(/^.*\n/, '')}` : playbook)
+export const roleText = (role, playbook, card) => (role === 'project-manager' ? `${card().replace(/^.*\n/, '')}\n\n${playbook}` : playbook)
 export const modelsOf = (cell, t, id = modelId(cell, t)) => ({ id, model: id.slice(7), judge: modelId('Opus', t) })
 export const buildArgs = ({ dir, model, judge, out, json, maxUsd = 3 }) => [
   'plugin', 'eval', dir, '--runs', '3', '--ablation', 'none', '--keep-temp', '--max-cost-usd', `${maxUsd}`, '--no-publish', '--trust-plugin', '--model', model,

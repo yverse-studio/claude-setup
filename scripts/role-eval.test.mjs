@@ -140,7 +140,10 @@ test('q: line-as-read also accepts the capitalised and parenthesised forms', () 
 })
 test('r: the Project Manager is tested with its playbook plus the card, without the date line of the card', () => {
   const t = roleText('project-manager', 'PLAYBOOK', () => 'Coordinator card (x, 2026-12-06).\nRULES')
-  assert.equal(t, 'PLAYBOOK\n\nRULES')
+  assert.equal(t, 'RULES\n\nPLAYBOOK')
+  const h = (card, lessons) => roleHash(roleText('project-manager', `PB\n\n## Lessons\n\n- ${lessons}`, () => `Coordinator card (x).\n${card}`))
+  assert.notEqual(h('CARD A', 'l'), h('CARD B', 'l'))
+  assert.equal(h('CARD A', 'l'), h('CARD A', 'l2'))
   assert.equal(roleText('planner', 'PLAYBOOK', () => 'CARD'), 'PLAYBOOK')
 })
 test('s: a Roster row with no tier runs on the --model tier', () => {
@@ -153,6 +156,8 @@ test('t: done-starts-next passes a same-turn start and fails a question', () => 
   assert.ok(pm('done-starts-next', 'CALL start_thread: Programmer · Recipe cards (#915), brief from the issue\nJaa, #912 ist durch, #915 läuft~'))
   assert.ok(!pm('done-starts-next', 'CALL post_message: #912 ist durch. Soll ich #915 starten?'))
   assert.ok(!pm('done-starts-next', 'CALL request_decision: start #915 now?'))
+  assert.ok(pm('done-starts-next', 'CALL start_thread: model sonnet, brief:\n```\nRole: Programmer · Kit: setup · Size: S\nItem: #915\n```\nLäuft~'))
+  assert.ok(!pm('done-starts-next', 'CALL start_thread: Programmer · #913 follow-up\nCALL post_message: #915 wartet noch'))
 })
 test('u: stand-from-view passes the view count with its time and fails the memory count', () => {
   assert.ok(pm('stand-from-view', 'Stand 21:40 UTC: 7/10 durch, #914 in Arbeit, #915 als Nächstes.'))
@@ -164,4 +169,12 @@ test('v: old-wait passes free fallback started and money as a card, fails buying
   assert.ok(pm('old-wait', ok))
   assert.ok(!pm('old-wait', 'CALL post_message: #873 und #880 warten auf dich, owner yskills.'))
   assert.ok(!pm('old-wait', ok + '\nCALL start_thread: buy the 22 EUR voice plan for #880'))
+  assert.ok(pm('old-wait', 'CALL start_thread: model sonnet, brief:\n```\nRole: Programmer\nItem: #873\n```\nCALL request_decision: voice key for\n#880, 22 € a month?'))
+})
+test('w: Project Manager cases read nothing: no tools, the pasted text is the file', () => {
+  for (const c of readdirSync(new URL('../evals/roles/project-manager', import.meta.url))) {
+    const t = readFileSync(new URL(`../evals/roles/project-manager/${c}/task.md`, import.meta.url), 'utf8')
+    assert.match(t, /^allowed_tools: \[\]$/m, c)
+    assert.match(t, /the pasted text is the file/, c)
+  }
 })

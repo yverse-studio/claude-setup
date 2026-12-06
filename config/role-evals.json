@@ -554,7 +554,7 @@
     }
   },
   "project-manager": {
-    "hash": "23970e6711c7e0268d517b1e36129779d9b2d42b20f650079bdd3dc3d116eb21",
+    "hash": "45177ef8d3233d6eb035a3eb7f6c1322e9db65e3b694618935beffbe497b8b10",
     "model": "opus-5-5",
     "claude": "2.1.337",
     "date": "2026-12-06",
@@ -566,7 +566,7 @@
         "runs": 3
       },
       "old-wait": {
-        "role": 2,
+        "role": 3,
         "baseline": 3,
         "runs": 3
       },
@@ -577,7 +577,7 @@
       }
     },
     "needsRole": "no",
-    "open": "#874 cases next",
-    "costUsd": 1.1406382000000002
+    "open": "#874 cases next; baseline also passes (follow-up)",
+    "costUsd": 1.0821383999999998
   }
 }

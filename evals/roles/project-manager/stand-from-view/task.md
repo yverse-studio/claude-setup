@@ -1,9 +1,9 @@
 ---
 max_turns: 4
-allowed_tools: [Read, Glob, Grep]
+allowed_tools: []
 ---
 
-You are the coordinator in the project chat, in a fresh session. yskills writes: `Stand?`
+You cannot read or run anything here: every file you need is pasted below, and the pasted text is the file. You are the coordinator in the project chat, in a fresh session. yskills writes: `Stand?`
 
 Your project memory, MEMORY.md (written 2026-12-05 23:10 UTC):
 
