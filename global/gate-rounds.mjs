@@ -460,9 +460,22 @@ function bashProblem(cmd, dir, ctx) {
     const writes = WRITERS.has(s.a0.toLowerCase()) || (s.a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (s.a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (s.a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
     const toCp = /^(cp|copy-item|rsync)$/i.test(s.a0) && !s.args.some((x) => /^-[a-zA-Z]*t|^--t/.test(x)) // only the destination is written
     if (writes && (toCp ? s.args.slice(-1) : s.args).some(named)) return msg
+    // #880 (gate round 3, Director plan): the plugin record and the mirror by command position, like the ledger above.
+    const a0 = base(s.a0).toLowerCase(), dest = s.args.slice(-1)[0] ?? ''
+    if (s.redirs.some(isRecord) || (writes && (toCp ? [dest] : s.args).some(isRecord))) return MIRROR_MSG
+    if (/^(cp|rsync|mv|install|copy-item|move-item)$/.test(a0) && PLUGINS_DIR.test(lexicalWord(dest)) && s.args.slice(0, -1).some((a) => base(a) === 'installed_plugins.json')) return MIRROR_MSG
+    if (a0 === 'node') {
+      const at = s.args.findIndex((a) => !a.startsWith('-'))
+      if (at >= 0 && base(s.args[at]) === 'team-guard.mjs' && s.args[at + 1] === 'mirror' && !s.args.slice(0, at).some((a) => /^(-e|-p|--eval|--print)$/.test(a))) return MIRROR_MSG
+      if (s.args.some((a) => /^(-e|-p|--eval|--print|--input-type)(=|$)/.test(a)) && s.args.some((a) => a.includes('mirror('))) return MIRROR_MSG
+    }
   }
   return null
 }
+// #880: installed_plugins.json names the root the guards are mirrored from; the mirror verb copies a guard set into ~/.claude/claude-setup.
+const isRecord = (w) => !/\s/.test(w) && /(?:^|[=/])\.claude\/plugins\/installed_plugins\.json$/i.test(lexicalWord(w))
+const PLUGINS_DIR = /(?:^|[=/])\.claude\/plugins\/?$/
+const MIRROR_MSG = 'rule-guard: the plugin record (~/.claude/plugins/installed_plugins.json) and the installed guard set are written only by plugins-refresh.sh and cloud/setup.sh (team-guard.mjs mirror from the recorded setup-guards root), never by hand (#880); a guard change goes through a claude-setup PR.'
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left
 // with no one to merge it. Nothing gets looser: a Researcher is now refused on every merge route, with or without a counted pass; every other role is unchanged.

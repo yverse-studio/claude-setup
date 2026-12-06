@@ -912,18 +912,10 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
   }
   return null
 }
-// #880: the guard set changes only through plugins-refresh.sh from the plugin root that installed_plugins.json records, so neither a hand-run
-// mirror nor a hand edit of that file passes. A shell-text check (gate.md, Rounds, Limits: tricks around a word are not caught).
-// Gate round 2: the call shape, not two words anywhere, so reads, greps, diffs and commit messages pass. A run is team-guard.mjs with the verb as
-// its argument, or a node -e/--input-type body calling mirror(; a write is a redirect, tee, sed -i, cp/install/ln into it, mv/rm/truncate/dd on it or an fs write naming it.
-const PF = String.raw`["']?[^\s|;&<>"']*installed_plugins\.json`
-const MIRROR_RUN = /\bnode\b[^\n|;&]*team-guard\.mjs["']?\s+["']?mirror\b|\bnode\b[^\n]*(^|\s)(-e|--eval|-p|--print|--input-type\S*)\s[^\n]*\bmirror\s*\(/
-const RECORD_WRITE = new RegExp(String.raw`>>?\|?\s*${PF}|\btee\b[^|;&\n]*${PF}|\bsed\b[^|;&\n]*\s-i[^|;&\n]*${PF}|\b(cp|install|ln)\b[^|;&\n]*${PF}["']?\s*($|[|;&\n)])|\b(mv|rm|truncate|dd|chmod|touch)\b[^|;&\n]*${PF}|\b(writeFile|appendFile|rename|unlink|rmSync|copyFile|Set-Content|Out-File|Add-Content|Remove-Item)\w*\b[^\n]*${PF}`, 'i')
-export const guardMirror = (tool, input = {}) => {
-  const c = String(input.command ?? ''), f = String(input.file_path ?? '')
-  const hit = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) ? /installed_plugins\.json/i.test(f + String(input.notebook_path ?? '')) : /^(Bash|PowerShell)$/.test(tool) && (MIRROR_RUN.test(c) || RECORD_WRITE.test(c))
-  return hit ? 'rule-guard: the installed guards and the plugin record (installed_plugins.json) are mirrored only by plugins-refresh.sh from the setup-guards plugin, never by hand (#880); a guard change goes through a claude-setup PR.' : null
-}
+// #880: the plugin record is written only by plugins-refresh.sh and cloud/setup.sh. Write and Edit here; the shell forms (redirect, writer, cp into the
+// plugins dir, curl -o, a node run of the mirror verb) by command position in the ledger check's tokenizer (bashProblem).
+export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /\.claude[\\/]plugins[\\/]installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || ''))
+  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')

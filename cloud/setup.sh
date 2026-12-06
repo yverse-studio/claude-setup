@@ -69,9 +69,9 @@ if [ -n "$GUARDS" ] && node "$GUARDS/team-guard.mjs" mirror "$GUARDS"; then MIRR
     && { ok=1; for f in $LIST; do get "$f" || { ok=0; break; }; done; [ "$ok" = 1 ]; } && [ -s "$T/hooks/hooks.json" ] \
     && TG="$T/team-guard.mjs" T="$T" CS="$CS" node --input-type=module -e 'const t = await import(process.env.TG); process.exit(t.mirror(process.env.CS, process.env.T) ? 0 : 1)' \
     && cp "$T/plugins-refresh.sh" "$T/permissions-sync.sh" "$CS/"; then
-    # Gate round 2: where setup-guards is installed (only its mirror failed) its hooks.json is live and runs this copy, so settings.json
-    # gets no second set of entries; only a missing plugin needs them.
-    if [ -n "$GUARDS" ]; then
+    # Gate round 2: where setup-guards is installed with its hooks.json (only its mirror failed), that file is live and runs this copy, so
+    # settings.json gets no second set; a missing plugin or a recorded root without hooks.json gets the entries.
+    if [ -n "$GUARDS" ] && [ -s "$GUARDS/hooks/hooks.json" ]; then
       echo "claude-setup: setup-guards is installed but did not mirror; the guards came from main by HTTPS and its hooks run them"
     else
       FALLBACK="$T/hooks/hooks.json"
