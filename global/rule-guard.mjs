@@ -534,6 +534,10 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
     return got && got[1].trim() && !/<[^>\n]+>/.test(got[1]) ? `${f.key} is there but not in the asked form (found "${got[0].replace(/^[ \t>-]+/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work').slice(0, 80)}"; asked: ${f.tpl})` : `${f.key} is missing or still a <placeholder>`
   }
   found.push(...sorted.judgment.map(wrongForm))
+  // #714: at size M or L a builder's Plan line names a plan that exists (the same line `team-guard.mjs check` prints).
+  const planOk = guard.needsPlanRef?.(plain) && !sorted.judgment.some((f) => f.key === 'Plan')
+  const planGone = planOk ? guard.planAbsent(brief, cwd) : null
+  if (planGone) found.push(guard.planGap(planGone, cwd))
   // #702 (gate fix 6): an n/a in the brief does not outvote the target its own item names.
   const itemTarget = guard.TARGET_NA.test(plain) && itemPlain.match(/^[ \t>-]*Target image:[ \t]*([^<\n]*approval[\\/][^\n]*)$/im)?.[1].trim()
   if (itemTarget) found.push(`the item names a target image (${itemTarget}), so \`Target image: n/a\` is refused: name that path in the brief`)
@@ -556,6 +560,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const gate = role?.name
   if (gate && GATE_ROLES.test(gate) && !GATE_PRIOR.test(plain) && !mine.some((f) => f.key === 'Prior art')) notes.push(`Brief repair (no block): a ${gate} brief names gate.md and the kit's checks in its \`Prior art:\` line; read .claude/skills/operator/gate.md first.`)
   if (item && !item.error && /\bv([2-9]|\d\d+)\b/i.test(`${item.head.replace(/^.*?\): /, '')}\n${itemPlain.match(/^[ \t>-]*Asset:[^\n]*/im)?.[0] ?? ''}`) && !/^[ \t>-]*Basis:[ \t]*[^<\s]/im.test(itemPlain)) notes.push('Item check: this item is a version above 1 and has no `Basis:` line. Find the passed predecessor in LIVE.md, write Basis and Assets into the item, then build from those files.')
+  if (planOk && /^[ \t>-]*Plan:[ \t]*[^\n]*?[A-Za-z]:[\\/]/im.test(brief)) notes.push('Plan check: the Plan line names a laptop path (drive letter). Read the plan from the device or ask the coordinator one line before you build.')
   const absent = targetAbsent(brief, cwd)
   if (absent) notes.push(`Target check: ${absent} is not on this machine. Open the target first (read it from the project files or the device) or ask the coordinator one line; do no work before you have seen it.`)
   if (role && /\bSize:[ \t]*[ML]\b/i.test(plain)) notes.push(`Title check (docs/TEAMS.md, Roster "Runs as"): this thread's title starts with \`${role.name} · \`; if it does not, rename_thread to \`${role.name} · <what>\` first.`)

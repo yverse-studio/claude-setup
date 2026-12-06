@@ -15,7 +15,7 @@ const OPUS = readFileSync(join(root, 'docs', 'TEAMS.md'), 'utf8').match(/claude-
 const SPAWN = `<wake reason="spawn"><relay><note>Role: Reviewer · Kit: setup · Size: M
 Model: ${OPUS}
 Item: #921
-Plan: x.md
+Plan: #714
 Acceptance: gate
 Threads: list_threads checked: none
 Prior art: x -> adopt, because y

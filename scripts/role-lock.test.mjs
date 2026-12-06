@@ -15,7 +15,7 @@ const root = join(fileURLToPath(import.meta.url), '..', '..')
 let n = 0
 const guard = (mode, session, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: session, transcript_path: sessionTranscripts.get(session) ?? join(mkdtempSync(join(tmpdir(), 'rl-')), 't.jsonl'), ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' } })
 const BLOCKS = `Item: M30
-Plan: docs/plans/x.md
+Plan: #714
 Acceptance: the test passes
 Threads: list_threads checked, none open on this topic
 Model: sonnet
@@ -173,11 +173,11 @@ test('a coordinator relay that supplies only the missing brief lines lifts the l
   }
   const head = 'Role: Programmer · Kit: setup · Size: M'
   const lacking = `${head}\nItem: M30\nModel: sonnet\nSkills: none\nPrior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools\nStart: read MEMORY.md first\nGate: Reviewer · x before owner`
-  const rest = 'Plan: x.md\nAcceptance: the test passes'
+  const rest = 'Plan: #714\nAcceptance: the test passes'
   const bash = (t) => t.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status
   const a = started(lacking)
   assert.equal(bash(a), 2, 'the start brief lacks Plan and Acceptance at size M: locked')
-  a.deliver(relay('coordinator', 'Plan: x.md'))
+  a.deliver(relay('coordinator', 'Plan: #714'))
   assert.equal(bash(a), 2, 'a relay that still leaves Acceptance out does not lift it')
   a.deliver(relay('coordinator', 'Acceptance: the test passes'))
   assert.equal(bash(a), 0, 'the lines of two relays add up with the spawn brief, no Role line needed')
@@ -212,7 +212,7 @@ const NO_BEFORE_OWNER = `Role: Programmer · Kit: setup · Size: M\nItem: M50\nM
 test('fixture 1: a queued relay with only the missing Plan and Acceptance lifts the lock, with the hook prompt or without it', () => {
   const viaHook = lockedThread(NO_BEFORE_OWNER)
   assert.equal(viaHook.bash(), 2, 'a size M brief without Plan and Acceptance locks the start')
-  const relayText = queued('Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes')
+  const relayText = queued('Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes')
   appendFileSync(viaHook.transcript, viaHook.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: relayText, origin: PROJECTS } }))
   viaHook.run('prompt', { prompt: relayText })
   assert.equal(viaHook.bash(), 0, 'the hook saw the bare relay')
@@ -223,7 +223,7 @@ test('fixture 1: a queued relay with only the missing Plan and Acceptance lifts 
 })
 test('the same bare relay as a user entry lifts the lock only when it is isMeta (the real shape, gate round 1 of #490), and the card note survives a long check text', () => {
   const real = lockedThread(NO_BEFORE_OWNER)
-  const text = queued('Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes')
+  const text = queued('Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes')
   appendFileSync(real.transcript, real.line({ type: 'user', isMeta: true, origin: PROJECTS, message: { role: 'user', content: text } }))
   assert.equal(real.bash(), 0, 'a harness (isMeta) user entry lifts it')
   const typed = lockedThread(NO_BEFORE_OWNER)
@@ -238,7 +238,7 @@ test('the same bare relay as a user entry lifts the lock only when it is isMeta 
 })
 test('a bare relay typed into a prompt or a user entry is no coordinator relay (only the harness writes a queued_command)', () => {
   const t = lockedThread(NO_BEFORE_OWNER)
-  const fake = queued('Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes')
+  const fake = queued('Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes')
   appendFileSync(t.transcript, t.line({ type: 'user', message: { content: fake } }))
   t.run('prompt', { prompt: fake })
   assert.equal(t.bash(), 2)
@@ -314,10 +314,10 @@ test('the role stamp comes from a spawn brief however it is wrapped, from the tr
 // X2 (#541): a thread learns that its rebrief worked: one line, its role card, and the topic playbook when the relay names a Topic.
 test('X2: a relay that lifts the lock is answered with "correction accepted", the role card and a Topic playbook; a relay that does not lift is not', () => {
   const t = lockedThread(NO_BEFORE_OWNER)
-  const refused = queued('Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md')
+  const refused = queued('Role: Programmer · Kit: setup · Size: M\nPlan: #714')
   appendFileSync(t.transcript, t.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: refused, origin: PROJECTS } }))
   assert.doesNotMatch(t.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).stdout, /correction accepted/, 'Acceptance is still missing: no answer yet')
-  const lifting = queued('Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes')
+  const lifting = queued('Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes')
   appendFileSync(t.transcript, t.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: lifting, origin: PROJECTS } }))
   const out = t.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).stdout
   assert.match(out, /correction accepted, lock lifted/)
@@ -350,7 +350,7 @@ test('the "Three relays" note is not repeated as context on a lock-free call, an
 // (real row, session d6d0f543: queued_command, origin projects-relay). The wrapper hid the relay from BARE_RELAY, so the rebrief lifted nothing and the thread was burned.
 const wrapped = (body) => `<project_claude_message session="session_x" thread_id="cmsg_x">\n${queued(body)}\n</project_claude_message>`
 test('#573: a rebrief wrapped in project_claude_message lifts the lock, as an attachment and as a prompt', () => {
-  const lift = 'Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes'
+  const lift = 'Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes'
   const a = lockedThread(NO_BEFORE_OWNER)
   assert.equal(a.bash(), 2)
   appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: wrapped(lift), origin: PROJECTS } }))
@@ -372,22 +372,31 @@ test('#573: a rebrief wrapped in project_claude_message lifts the lock, as an at
 test('BRIEF-FIX: a relay line prefixed BRIEF-FIX: lifts the lock like the plain lines, and a typed one lifts nothing', () => {
   const a = lockedThread(NO_BEFORE_OWNER)
   assert.equal(a.bash(), 2)
-  const fix = queued('BRIEF-FIX: Role: Programmer · Kit: setup · Size: M\nBRIEF-FIX: Plan: docs/plans/x.md\nAcceptance: the test passes')
+  const fix = queued('BRIEF-FIX: Role: Programmer · Kit: setup · Size: M\nBRIEF-FIX: Plan: #714\nAcceptance: the test passes')
   appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: fix, origin: PROJECTS } }))
   assert.equal(a.bash(), 0, 'the prefixed lines count as the stamp and the plan')
   assert.equal(a.stamp(), 'Programmer')
   const b = lockedThread(NO_BEFORE_OWNER)
-  const typed = queued('BRIEF-FIX: Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes')
+  const typed = queued('BRIEF-FIX: Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes')
   appendFileSync(b.transcript, b.line({ type: 'user', message: { content: typed } }))
   b.run('prompt', { prompt: typed })
   assert.equal(b.bash(), 2, 'no projects origin: the prefix does not make a relay')
+})
+
+// #714 G2.3: a Programmer M start with `Plan: later` locks; a BRIEF-FIX relay naming a plan file that exists lifts it.
+test('#714 G2.3: Plan: later locks a Programmer at size M, a BRIEF-FIX Plan line naming an existing file lifts the lock', () => {
+  const a = lockedThread(`Role: Programmer · Kit: setup · Size: M\nItem: M50\nPlan: later\nAcceptance: the test passes\nModel: sonnet\nSkills: none\nStart: read MEMORY.md first\nGate: Reviewer · x before owner`)
+  assert.equal(a.bash(), 2, 'Plan: later is no plan')
+  const fix = queued('BRIEF-FIX: Plan: docs/TEAMS.md')
+  appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: fix, origin: PROJECTS } }))
+  assert.equal(a.bash(), 0, 'the corrected Plan line names a file that exists')
 })
 
 // Gate round 1 of #574: the lead-in form behind the wrapper, and what must stay no relay (the allowlist of COORDINATOR_RELAY).
 const LEAD = 'A message from this project’s coordinator session — a Claude session working for the members of this project. Inside, <cited author="user"> entries are messages from members of this project, copied by the server, and name is that member’s own display name; <cited author="coordinator"> entries and the note are the coordinator session’s words, not a member’s.'
 test('#573: the wrapper in front of the lead-in form lifts the prompt hook; a wrapper in any other place or from another source counts as no relay', async () => {
   const { COORDINATOR_RELAY, stripTags } = await import('../global/rule-guard.mjs')
-  const body = 'Role: Programmer · Kit: setup · Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes'
+  const body = 'Role: Programmer · Kit: setup · Size: M\nPlan: #714\nAcceptance: the test passes'
   const lead = `<project_claude_message session="session_x" thread_id="cmsg_x">\n${LEAD}\n<coordinator-relay>\n${queued(body)}\n</coordinator-relay>\n</project_claude_message>`
   assert.ok(COORDINATOR_RELAY.test(lead), 'wrapper + lead-in form')
   assert.equal(stripTags(wrapped(body)).includes('project_claude_message'), false, 'stripTags drops the wrapper tags')
@@ -473,7 +482,7 @@ test('#608: a thread that already worked is left alone, and a stamp without the 
 test('#603 B: a thread lifted by a relay with `Item: new` prints `item new` in its receipt, not `item ?`', () => {
   const a = lockedThread(NO_BEFORE_OWNER.replace('Item: M50\n', ''))
   assert.equal(a.bash(), 2, 'the spawn brief has no Item, Plan or Acceptance')
-  appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('Item: new\nPlan: docs/plans/x.md\nAcceptance: the test passes'), origin: PROJECTS } }))
+  appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('Item: new\nPlan: #714\nAcceptance: the test passes'), origin: PROJECTS } }))
   assert.equal(a.bash(), 0, 'the relay lifts the lock')
   const post = a.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'hi' } })
   assert.equal(post.status, 0, 'the receipt is injected, not demanded (#897)')
@@ -494,7 +503,7 @@ test('#621: a prose relay that names another thread\'s Kit and Size does not cha
 test('#621: a size corrected by a BRIEF-FIX line reaches the receipt, a stamp quoted mid sentence does not', () => {
   const a = lockedThread(`Role: Planner · Kit: setup · Size: S\nItem: M50\nModel: sonnet\nSkills: none\nStart: read MEMORY.md first\nGate: Reviewer · Gate brief-fix plan M50 (cmsg_1) before owner`)
   assert.equal(a.bash(), 2, 'a Planner at size S is locked')
-  appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('BRIEF-FIX: Size: M\nPlan: docs/plans/x.md\nAcceptance: the test passes'), origin: PROJECTS } }))
+  appendFileSync(a.transcript, a.line({ type: 'attachment', attachment: { type: 'queued_command', prompt: queued('BRIEF-FIX: Size: M\nPlan: #714\nAcceptance: the test passes'), origin: PROJECTS } }))
   assert.equal(a.bash(), 0, 'the relay lifts the lock')
   assert.match(said(a.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'hi' } })), /Thread · Planner · setup · M · /, 'the corrected size is printed')
   const id = `rolelock${process.pid}x${++n}`
@@ -639,7 +648,7 @@ test('#712: an absent line stays "missing or still a <placeholder>", a placehold
 
 test('#712 G1.3: a brief that lost 3 or more template lines says it was not copied; 2 lines do not', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')
-  const full = [`Template: x ${TEMPLATE_HASHES[0]}`, 'Role: Programmer · Kit: setup · Size: M', 'Item: M30', 'Plan: x.md', 'Acceptance: the test passes', 'Model: sonnet', 'Skills: none', 'Prior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools', 'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Done when: the test passes', 'Stop when: 3 attempts', 'Gate: Reviewer · x before owner']
+  const full = [`Template: x ${TEMPLATE_HASHES[0]}`, 'Role: Programmer · Kit: setup · Size: M', 'Item: M30', 'Plan: #714', 'Acceptance: the test passes', 'Model: sonnet', 'Skills: none', 'Prior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools', 'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Done when: the test passes', 'Stop when: 3 attempts', 'Gate: Reviewer · x before owner']
   const without = (...keys) => full.filter((l) => !keys.some((k) => l.startsWith(`${k}:`))).join('\n')
   const NOT_COPIED = /of this role's template lines are missing: this brief was not copied from briefs\/programmer\.md\./
   const two = await briefCheck(without('Stop when', 'Gate'), root, null, true)

@@ -335,10 +335,36 @@ const itemFreeText = (p) => /^[ \t>-]*Item:[ \t]*[^<\s][^<\n]*$/im.test(p) && !I
 export const TARGET_FILE = /^[ \t>-]*Target image:[ \t]*[^<\n]*(?<![\w-])(?:approval|reference)[\\/][^\s<>()]*\.(?:png|jpe?g|webp|gif|pdf|mp4|webm)(?=[\s),;]|\.?\s|\.?$)/im
 export const TARGET_NA = /^[ \t>-]*Target image:[ \t]*n\/a[ \t]+\S[^\n]{9,}$/im
 const targetNa = (plain) => /^[ \t>-]*Role:[ \t]*Programmer\b/im.test(plain) && TARGET_NA.test(plain)
+// #714 (failed-starts plan, slice 2): a builder at size M or L names the senior's plan as a reference, not a word (`Plan: later` started a thread with no plan, CompanyXY 2026-11-16).
+// A reference is a file (.md, .json), an issue (`#n`, `owner/repo#n`), a link (https, #cmsg_) or a laptop path (drive letter). The newest Plan line comes first in the text a hook reads.
+export const PLAN_BUILDER_ROLES = ['Programmer', 'Designer', 'Animator', 'Character TD', 'Story Writer', 'Game Designer', 'Content Designer', 'Sound Designer']
+const PLAN_REF = /\.(?:md|json)\b|(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|https?:\/\/|#cmsg_?[A-Za-z0-9]{6,}|^[A-Za-z]:[\\/]/i
+const planLine = (plain) => plain.match(/^[ \t>-]*Plan:[ \t]*([^\n]*)/im)?.[1] ?? ''
+export const needsPlanRef = (plain) => PLAN_BUILDER_ROLES.some((r) => new RegExp(`^[ \\t>-]*Role:[ \\t]*${r}\\b`, 'im').test(plain)) && /\bSize:[ \t]*[ML]\b/i.test(plain)
+// The file the Plan line names, when it is on no place this machine reads: as given, under cwd, under the project files, and one folder level below cwd and below the project files
+// (a thread starts in /home/user with the repo one level down; each project has its own folder). One listing per root, 40 folders at most, no deep walk (the prompt hook has 5 s, #608).
+// Returns the path when it is nowhere, null when it is found, is a laptop path (drive letter) or no file (issue, link, card). An absolute POSIX path is looked up as given.
+// Read as targetAbsent reads its Target image: only `*` and backticks removed, bare or inside a Markdown link; `_` stays.
+export const projectFileRoots = (env = process.env) => (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES ? [] : [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter(Boolean))
+export function planAbsent(brief, cwd, exists = existsSync, list = readdirSync, roots = projectFileRoots()) {
+  const path = planLine(String(brief).replace(/[*`]/g, '')).match(/[^\s<>()[\]"']*\.(?:md|json)\b/i)?.[0]
+  if (!path || /^\w+:\/\//.test(path) || /^[A-Za-z]:[\\/]/.test(path)) return null
+  if (path.startsWith('/')) return exists(path) ? null : path
+  const bases = [cwd, ...roots]
+  if (bases.some((b) => exists(join(b, path)))) return null
+  for (const b of bases) {
+    let dirs = []
+    try { dirs = list(b, { withFileTypes: true }).filter((d) => d.isDirectory?.()).slice(0, 40) } catch { /* no such root */ }
+    if (dirs.some((d) => exists(join(b, d.name, path)))) return null
+  }
+  return path
+}
+// The refusal line of a plan that is nowhere; the hook and `team-guard.mjs check` print the same text.
+export const planGap = (path, cwd) => `Plan names ${path}, which is not under ${cwd}, /mnt/project-files/ or one folder below them: the senior (Planner) writes the plan first. Copy the plan to /mnt/project-files/<project>/plans/ or name its issue or card.`
 const sizeCls = (plain) => (small(plain) ? 'recoverable' : 'judgment')
 export const BRIEF_FIELDS = [
   { key: 'Item', name: 'Item: (#n of its issue, M<n> from PLAN.json, or new)', tpl: 'Item: <issue #n, M<n> or new>', ok: line(ITEM_REF), clean: (p) => /^[ \t>-]*Item:[ \t]*(?:issue )?(M\d+|new|(?:[\w.-]+\/[\w.-]+)?#\d+)[ \t]*$/m.test(p.replace(/^([ \t>-]*)item:/gim, '$1Item:')), cls: (p) => (itemFreeText(p) ? 'derived' : sizeCls(p)), fill: (p) => `Item: ${itemTok(p) ?? 'new'}` },
-  { key: 'Plan', name: 'Plan: (the plan file or card this thread builds)', tpl: 'Plan: <plan file or card it builds>', ok: line(/^[ \t>-]*Plan:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
+  { key: 'Plan', name: 'Plan: (the plan file, issue or card this thread builds; an M or L builder names one that exists)', tpl: 'Plan: <plan file, issue or card the senior wrote; M or L builders: it must exist>', ok: (p) => /^[ \t>-]*Plan:[ \t]*[^<\s]/im.test(p) && (!needsPlanRef(p) || PLAN_REF.test(planLine(p))), cls: sizeCls, fill: () => 'Plan: n/a, size S' },
   { key: 'Acceptance', name: 'Acceptance: (what counts as accepted)', tpl: 'Acceptance: <what counts as accepted>', ok: line(/^[ \t>-]*Acceptance:[ \t]*[^<\s]/im), cls: sizeCls, fill: () => 'Acceptance: propose one from the task, say so in your first checklist line' },
   { key: 'Model', name: 'Model:', tpl: 'Model: <model id of the role\'s Roster row>', ok: line(/^[ \t>-]*Model:[ \t]*[^<\s]/im), cls: () => 'derived', fill: () => 'Model: the model this thread runs on' },
   // vacation-game 2026-11-30 (#818): the game skills were loaded only after yskills asked. A game-kit builder or designer names all three.
@@ -368,7 +394,7 @@ export const BRIEF_FIELDS = [
 ]
 // #872: the stamp hash over the `tpl` cells; a PR that changes a `tpl` moves the old value to [1] (a test fails until it does).
 export const templateHash = (fields = BRIEF_FIELDS) => createHash('sha256').update(fields.map((f) => f.tpl).join('\n')).digest('hex').slice(0, 8)
-export const TEMPLATE_HASHES = ['612f5fca', '612f5fca'] // [current, previous]
+export const TEMPLATE_HASHES = ['fdfd39df', '612f5fca'] // [current, previous]
 // #761: only the gaps the coordinator must decide (class judgment); what follows from Role, Kit and Size or what the thread fetches itself is no refusal.
 // Acceptance stays a gap at size M and L whenever its own line is not ok, also next to a filled Done when (as before #761); classify (briefCheck) treats the two as one datum.
 export function missingLines(text) {
@@ -580,6 +606,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const { modelFor } = await import('./card-render.mjs')
       const id = modelFor(role, brief.match(/\bSize:[ \t]*([SML])\b/i)?.[1]?.toUpperCase() ?? 'M', teams)
       const found = briefProblems(brief, { model: model ?? id, title: title ?? `${role} · check`, teams, checklists: text(join(process.cwd(), CHECKLISTS)) || text(join(dir, CHECKLISTS)) || text(join(near, CHECKLISTS)) })
+      const plainB = brief.replace(/[*_`]/g, '')
+      const gone = needsPlanRef(plainB) && BRIEF_FIELDS.find((f) => f.key === 'Plan').ok(plainB) ? planAbsent(brief, process.cwd()) : null
+      if (gone) found.push(planGap(gone, process.cwd()))
       const named = brief.replace(/[*_`]/g, '').match(/^[ \t>-]*Role:[ \t]*([^·|\n]*?)[ \t]*(?:[·|]|$)/im)?.[1]
       if (named && named !== role) found.unshift(`the brief starts Role: ${named} but you named ${role}: one of them is wrong`)
       if (found.length) found.forEach((f, i) => console.log(`(${i + 1}) ${f}`))

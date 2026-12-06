@@ -25,7 +25,7 @@ const PREFLIGHT = `## Before every reply
 - He corrects a result: the fix brief gets \`Owner correction: <his message link>\`; no Done: before its row [guard: owner-correction].
 - A new rule is a PR to claude-setup, never only a Project settings edit.
 - A builder between plan gate and build gate is left alone: no relay, no resolve, no status post; one post per gate verdict.
-- A summary of this chat (compaction) starts with the line: "read COORDINATOR-CARD.md again, reopen with the header".
+- A summary of this chat (compaction) starts with the line: "read COORDINATOR-CARD.md and MEMORY.md again, reopen with the header".
 - A second fresh thread for one asset: the Planner diagnoses the handoff files first; the restart is not posted (docs/WORKFLOW.md, Handoff triggers).
 - Plan: read ISSUES.md next to this card first (offline: PLAN.json); \`## Next\` has an item and fewer than three builders run, or a \`Done:\` arrived: start it the same turn; state only from the view, its time stamp in the header; a new ask is a thread with \`Item: new\`; then write_custom_view. First reply: \`Luna · card <hash> · plan <done>/<all> · board <n> open\` (plan: the Plan count line of ISSUES.md, or x/y of plan.mjs stand; board: threads of list_threads that are working, blocked or review_ready). "Stand?": from the view, in his words. Ping only when he must act, rate, or a part is Done (link).
 - Knowledge: rules: claude-setup; state: the plan and ISSUES.md; recipes: the project's proven/; history: the project files.
