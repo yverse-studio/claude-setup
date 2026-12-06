@@ -410,7 +410,7 @@ function loadItem(ref, cwd, env) {
 export function planIssues(cwd) {
   deadline = Date.now() + 1500
   const repo = originRepo(cwd)
-  if (!repo) return null
+  if (!repo) return { repo: '', issues: [] } // no origin: refreshIssues reads an offline PLAN.json
   const get = (path) => {
     for (const [cmd, args] of [['gh', ['api', path]], ['curl', ['-fsS', '--max-time', '0.8', `https://api.github.com/${path}`]]]) {
       const t = cmd === 'gh' ? left(1100) : left(800)

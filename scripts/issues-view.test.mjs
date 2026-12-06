@@ -155,7 +155,7 @@ test('#906 G1.3: an offline PLAN.json renders Goal, Next, In work and Waits', ()
   writeFileSync(file, JSON.stringify({ goal: 'Ship X', updated: '2026-11-13T08:00Z', items: [it('M1', 'done', { evidence: 'x' }), it('M2', 'doing'), it('M3', 'todo', { deps: 'M1' }), it('M4', 'todo', { deps: 'M2' }), it('M5', 'wartet', { waits_on: 'his hands' })] }))
   const was = process.env.PLAN_FILE
   process.env.PLAN_FILE = file
-  try { assert.ok(refreshIssues(() => null, out, NOW)) } finally { was === undefined ? delete process.env.PLAN_FILE : (process.env.PLAN_FILE = was) }
+  try { assert.ok(refreshIssues(() => ({ repo: '', issues: [] }), out, NOW)) } finally { was === undefined ? delete process.env.PLAN_FILE : (process.env.PLAN_FILE = was) }
   const md = readFileSync(join(out, 'ISSUES.md'), 'utf8')
   assert.match(md, /^Goal: Ship X \(1\/5 closed\)$/m)
   assert.match(sec(md, 'Next'), /^- M3 /)
@@ -171,4 +171,43 @@ test('#906: free text of PLAN.json and start logs (owner, waits_on, role, id) is
     { number: 'M3\n# Hijack', title: 'c', state: 'open', updated: '2026-11-13T08:00:00Z' }] })
   assert.doesNotMatch(md, /\]\(|<system|^# H|^# Hijack|^## Next\n\n- (?!none)[^\n]*\n## Next/m)
   assert.doesNotMatch(md, /Hijack/, 'an id that is not #n or Mn is dropped')
+})
+
+// #906 gate round 1
+test('#906 gate 1: ready items beyond the third are named under Next, not lost', () => {
+  const issues = [1, 2, 3, 4, 5].map((n) => ({ number: n, title: `T${n}`, state: 'open', updated: '2026-11-13T08:00:00Z' }))
+  assert.match(sec(renderIssues({ repo: 'o/r', issues, now: NOW }), 'Next'), /more ready: #4, #5/)
+})
+test('#906 gate 2: the source is explicit: a dead fetch keeps the file even beside a PLAN.json; no open plan issue reads PLAN.json', () => {
+  const out = folder(), file = join(out, 'PLAN.json')
+  writeFileSync(file, JSON.stringify({ goal: 'Ship X', updated: '2026-11-13T08:00Z', items: [{ id: 'M1', title: 'Item', status: 'todo' }] }))
+  const was = process.env.PLAN_FILE
+  process.env.PLAN_FILE = file
+  const old = new Date(NOW.getTime() - 120_000)
+  try {
+    refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, NOW)
+    utimesSync(join(out, 'ISSUES.md'), old, old)
+    assert.equal(refreshIssues(() => null, out, NOW), null, 'a dead fetch writes nothing')
+    assert.match(readFileSync(join(out, 'ISSUES.md'), 'utf8'), /Build the thing/, 'the GitHub view stays')
+    const offline = folder()
+    assert.ok(refreshIssues(() => ({ repo: 'o/r', issues: [] }), offline, NOW), 'a repo without plan issues falls to the PLAN.json')
+    assert.match(readFileSync(join(offline, 'ISSUES.md'), 'utf8'), /Goal: Ship X/)
+    utimesSync(join(out, 'ISSUES.md'), old, old)
+    assert.ok(refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, NOW))
+    assert.doesNotMatch(readFileSync(join(out, 'ISSUES.md'), 'utf8'), /Ship X/, 'open plan issues win over a PLAN.json')
+  } finally { was === undefined ? delete process.env.PLAN_FILE : (process.env.PLAN_FILE = was) }
+})
+test('#906 gate 3: In work takes the latest start of an item and skips a false start that was not lifted', () => {
+  const out = folder()
+  const at = (s, hh, extra) => logStart({ session: `a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c${s}`, item: '#12', ...extra }, out, new Date(`2026-11-13T0${hh}:00:00Z`))
+  at('01', 6, { role: 'Planner' })
+  at('02', 8, { role: 'Programmer' })
+  refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, NOW)
+  assert.match(sec(readFileSync(join(out, 'ISSUES.md'), 'utf8'), 'In work'), /#12 .*Programmer, since 2026-11-13 08:00/, 'the latest start, not the oldest')
+  const refused = folder()
+  logStart({ session: 'a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c03', item: '#12', role: 'Programmer', outcome: 'refused' }, refused, new Date('2026-11-13T08:00:00Z'))
+  refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), refused, NOW)
+  const md = readFileSync(join(refused, 'ISSUES.md'), 'utf8')
+  assert.equal(sec(md, 'In work'), '- none', 'a refused start did no work')
+  assert.match(sec(md, 'Next'), /#12 /)
 })
