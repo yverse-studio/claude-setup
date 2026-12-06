@@ -12,7 +12,7 @@ test('pc-claude-user.md: the RC allow card is accepted only on the laptop, and a
   const t = read('docs/pc-claude-user.md')
   assert.match(t, /Remote Control allow card can be accepted only in the desktop app on the laptop/)
   assert.match(t, /"waits for the laptop"/)
-  assert.match(t, /fails with "offline" is the same: the thread says so in its own thread the same turn and messages the coordinator once/)
+  assert.match(t, /failing with "offline", becomes a wait on the item the same turn, said in its own thread, with owner and fallback/) // #909: the wait replaced the one coordinator message
 })
 
 test('researcher.md names the watch skill for a video link, and its Uses: line is untouched', () => {
