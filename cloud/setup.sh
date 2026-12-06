@@ -3711,7 +3711,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['grill', grill],
         ], { session })
         if (!block) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath) // commit the round only now: no other guard refused the post
-        if (!block && session && tool === 'Artifact' && input?.url && input.file_path) writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })
+        if (!block && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
           const note = [rebriefNote, startNote, await soft(() => jetztWarning(tool, input ?? {}, cwd))].filter(Boolean).join('\n')

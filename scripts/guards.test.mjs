@@ -2492,3 +2492,16 @@ test('fail closed: installed PreToolUse guards carry onFailure block, no other g
   const sh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
   for (const b of ['team', 'rule']) assert.match(sh, new RegExp(`const ${b} = \\(mode\\) =>[^\\n]*\\.\\.\\.\\(mode === "pre" \\? \\{ onFailure: "block" \\} : \\{\\}\\)`), `cloud/setup.sh ${b} builder`)
 })
+
+// #885, gate round 1: bookkeeping after the checks (the Artifact ledger write) is not a check; its failure must not block the call.
+test('fail closed: an unwritable Artifact ledger does not block the call', () => {
+  const session = `ledger-${process.pid}-${Date.now()}`
+  const ledger = join(tmpdir(), `claude-setup-artifacts-${session.replace(/\W/g, '')}`)
+  mkdirSync(ledger) // a directory where the ledger file should be: writeFileSync throws EISDIR
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], {
+      input: JSON.stringify({ session_id: session, cwd: root, tool_name: 'Artifact', tool_input: { url: 'https://claude.ai/artifact/x', file_path: '/tmp/x.html' } }), encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(r.status, 0, `the ledger write failed and blocked the call: ${r.stderr}`)
+  } finally { rmSync(ledger, { recursive: true, force: true }) }
+})
