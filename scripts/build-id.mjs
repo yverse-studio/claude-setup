@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 export const SKIP = new Set(['build-check.json', 'build-id.txt', 'log.txt', 'traceback.txt', 'errors.txt']) // the stamp, the id and the files a Ren'Py run writes into the build
 const SKIP_DIRS = new Set(['game/saves', 'game/cache']) // run-time folders of a Ren'Py build, left out so playing the build does not change its id
-const sha256 = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
+export const sha256 = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
 
 export function manifest(dir) {
   const files = []
