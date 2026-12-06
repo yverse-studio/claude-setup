@@ -1,6 +1,6 @@
 # Hourly tick: the stored prompt
 
-Shape and cost (`/mnt/project-files/claude-setup/audit/2026-12-06-tick-proof.md`): a fresh Sonnet session per fire, about $0.26;
+Shape and cost (`/mnt/project-files/claude-setup/audit/2026-12-06-tick-proof.md`): a fresh Sonnet session per fire, about $0.26 to $0.34;
 a coordinator wake pays its whole context per call ($0.79 at 90k), so the tick reads and the coordinator acts only on its message.
 The thread that puts a plan issue into a new milestone creates the task with `create_trigger` (name `Goal tick <project>`,
 `create_new_session_on_fire: true`, `0 * * * *`, `notifications: {}`) and posts one line with the cost; the tick switches itself off.
@@ -16,6 +16,8 @@ git -C /home/user/claude-setup show origin/main:.claude/skills/operator/template
 0. Post `Tick <UTC time>` in this thread (its hook re-renders the view), then read ISSUES.md in the project's
    setup folder (`/mnt/project-files/claude-setup/`, same name in every project) and `list_threads`. Its line
    `Goal: no open milestone`: switch your own task off (`update_trigger` `enabled: false`, name `Goal tick <project>`), stop.
+   No `Goal:` line, or a header over 2 h old: send only "Tick: view stale since <time>" and stop, task stays on.
+   A candidate thread of (b) or (c): `read_thread` for its brief's `Item:` and its last reply.
 This session cannot start threads: every action goes into ONE `message_coordinator` ("Tick: ..."), the coordinator does it.
 Only threads whose brief names an `Item:` count; builder threads are Programmer and the other builders of docs/TEAMS.md.
 - (a) A `## Next` item and fewer than three builder threads open: start it from its `## Brief` block (`brief: missing`: say so).
