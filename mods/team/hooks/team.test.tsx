@@ -17,7 +17,7 @@ test('agents map to the team roles', async () => {
   expect(roleOf('legal-reviewer')).toBe('legal')
   expect(roleOf('design-critic')).toBe('designer')
   expect(roleOf('evaluator')).toBe('tester')
-  expect(roleOf('planner')).toBe('pm')
+  expect(roleOf('plan')).toBe('pm')
   expect(roleOf('architect')).toBe('pm')
   expect(roleOf('code-architect')).toBe('programmer')
   expect(roleOf('build-error-resolver')).toBe('programmer')

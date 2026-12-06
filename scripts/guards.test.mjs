@@ -7,9 +7,12 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
+import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
+const privateTmp = sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
@@ -122,6 +125,26 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     const r = run()
     assert.equal(r.status, 1)
     for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
+  } finally { rmSync(copy, { recursive: true, force: true }) }
+})
+
+test('guard tests write to a private tmpdir, so a live session\'s guard log is never touched (#879)', () => {
+  assert.equal(tmpdir(), privateTmp)
+  const child = spawnSync(process.execPath, ['-e', "process.stdout.write(require('os').tmpdir())"], { encoding: 'utf8' })
+  assert.equal(child.stdout, privateTmp, 'a spawned hook sees the same folder')
+})
+
+test('check.mjs fails when a skill is over 20,000 bytes (#879)', () => {
+  const copy = mkdtempSync(join(tmpdir(), 'guards-repo-'))
+  try {
+    cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
+    const run = () => spawnSync(process.execPath, [join(copy, 'scripts', 'check.mjs')], { encoding: 'utf8' })
+    assert.equal(run().status, 0)
+    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    writeFileSync(skill, `${readFileSync(skill, 'utf8')}\n${'x'.repeat(20000)}\n`)
+    const r = run()
+    assert.equal(r.status, 1)
+    assert.ok(/watch\/SKILL\.md: \d+ bytes, the cap is 20000/.test(r.stderr), r.stderr)
   } finally { rmSync(copy, { recursive: true, force: true }) }
 })
 
@@ -845,7 +868,7 @@ test('team guard: the version line names the guards in force and the ones missin
 // Routing test 2026-10-27: the project chat may run without hooks, so the thread checks its own start.
 test('rule guard: a thread checks its spawn brief against TEAMS.md and sends a bad start back', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')
-  const spawn = (brief) => `<wake reason="spawn"><message>${brief}</message></wake>`
+  const spawn = (brief) => `<wake reason="spawn"><message>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</message></wake>` // #872: stamped like a rendered brief
   assert.match(await briefCheck(spawn(`Role: Programmer · Kit: setup · Size: M${FULL}`), root), /^Title check[\s\S]*`Programmer · `[\s\S]*rename_thread/)
   assert.equal(await briefCheck(spawn(`Role: Programmer · Kit: setup · Size: S${FULL}`), root), '', 'size S needs no role title (yskills 2026-10-27)')
   assert.match(await briefCheck(spawn(`Role: none · Kit: setup · Size: S${FULL}`), root), /Brief check[\s\S]*names no role of the Roster/, 'no role is refused (yskills 2026-11-12), not waved through')

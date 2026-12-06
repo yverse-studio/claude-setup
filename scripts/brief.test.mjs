@@ -103,7 +103,7 @@ test('the generator refuses an unknown role or kit and lists the valid ones; a m
 test('the brief carries the role\'s Model and playbook from the Roster, and the title of a size M thread', () => {
   const p = buildBrief({ role: 'Programmer', kit: 'setup', size: 'M', ...FIELDS, teams })
   assert.equal(p.model, teams.match(/Opus \((claude-[\w.-]+)\)/)[1], 'the id comes from the Models line: the M lead is Opus (yskills 2026-11-22)')
-  assert.match(p.brief, /^Role: Programmer · Kit: setup · Size: M\nModel: claude-[\w.-]+\n/)
+  assert.match(p.brief, /^Template: Programmer \w{8}\nRole: Programmer · Kit: setup · Size: M\nModel: claude-[\w.-]+\n/)
   assert.match(p.brief, /Skills: .claude\/skills\/operator\/roles\/programmer\.md/)
   assert.match(p.title, /^Programmer · /)
 })
@@ -132,7 +132,7 @@ test('the CLI exits non-zero with the valid list on a bad role, and prints a pas
   assert.match(bad.stderr, /Programmer/)
   const good = run('--role', 'Programmer', '--kit', 'setup', '--size', 'S', '--item', 'M1', '--plan', 'gate.md', '--acceptance', 'tests pass', '--threads', 'list_threads checked, none open on this topic', '--prior-art', 'scripts/brief.mjs checked -> adapt, because y', '--done', 'tests pass', '--stop', 'two rounds', '--start', 'CLAUDE.md')
   assert.equal(good.status, 0, good.stderr)
-  assert.match(good.stdout, /^Role: Programmer · Kit: setup · Size: S\n/)
+  assert.match(good.stdout, /^Template: Programmer \w{8}\nRole: Programmer · Kit: setup · Size: S\n/)
 })
 
 // CompanyXY 2026-11-12 (yskills' message 13:23, points 4 and 5): fresh Reviewer threads were blocked because their Prior art did not name

@@ -6,7 +6,10 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath } from 'node:url'
+import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
+sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 let n = 0
@@ -636,7 +639,7 @@ test('#712: an absent line stays "missing or still a <placeholder>", a placehold
 
 test('#712 G1.3: a brief that lost 3 or more template lines says it was not copied; 2 lines do not', async () => {
   const { briefCheck } = await import('../global/rule-guard.mjs')
-  const full = ['Role: Programmer · Kit: setup · Size: M', 'Item: M30', 'Plan: x.md', 'Acceptance: the test passes', 'Model: sonnet', 'Skills: none', 'Prior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools', 'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Done when: the test passes', 'Stop when: 3 attempts', 'Gate: Reviewer · x before owner']
+  const full = [`Template: x ${TEMPLATE_HASHES[0]}`, 'Role: Programmer · Kit: setup · Size: M', 'Item: M30', 'Plan: x.md', 'Acceptance: the test passes', 'Model: sonnet', 'Skills: none', 'Prior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools', 'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Done when: the test passes', 'Stop when: 3 attempts', 'Gate: Reviewer · x before owner']
   const without = (...keys) => full.filter((l) => !keys.some((k) => l.startsWith(`${k}:`))).join('\n')
   const NOT_COPIED = /of this role's template lines are missing: this brief was not copied from briefs\/programmer\.md\./
   const two = await briefCheck(without('Stop when', 'Gate'), root, null, true)

@@ -70,7 +70,7 @@ A fix removes the cause, not the symptom (yskills 2026-11-08): name the rule, ch
 
 ## Thread starts
 
-Every checked thread start writes one file `brief-log/<date>-<session>.json` in its project's `claude-setup` folder (global/card-render.mjs, `logStart`): project, role, kit, size, guard version, card hash and one outcome: clean, repaired, refused, wrong-model (a restart is needed) or duplicate (reserved). Relays on a refused start are added to its file. `node scripts/brief-stats.mjs [folder] [--days N]` prints the count and the false-start rate (refused, wrong-model, duplicate over all starts). Zero starts from a project means the hook does not run there.
+Every checked thread start writes one file `brief-log/<date>-<session>.json` in its project's `claude-setup` folder (global/card-render.mjs, `logStart`): project, role, kit, size, guard version, card hash and one outcome: clean, repaired, refused, wrong-model (a restart is needed), duplicate (reserved) or typed (no valid `Template:` stamp; the thread rendered the block itself). Relays on a refused start are added to its file. `node scripts/brief-stats.mjs [folder] [--days N]` prints the count and the false-start rate (refused, wrong-model, duplicate over all starts). Zero starts from a project means the hook does not run there.
 
 ## Learning
 
