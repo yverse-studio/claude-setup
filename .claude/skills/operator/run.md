@@ -29,7 +29,7 @@ before each step; builder, gate and fix threads read their `roles/<role>.md` ins
      no-go. No-go → brief (a) recommends no or a smaller first version. This shows that others
      earn, not that yskills can find buyers; the probe slice (step 5) tests that.
    - **Legal:** the `legal` skill's table for this idea.
-3. **Plan.** (site, app, game, story) The research's open questions get the Planner's recommended pick in `PLAN.md`; only a goal or taste question goes to yskills (within the 1-2 cards of `SKILL.md`, Grill first), posted by the Project Manager together with the Designer's vote card of 2-3 example looks (screenshots) copied from the category leaders, before the plan. Order for a game: the Game Designer's concept first, then the Designer's card (the one home of this order). the Project Manager proposes; the operator writes `PLAN.md` and `features.json`. **Brief (a).**
+3. **Plan.** (site, app, game, story) The research's open questions get the Planner's recommended pick in `PLAN.md`; only a goal or taste question goes to yskills (within the 1-2 cards of `SKILL.md`, Grill first), posted by the Project Manager together with the Designer's vote card of 2-3 example looks (screenshots) copied from the category leaders, before the plan. Order for a game: the Game Designer's concept first, then the Designer's card (the one home of this order). The Project Manager proposes; the operator writes `PLAN.md` and `features.json`. **Brief (a).**
    No task for yskills: the operator deploys the day-zero site in one shot
    ([`docs/USING.md`](../../../docs/USING.md), Deploy a page in one shot) before the scaffold.
    **Day one in HQ** (the same hour as brief (a), one `ArtifactData` batch, every row with `at`, as

@@ -188,7 +188,11 @@ Preview journey and preview login. Detail: [refs/preview-journey.md](refs/previe
 
 ## Two routes to Cloudflare, and what the deploy tests taught
 
-Two routes to Cloudflare and what the deploy tests taught. Detail: [refs/two-routes.md](refs/two-routes.md) (read it when the task touches this).
+Read [refs/two-routes.md](refs/two-routes.md) before touching anything Cloudflare; a thread that is unsure starts there, not with yskills.
+
+- **Route 1, cloud threads:** the claude-setup workflows (`new-project`, `delete-project`, `build-logs`) with the Actions token. Cloud threads never run wrangler and never ask yskills for `wrangler login`, a token edit or a dashboard click. [advisory]
+- **Route 2, what that token cannot do** (KV, dashboard-only settings, token or secret changes, any wrangler command): a Remote Control session on the laptop, not yskills. Only a step that needs his own hands (money, domain, owner setting) goes to him.
+- Never merge on red. [advisory] The deploy-test lessons are in the ref.
 
 ## Delete a project
 
@@ -234,19 +238,4 @@ Revisit when Workers Builds accepts account-owned tokens scoped to one Worker.
 
 ## Replaced
 
-Replaced on 2026-10-05, so that no project gets them again:
-
-- GitHub Actions deploys with `CLOUDFLARE_API_TOKEN` in a main-only environment.
-- PR previews uploaded to a separate `<name>-preview` Worker with `PREVIEW_CLOUDFLARE_API_TOKEN`.
-- `scripts/deploy.mjs`, which copied keys from CI into the Worker and recreated the Stripe webhook
-  on every deploy. Runtime keys are now dashboard secrets and the webhook is made once by hand
-  (`sell` skill's `keys.md`).
-
-The `sell` skill's `keys.md` and `templates/` moved over on 2026-10-05: shop keys are Worker
-secrets set in the dashboard, and its `ci.yml` only verifies.
-
-Also looked at and dropped: Cloudflare's **Deploy to Cloudflare** button (it only copies a
-**public** repo, so a private project can't use it) and wrangler's resource auto-provisioning (it
-would create the live database on the first deploy, but `d1 migrations apply --remote` needs a
-`database_id`, and a preview database still has to exist with its id committed). Revisit either
-when that changes.
+What was dropped on 2026-10-05 (Actions deploys with API tokens, `<name>-preview` Workers, `scripts/deploy.mjs`) and why: [refs/replaced.md](refs/replaced.md). History, no rules.

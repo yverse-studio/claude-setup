@@ -11,7 +11,7 @@ import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
-sweepGuardLogs()
+const privateTmp = sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
@@ -125,6 +125,12 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     assert.equal(r.status, 1)
     for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
   } finally { rmSync(copy, { recursive: true, force: true }) }
+})
+
+test('guard tests write to a private tmpdir, so a live session\'s guard log is never touched (#879)', () => {
+  assert.equal(tmpdir(), privateTmp)
+  const child = spawnSync(process.execPath, ['-e', "process.stdout.write(require('os').tmpdir())"], { encoding: 'utf8' })
+  assert.equal(child.stdout, privateTmp, 'a spawned hook sees the same folder')
 })
 
 test('check.mjs fails when a skill is over 20,000 bytes (#879)', () => {

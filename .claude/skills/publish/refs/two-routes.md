@@ -19,7 +19,7 @@ needs yskills' own hands (money, domain, an owner setting) goes to yskills, as a
 
 Lessons from the deploy tests (10-08, runs 1 to 9) and the move to Claude's account (10-11):
 
-- A static Nuxt site needs `nitro.preset: 'static'`: Workers Builds sets `WORKERS_CI` (above).
+- A static Nuxt site needs `nitro.preset: 'static'`: Workers Builds sets `WORKERS_CI` (SKILL.md, Per project).
 - "This project is disconnected from your Git account" (8000008): first check that `repo_id` and
   `owner_id` are GitHub's numeric ids, names in their place get the same answer (run 41 failed on
   that alone, run 42 with the ids connected a same-day repo with no click; a mono-repo was planned on

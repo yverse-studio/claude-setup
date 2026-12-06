@@ -129,7 +129,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 
 ## 4. Testing in cloud threads
 
-Test recipe for cloud threads (build, phone check, screenshots, bot playtest). Detail: [refs/testing.md](refs/testing.md) (read it when the task touches this).
+Test recipe for cloud threads (build, phone check, screenshots, bot playtest) and the asset and draw-call budgets: [refs/testing.md](refs/testing.md). Play on the Worker Preview before every gate; QA after every slice, not at the end. Other pointers (each its own ref): [greybox before art](refs/greybox.md), [a map of a real place](refs/real-map-overworld.md), [realistic figures and crowds](refs/crowds-and-lod.md).
 
 ## 5. Steam checklist
 
@@ -164,7 +164,7 @@ Store art (Igelgarten crazygames-listing, 2026-10-18): covers and gameplay shots
 
 ## 5b. Tools: what is installed and why (checked 2026-10-07)
 
-What is installed and why. Detail: [refs/tools.md](refs/tools.md) (read it when the task touches this).
+What is installed and why, and the index of every reference folder (three.js API, camera, game feel, level design, audio, performance, QA and release, `game-study`, `game-ux`, asset sources): [refs/tools.md](refs/tools.md). Open it to pick the references your slice needs.
 
 ## 6. Lessons
 
