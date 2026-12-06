@@ -3210,6 +3210,95 @@ export function pregateProblems(text, { stage = 'plan', readDoc = () => null, is
   for (const [name, re] of need) if (!has(re)) out.push(`no "${name}" view in the Views table`)
   return out
 }
+// #866 The owner regression list (gate.md, Owner regression rows): `OWNER-REGRESSIONS.md` at the project-files root holds one row per owner correction, each with a check.
+// ownerRows parses it and reports shape faults; ownerRowProblems checks a report's `## Owner rows` block against it (pure: the CLI and the hook pass the file side in).
+const OR_TYPES = [...PREGATE_TYPES, 'code', 'plan', 'build']
+const OR_APPLIES = [...PREGATE_TYPES, 'build']   // Applies names the pre-gate types and build; code and plan are report types only
+const OR_COLS = ['ID', 'Date', 'Owner said', 'Source', 'Applies', 'Check', 'Ref', 'Old files', 'Status']
+const orNone = (s) => /^none,\s*\S/i.test(pgNorm(s))
+const orId = (n) => `OR-${String(n).padStart(2, '0')}`
+export function ownerRows(text) {
+  text = String(text ?? '').replace(/\r\n/g, '\n')
+  const problems = [], count = new Map(), rows = []
+  let seen = 0
+  const section = pgSection(text, 'Rows')
+  if (!/^#{1,6}\s*Rows\b/im.test(text)) problems.push('no `## Rows` section (the list is a table under that heading)')
+  else if (!section.some((r) => /^id$/i.test(r.cells[0]) && r.cells.length === OR_COLS.length)) problems.push(`no header row under ## Rows: | ${OR_COLS.join(' | ')} |`)
+  section.filter((r) => !/^id$/i.test(r.cells[0])).forEach((r, i) => {
+    const c = r.line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => x.replace(/\\\|/g, '|').trim()), id = c[0] || `row ${i + 1}`
+    const bad = (why) => problems.push(`${id}: ${why}`)
+    seen++
+    const num = Number(c[0].match(/^OR-(\d+)$/)?.[1])
+    if (num) count.set(num, (count.get(num) ?? 0) + 1)
+    if (c.length !== OR_COLS.length) return bad(`${OR_COLS.length} cells needed (${OR_COLS.join(' | ')}), got ${c.length} (a \`|\` inside a cell is written \`\\|\`)`)
+    const [, date, said, source, applies, check, ref, old, status] = c
+    if (!num) bad('ID is OR-<nn>')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad('Date is YYYY-MM-DD')
+    if (pgQuote(said).length < 15) bad('Owner said: his words, 15 characters or more')
+    if (!/https?:\/\/\S|cmsg_\w/.test(source)) bad('Source: the link of his message')
+    const apps = applies.toLowerCase().split(/[\s,]+/).filter(Boolean)
+    if (!apps.length || (apps.includes('all') ? apps.length > 1 : apps.some((a) => !OR_APPLIES.includes(a)))) bad(`Applies: all, or a list of ${OR_APPLIES.join(', ')}`)
+    const kind = check.match(/^(cmd|eye):\s*\S/i)?.[1].toLowerCase()
+    if (!kind) bad('Check: `cmd: <command>` or `eye: <what must be seen>`')
+    if (kind === 'eye' && !(/(^|\/)approval\//.test(pgPath(ref)) || orNone(ref))) bad('Ref: an approval/ path, or `none, <why>` (an eye: row needs the picture beside it)')
+    if (kind === 'cmd' && !pgNorm(ref)) bad('Ref: a path or `none, <why>`')
+    const hashes = pgNorm(old).split(/[\s,;]+/).filter(Boolean)
+    if (!orNone(old) && !(hashes.length && hashes.every((h) => /^[0-9a-f]{12,64}$/i.test(h)))) bad('Old files: sha256 hashes of 12 or more hex characters, or `none, <why no file was replaced>`')
+    const retired = /^retired\b/i.test(status)
+    if (!(/^active$/i.test(status) || (retired && /https?:\/\/\S|cmsg_\w/.test(status)))) bad('Status: `active` or `retired <link of his message>`')
+    rows.push({ id: c[0], num, date, said: pgQuote(said), source, applies: apps, check, kind, ref, old, retired, status })
+  })
+  for (const [n, k] of count) if (k > 1) problems.push(`${orId(n)}: id used twice`)
+  const outside = text.split('\n').filter((l) => /^\s*\|\s*OR-\d+\s*\|/.test(l)).length - seen
+  if (outside > 0) problems.push(`${outside} table row(s) with an OR- id sit outside the parsed \`## Rows\` table (a sub-heading or a second heading hides them)`)
+  const ids = [...count.keys()].sort((a, b) => a - b)   // one problem per gap, never one per missing id (a date as id would be millions)
+  if (ids.length && ids[0] > 1) problems.push(`${orId(1)}${ids[0] > 2 ? ` to ${orId(ids[0] - 1)}` : ''}: missing before ${orId(ids[0])} (a row is never deleted, only he retires one)`)
+  ids.forEach((n, i) => { const next = ids[i + 1]; if (next > n + 1) problems.push(`${orId(n + 1)}${next > n + 2 ? ` to ${orId(next - 1)}` : ''}: missing between ${orId(n)} and ${orId(next)} (a row is never deleted, only he retires one)`) })
+  const scenes = pgSection(text, 'Build scenes').filter((r) => !/^scene$/i.test(r.cells[0])).map((r) => ({ scene: r.cells[0], ref: r.cells[1] ?? '' }))
+  for (const s of scenes) if (!(/(^|\/)approval\//.test(pgPath(s.ref)) || orNone(s.ref))) problems.push(`scene ${s.scene}: Ref is an approval/ path or \`none, <why>\``)
+  const sha8 = createHash('sha256').update(text).digest('hex').slice(0, 8)
+  return { rows, active: rows.filter((r) => !r.retired), retired: rows.filter((r) => r.retired), scenes, problems, sha8 }
+}
+// report: the text of a PREGATE.md, a gate file or a build check. type is named by the caller, else a `Rows type:` line, else the pre-gate `Type:`.
+// Stage plan (and type plan): every active row has a line, any verdict. Stage gate: pass with evidence, or an n/a: the report type allows (gate.md, Owner regression rows).
+export function ownerRowProblems(report, list, { stage = 'gate', type = '', isFile = () => false } = {}) {
+  report = String(report ?? '')
+  const out = []
+  const own = String(pgField(report, 'Type') ?? '').toLowerCase()
+  type = String(type || (PREGATE_TYPES.includes(own) ? own : pgField(report, 'Rows type') || own) || '').toLowerCase()   // a pre-gate Type: wins: a report cannot name itself plan or code to skip the gate stage
+  const planLevel = stage === 'plan' || type === 'plan'
+  if (!planLevel && !OR_TYPES.includes(type)) return [`type: name the report type, a line \`Rows type: ${['code', 'plan', 'build'].join('|')}\` or a pre-gate Type: (${PREGATE_TYPES.join(', ')})`]
+  const have = pgField(report, 'List')?.toLowerCase().match(/[0-9a-f]{8}/)?.[0]
+  if (!have) out.push(`List: ${list.sha8} is missing (the first 8 characters of the list's sha256, before the ## Owner rows block)`)
+  else if (have !== list.sha8) out.push(`List: ${have} is an older list than the current ${list.sha8}; read the list again and write the rows block anew`)
+  const lines = new Map()
+  for (const r of pgSection(report, 'Owner rows').filter((x) => !/^id$/i.test(x.cells[0]))) {
+    const id = r.cells[0]
+    if (lines.has(id)) out.push(`${id}: two lines in ## Owner rows`)
+    else if (!list.rows.some((x) => x.id === id)) out.push(`${id}: a line for a row that is not in the list`)
+    lines.set(id, { verdict: pgNorm(r.cells[1]), evidence: pgNorm(r.cells[2]) })
+  }
+  for (const row of list.active) {
+    const l = lines.get(row.id)
+    if (!l) { out.push(`${row.id}: no line in ## Owner rows (every active row has one)`); continue }
+    if (planLevel) continue
+    const v = l.verdict.toLowerCase()
+    const applies = row.applies.includes('all') || row.applies.includes(type)
+    if (/^pass$/.test(v)) {
+      const e = l.evidence, first = pgPath(e.split(/[\s,]+/)[0])
+      const pic = (f) => /\.(png|jpe?g|webp|gif|webm|mp4)$/i.test(f) && isFile(f)
+      if (row.kind === 'eye' ? !(e && (pic(pgPath(e)) || pic(first))) : !e) out.push(`${row.id}: pass needs its evidence (${row.kind === 'eye' ? 'a picture or video file that exists' : 'the OK line of the command'}), got ${e || '(none)'}`)
+      else if (row.kind === 'cmd' && type === 'code' && !new RegExp(`OK rows: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}, ${list.active.filter((r) => r.kind === 'cmd').length} commands run\\b`).test(e)) out.push(`${row.id}: a code result quotes the line \`OK rows: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}, ${list.active.filter((r) => r.kind === 'cmd').length} commands run\` that \`pipeline-gates.mjs rows --run\` prints for the current list`)
+    } else if (/^n\/a:/.test(v)) {
+      const why = v.replace(/^n\/a:\s*/, '')
+      if (why.length < 10) out.push(`${row.id}: n/a: needs a reason of 10 characters or more`)
+      else if (type === 'build') out.push(`${row.id}: n/a is never allowed in a build report; the build shows every row`)
+      else if (type === 'code' && row.kind === 'cmd') out.push(`${row.id}: a code result runs every cmd: row (rows --run); n/a is not allowed for it`)
+      else if (applies && !(type === 'code' && row.kind === 'eye')) out.push(`${row.id}: n/a, but this row applies to a ${type} result (Applies: ${row.applies.join(', ')})`)
+    } else out.push(`${row.id}: verdict ${l.verdict || '(none)'}; the gate needs pass or n/a: <why>`)
+  }
+  return out
+}
 // The file side shared by the CLI and the hook: roots are tried in order for every doc and view, the docs list comes from roots[0] only.
 export function pregateCheck(file, stage, roots, { exists = existsSync, readText = read, size = (p) => { try { return statSync(p).isFile() ? statSync(p).size : 0 } catch { return 0 } } } = {}) {
   const text = exists(file) ? readText(file) : null
@@ -3221,7 +3310,11 @@ export function pregateCheck(file, stage, roots, { exists = existsSync, readText
   const isImage = (p) => { const rel = safe(p); return !!rel && dirs.some((d) => size(join(d, rel)) > 0) }
   const listFile = roots[0] && join(roots[0], 'PREGATE-DOCS.md')
   const docsList = listFile && exists(listFile) ? parseDocsList(readText(listFile)) : null
-  return { problems: pregateProblems(text, { stage, readDoc, isImage, docsList }), noList: !docsList }
+  const problems = pregateProblems(text, { stage, readDoc, isImage, docsList })
+  const ownerFile = roots[0] && join(roots[0], 'OWNER-REGRESSIONS.md')   // #866: one known path, no walk of the mount; the CLI runs its cmd: rows, never this
+  const owner = ownerFile && exists(ownerFile) ? ownerRows(readText(ownerFile)) : null
+  if (owner) problems.push(...owner.problems.map((p) => `OWNER-REGRESSIONS.md: ${p}`), ...ownerRowProblems(text, owner, { stage, isFile: isImage }).map((p) => `rows: ${p}`))
+  return { problems, noList: !docsList, noRows: !owner }
 }
 // The hook: a hand-in of an Animator or a Character TD needs `Pre-gate: <stage> <path>` and a file with no problems at that stage.
 // Hand-in marks: a `Done:` post, a `Gate request:` line, a picture or video path, or an attachment. Only a message whose one mark is a Gate request may carry stage plan.

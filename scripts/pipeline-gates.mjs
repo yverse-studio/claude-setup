@@ -8,13 +8,14 @@
 //   previews <dir> [--fix]     point 7  thumb.jpg older than a final render in its folder
 //   intake <asset dir> --inventory <measure.json>   asset-intake: a downloaded asset is processed, not listed (licence, source, a row and preview per base of the body's _inventory)
 //   pregate <PREGATE.md> --stage plan|gate --root <project files folder> [--root <dir>]   #689  a builder's file that quotes the recipe and the old errors it read
+//   rows <OWNER-REGRESSIONS.md> [--run --root <dir>]   #866  the owner regression list: its shape, and with --run every cmd: row executed from --root (120 s each)
 //   cards <scene folder>       #630    one scene card path: a root copy or a v3/v4 conflict copy beside it is RED, every path named
 // Each prints OK or RED lines and exits 1 on any RED.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pregateCheck } from '../global/rule-guard.mjs'
+import { pregateCheck, ownerRows } from '../global/rule-guard.mjs'
 
 // A bold label (`**Adult use:** no`) closes its `**` after the colon: skip it, or the value reads "** no" (gate #483 r2, F1).
 const field = (text, label) => text.match(new RegExp(`^[ \\t>*-]*\\**${label}\\**:\\**[ \\t]*(.*)$`, 'im'))?.[1]?.trim() ?? null
@@ -185,7 +186,21 @@ export function refreshPreview(finalFile, exec = run) {
   return r.status === 0 ? { ok: true, thumb } : { ok: false, why: `ffmpeg exit ${r.status}` }
 }
 
+// #866 the cmd: rows of a list, run from root; a non-zero exit or a timeout is a problem that names the id. The CLI runs commands, the hook never does.
+const runShell = (command, cwd) => spawnSync(command, { shell: true, cwd, timeout: 120000, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+export function runOwnerRows(active, root, exec = runShell) {
+  const out = []
+  for (const r of active) {
+    if (r.kind !== 'cmd') continue
+    const command = r.check.replace(/^cmd:\s*/i, '').replace(/^`+|`+$/g, '').trim()
+    const x = exec(command, root)
+    if (x.status !== 0) out.push(`${r.id}: command failed (exit ${x.status ?? (x.error?.code ?? 'timeout')}): ${command.slice(0, 80)}`)
+  }
+  return out
+}
+
 function main([cmd, ...args]) {
+  const at = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
   const json = (f) => JSON.parse(readFileSync(f, 'utf8'))
   const jobs = {
     sheet: () => args.filter((a) => !a.startsWith('--')).flatMap((f) => sheetProblems(readFileSync(f, 'utf8'), dirname(f)).map((p) => `${basename(f)}: ${p}`)),
@@ -203,20 +218,33 @@ function main([cmd, ...args]) {
     },
     cards: () => sceneCardProblems(args[0]),
     pregate: () => {
-      const at = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
       const stage = at('--stage')[0], roots = at('--root').map((r) => resolve(r))
       if (!['plan', 'gate'].includes(stage)) return ['--stage plan|gate is needed']
       if (!roots.length) return ['--root <project files folder> is needed (the first root holds PREGATE-DOCS.md)']
-      const { problems, noList } = pregateCheck(resolve(args[0]), stage, roots)
-      if (!problems.length && noList) note = ' (no PREGATE-DOCS.md: the doc set was the builder\'s choice)'
+      const { problems, noList, noRows } = pregateCheck(resolve(args[0]), stage, roots)
+      const notes = [noList && 'no PREGATE-DOCS.md: the doc set was the builder\'s choice', noRows && 'no OWNER-REGRESSIONS.md'].filter(Boolean)
+      if (!problems.length && notes.length) note = ` (${notes.join('; ')})`
       return problems
+    },
+    rows: () => {
+      const f = resolve(args[0])
+      if (!existsSync(f)) return [`${f}: no such file`]
+      const list = ownerRows(readFileSync(f, 'utf8'))
+      const out = [...list.problems]
+      if (args.includes('--run')) {
+        const root = at('--root')[0]
+        if (!root) return [...out, '--root <dir> is needed with --run (the commands run from there)']
+        out.push(...runOwnerRows(list.active, resolve(root)))
+      }
+      if (!out.length) note = `: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}${args.includes('--run') ? `, ${list.active.filter((r) => r.kind === 'cmd').length} commands run` : ''}`   // only --run prints the commands count: a code report quotes that line
+      return out
     },
     previews: () => stalePreviews(args[0]).map((s) => {
       if (args.includes('--fix')) { const r = refreshPreview(s.final); return r.ok ? null : `${s.dir}: could not refresh thumb.jpg (${r.why})` }
       return `${s.dir}: thumb.jpg is older than ${s.finals.join(', ')} (run with --fix)`
     }).filter(Boolean),
   }
-  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate <file or dir> [--fix | --inventory <measure.json>] [--fix]'); return 2 }
+  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows <file or dir> [--fix | --inventory <measure.json>] [--fix]'); return 2 }
   let note = ''
   const problems = jobs[cmd]()
   for (const p of problems) console.log(`RED ${p}`)
