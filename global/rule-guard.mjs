@@ -1505,7 +1505,8 @@ export function buildHandInMissing(tool, input = {}, role = '', env = process.en
   if (!PREGATE_TOOLS.test(tool) || !BUILD_ROLES.test(String(role).trim())) return null
   const text = String(input.text ?? '')
   if (!DONE.test(text)) return null
-  const refs = Array.isArray(input.attached_outputs) ? input.attached_outputs.map((a) => String(a?.ref ?? '')).join('\n') : ''
+  // an attached link is a web address, never a build; only attached files are read, and a URL among them is dropped as in the text
+  const refs = Array.isArray(input.attached_outputs) ? input.attached_outputs.filter((a) => String(a?.kind ?? 'file') === 'file').map((a) => String(a?.ref ?? '')).filter((r) => !/^[a-z][\w+.-]*:\/\//i.test(r)).join('\n') : ''
   const CHECK_LINE = /^[\s>*_-]*Build check\**:\**[ \t*_`]*([^\s`*]+)/im
   // a web address is never a build (a *.vercel.app preview, a CI page with /builds/); a Build: line counts with an id or a path, not with a status word.
   // .zip .apk .dmg count anywhere; .exe and .app only as a path or an attachment, so a host (myproj.vercel.app) or a tool name (node.exe) is no build
