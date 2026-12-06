@@ -980,7 +980,50 @@ test('#867 G2.6: report types in a project whose list has an all eye row and a c
     q.put('plan.md', `Rows type: plan\nList: ${LIST_SHA}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n| OR-01 | open | |\n`)
     assert.match(q.comment(PASS('Owner rows: gate/x/plan.md')) ?? '', /OR-02.*no line/, 'a plan review that lacks a row line is refused')
     q.put('code.md', GREEN_CODE)
-    assert.match(q.comment(PASS('Pre-gate: gate gate/x/PREGATE.md\nOwner rows: gate/x/code.md')) ?? '', /pre-gate/i, 'a code report for a verdict that names a pre-gate file is refused')
+    assert.match(q.comment(PASS('Pre-gate: gate gate/x/PREGATE.md\nOwner rows: gate/x/code.md')) ?? '', /pre-gate file/i, 'a code report for a verdict that names a pre-gate file is refused')
     assert.equal(q.rounds(), 0)
   } finally { q.done() }
+})
+
+// #867 gate round 1 fixes: a pre-gate file keeps its own stage and type, a Rows type: report never stands in for it
+const PREGATE_OPEN = (extra = '') => `Type: hair\n${extra}List: ${LIST_SHA}\n## Owner rows\n| ID | Verdict | Evidence |\n|---|---|---|\n| OR-01 | open | |\n| OR-02 | open | |\n`
+test('#867 r1 F1: a pre-gate file cannot skip the gate stage by adding a Rows type: plan line', () => {
+  const p = orProject()
+  try {
+    p.put('PREGATE.md', PREGATE_OPEN('Rows type: plan\n'))
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/PREGATE.md')) ?? '', /OR-01.*open/)
+    assert.equal(p.rounds(), 0)
+  } finally { p.done() }
+})
+test('#867 r1 F2: a verdict that names a pre-gate file takes a pre-gate file, even when only one line names a Rows type: report', () => {
+  const p = orProject()
+  try {
+    p.put('code.md', GREEN_CODE)
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/code.md')) ?? '', /pre-gate file/i, 'Pre-gate: alone')
+    assert.match(p.comment(PASS('Pre-gate: gate gate/x/code.md\nOwner rows: gate/x/code.md')) ?? '', /pre-gate file/i, 'both lines, same file')
+    assert.equal(p.rounds(), 0)
+  } finally { p.done() }
+})
+test('#867 r1 F4: Pre-gate: plan <file> is read at stage plan, Pre-gate: gate at stage gate', () => {
+  const p = orProject()
+  try {
+    p.put('PREGATE.md', PREGATE_OPEN())
+    assert.equal(p.comment('Gate 5/5 (S, round 1)\nPre-gate: plan gate/x/PREGATE.md'), null)
+    assert.equal(p.rounds(), 1)
+    assert.match(p.comment('Gate 5/5 (S, round 2)\nPre-gate: gate gate/x/PREGATE.md') ?? '', /OR-01.*open/)
+  } finally { p.done() }
+})
+test('#867 r1 F7: a red list, a stale List: hash and an absolute path under the project files go through the counter', () => {
+  const bad = orProject(ROWS_LIST.replace('| active |\n| OR-02', '| bogus |\n| OR-02'))
+  try {
+    bad.put('rows.md', GREEN_CODE)
+    assert.match(bad.comment(PASS('Owner rows: gate/x/rows.md')) ?? '', /OWNER-REGRESSIONS\.md is red/)
+  } finally { bad.done() }
+  const p = orProject()
+  try {
+    p.put('stale.md', rowsBlock('| OR-01 | n/a: no picture in this result | |', `| OR-02 | pass | ${OK_LINE} |`, { list: 'deadbeef' }))
+    assert.match(p.comment(PASS('Owner rows: gate/x/stale.md')) ?? '', /older list/)
+    p.put('rows.md', GREEN_CODE)
+    assert.equal(p.comment(PASS(`Owner rows: ${join(p.proj, 'gate/x/rows.md')}`)), null, 'an absolute path below the root is fine')
+  } finally { p.done() }
 })

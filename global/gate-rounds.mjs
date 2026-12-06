@@ -203,7 +203,7 @@ export function cardProof(ref, calls) {
 // ---- #867 owner rows: a verdict that would be counted as a pass needs a green rows report when the project files hold OWNER-REGRESSIONS.md (gate.md, Owner regression rows).
 // `Owner rows: <path>` (or `Build check: <path>`, slice 4) names the report; a verdict that names a `Pre-gate:` file takes its rows from that file. The list is read from the first root only, as in pregateCheck.
 const ROWS_LINE = /^[ \t>*_-]*(?:Owner rows|Build check):[ \t*_`]*(\S+?)[ \t*_`]*$/im
-const PREGATE_LINE = /^[ \t>*_-]*Pre-gate:[ \t*_`]*(?:(?:plan|gate)\s+)?(\S+?)[ \t*_`]*$/im
+const PREGATE_LINE = /^[ \t>*_-]*Pre-gate:[ \t*_`]*(?:(plan|gate)\s+)?(\S+?)[ \t*_`]*$/im
 export function rowsProblem(body, env = process.env) {
   if (typeof rules.ownerRows !== 'function' || typeof rules.ownerRowProblems !== 'function') return null
   const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
@@ -213,21 +213,23 @@ export function rowsProblem(body, env = process.env) {
   if (list.problems.length) return `gate owner rows: OWNER-REGRESSIONS.md is red (${list.problems[0]}); fix the list first (gate.md, Owner regression rows).`
   const ask = 'a counted PASS in a project with OWNER-REGRESSIONS.md carries a line `Owner rows: <path>` naming a report whose `## Owner rows` block is green (`Rows type: code|plan|build`, or the pre-gate file; gate.md, Owner regression rows)'
   const text = String(body ?? '').replace(/`/g, '')
-  const named = text.match(ROWS_LINE)?.[1], pre = text.match(PREGATE_LINE)?.[1]
-  const path = named ?? pre
+  const named = text.match(ROWS_LINE)?.[1], pre = text.match(PREGATE_LINE)?.[2], preStage = text.match(PREGATE_LINE)?.[1]?.toLowerCase()
+  const path = pre ?? named
   if (!path) return `gate owner rows: no "Owner rows:" line, so this pass is not counted: ${ask}.`
   const rel = (p) => { p = p.replace(/\\/g, '/'); for (const r of roots) { const rr = r.replace(/\\/g, '/').replace(/\/$/, ''); if (p.startsWith(`${rr}/`)) return p.slice(rr.length + 1) } return p }
   const safe = (p) => { p = rel(p).replace(/^\.\//, ''); return p && !/^([a-z]:)?\//i.test(p) && !p.split('/').includes('..') ? p : null }
   const file = safe(path)
   if (!file) return `gate owner rows: ${path} is not a path below the project files; ${ask}.`
-  if (pre && named && safe(pre) !== file) return `gate owner rows: this verdict names the pre-gate file ${pre}, so its rows come from that file, not from ${named} (a "Rows type:" report is for a result with no pre-gate file; gate.md, Owner regression rows).`
+  if (pre && named && safe(named) !== file) return `gate owner rows: this verdict names the pre-gate file ${pre}, so its rows come from that file, not from ${named} (a "Rows type:" report is for a result with no pre-gate file; gate.md, Owner regression rows).`
   const at = roots.map((d) => join(d, file)).find((f) => existsSync(f))
   if (!at) return `gate owner rows: ${path} does not exist below the project files; ${ask}.`
   const report = read(at)
+  const ownType = (report.match(/^[ \t>*_-]*\**Type\**:\**[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
+  if (pre && !(rules.PREGATE_TYPES ?? []).includes(ownType)) return `gate owner rows: this verdict names the pre-gate file ${pre}, but that file has no pre-gate "Type:" line (${(rules.PREGATE_TYPES ?? []).join(', ')}); a "Rows type:" report cannot stand in for a pre-gate file (gate.md, Owner regression rows).`
   const type = (report.match(/^[ \t>*_-]*Rows type:[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
   const size = (p) => { try { return readFileSync(p).length } catch { return 0 } }
   const isFile = (p) => { const f = safe(p); return !!f && [...roots, join(at, '..')].some((d) => size(join(d, f)) > 0) }
-  const bad = rules.ownerRowProblems(report, list, { stage: type === 'plan' ? 'plan' : 'gate', isFile })
+  const bad = rules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', isFile }) // a pre-gate file is read at the stage the verdict names; a Rows type: plan report is plan level by its type
   return bad.length ? `gate owner rows: ${path} is red, first problem: ${bad[0]}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}. A pass is not counted until its rows block is green (gate.md, Owner regression rows).` : null
 }
 
