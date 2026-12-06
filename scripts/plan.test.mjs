@@ -145,3 +145,14 @@ test('#909 G4.1: a wait names its owner and its fallback ("none" needs a why); s
   assert.equal(setItem(q, 'M4', { fallback: 'x' }, '2026-11-16T10:00Z').items[3].waits_since, '2026-11-15T10:00Z', 'a later change keeps the start')
   assert.match(stand(q, Date.parse('2026-11-16T12:00Z')), /M4 [^;\n]*GPU, owner external, fallback cloud bpy, 26 h/)
 })
+
+test('#909 gate 1, fix 2: an old wait without owner or fallback blocks no write to another item; filling it stamps waits_since', () => {
+  const old = base() // a plan written before #909: its wait has no owner, fallback or start
+  for (const k of ['waits_owner', 'fallback', 'waits_since']) delete old.items[2][k]
+  assert.match(problems(old).join('\n'), /M3: wartet needs waits_owner/, 'check still names it')
+  assert.doesNotThrow(() => setItem(old, 'M2', { next: 'x' }, '2026-12-06T10:00Z'))
+  assert.throws(() => setItem(old, 'M2', { status: 'wartet', waits_on: 'x' }), /M2: wartet needs waits_owner/, 'a new wait still needs both')
+  const filled = setItem(old, 'M3', { waits_owner: 'yskills', fallback: 'none, his card' }, '2026-12-06T10:00Z')
+  assert.equal(filled.items.find((it) => it.id === 'M3').waits_since, '2026-12-06T10:00Z')
+  assert.deepEqual(problems(filled), [])
+})

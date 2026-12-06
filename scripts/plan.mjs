@@ -83,16 +83,18 @@ function depProblems(items) {
   return out
 }
 
-const valid = (plan) => { const p = problems(plan); if (p.length) throw new Error(p.join('\n')); return plan }
+// A write is refused only for a problem it adds: an old plan's problem stays a `check` line and blocks no other item (#909 gate 1).
+const valid = (plan, was) => { const had = new Set(was ? problems(was) : []); const p = problems(plan).filter((x) => !had.has(x)); if (p.length) throw new Error(p.join('\n')); return plan }
+const stamp = (it, date) => (it.status === 'wartet' && !it.waits_since ? { ...it, waits_since: date } : it) // a wait's start, set once
 
 export function setItem(plan, id, fields, date = today()) {
   if (!plan.items.some((it) => it.id === id)) throw new Error(`no item ${id}`)
-  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? { ...it, ...(fields.status === 'wartet' && it.status !== 'wartet' && { waits_since: date }), ...fields } : it)) })
+  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? stamp({ ...it, ...fields }, date) : it)) }, plan)
 }
 
 export function addItem(plan, fields, date = today()) {
   const next = Math.max(0, ...plan.items.map((it) => Number(String(it.id).slice(1)) || 0)) + 1
-  return valid({ ...plan, updated: date, items: [...plan.items, { id: `M${next}`, status: 'todo', ...(fields.status === 'wartet' && { waits_since: date }), ...fields }] })
+  return valid({ ...plan, updated: date, items: [...plan.items, stamp({ id: `M${next}`, status: 'todo', ...fields }, date)] }, plan)
 }
 
 // Ready: todo with every dep done, by id. global/card-render.mjs `ready` is the same rule for ISSUES.md (it cannot import this script: scripts/plan.test.mjs pins that both agree).
@@ -135,7 +137,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!existsSync(file)) throw new Error(`${file} is missing; start it with: plan.mjs init goal="<the goal>"`)
     const plan = JSON.parse(readFileSync(file, 'utf8')) // read right before the write: other threads write too
     if (cmd === 'set' && !rest[0]) throw new Error('set needs an item id, e.g. set M3 status=doing')
-    if (cmd === 'goal') write(valid({ ...plan, goal: rest.join(' '), updated: today() }))
+    if (cmd === 'goal') write(valid({ ...plan, goal: rest.join(' '), updated: today() }, plan))
     else if (cmd === 'check') { const p = problems(plan, { approval: hasApproval(dirname(resolve(file))) }); if (p.length) throw new Error(p.join('\n')); console.log(`${file}: ok, ${plan.items.length} items`) }
     else if (cmd === 'stand') console.log(stand(plan))
     else if (cmd === 'set') write(setItem(plan, rest[0], fieldsOf(rest.slice(1))))

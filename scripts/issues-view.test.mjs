@@ -225,7 +225,8 @@ test('#909 G4.2: the Waits body line fills owner and fallback, a waits label wit
   spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git'])
   const at = '2026-11-12T09:00:00Z'
   const list = [
-    { number: 1, title: 'Render', state: 'open', labels: [{ name: 'plan' }], updated_at: at, body: 'x\nWaits: laptop render · Owner: external · Fallback: cloud bpy\n' },
+    { number: 1, title: 'Render', state: 'open', labels: [{ name: 'plan' }], updated_at: at, body: 'x\nWaits: laptop render · Owner: external · Fallback: cloud bpy · Since: 2026-11-12T09:00Z\n' },
+    { number: 3, title: 'Card', state: 'open', labels: [{ name: 'plan' }], updated_at: '2026-11-13T08:59:00Z', body: 'Waits: his tap · Owner: yskills · Fallback: none, his call · Since: 2026-11-11T09:00Z' },
     { number: 2, title: 'Domain', state: 'open', labels: [{ name: 'plan' }, { name: 'waits' }], updated_at: at, body: 'no line' },
   ]
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in *state=closed*) echo '[]' ;; *) cat <<'EOF2'\n${JSON.stringify(list)}\nEOF2\n;; esac\n`); chmodSync(join(bin, 'gh'), 0o755)
@@ -234,8 +235,9 @@ test('#909 G4.2: the Waits body line fills owner and fallback, a waits label wit
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
   const waits = sec(r.stdout, 'Waits')
   assert.match(waits, /^- #1 Render \(waits on laptop render, owner external, fallback cloud bpy, 24 h\)$/m, r.stdout + r.stderr)
-  assert.match(waits, /^- #2 Domain \(waits on \?, owner \?, fallback \?, 24 h\)$/m)
-  assert.doesNotMatch(sec(r.stdout, 'Next'), /#[12] /, 'a wait is not ready')
+  assert.match(waits, /^- #2 Domain \(waits on \?, owner \?, fallback \?, age \?\)$/m, 'no Since: no age claimed')
+  assert.match(waits, /^- #3 Card \(waits on his tap, owner yskills, fallback none, his call, 48 h\)$/m, 'a comment a minute ago does not reset the age (gate 1, fix 1)')
+  assert.doesNotMatch(sec(r.stdout, 'Next'), /#[123] /, 'a wait is not ready')
   const md = renderIssues({ repo: 'PLAN.json', now: NOW, issues: [{ number: 'M5', title: 'Item', state: 'open', status: 'wartet', waits: 'his hands', who: 'yskills', fb: 'none, his card', since: '2026-11-11T09:00Z' }] })
   assert.match(sec(md, 'Waits'), /M5 Item \(waits on his hands, owner yskills, fallback none, his card, 48 h\)/)
 })

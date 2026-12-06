@@ -19,7 +19,7 @@ Loop reader for <project> (<owner/repo>). Read-only, one turn, no code changes.
    in claude-setup docs/WORKFLOW.md) and one per feedback batch (Project Manager decides: slice,
    answer or close), and one `Programmer · setup #<number>` thread per `loop:setup` issue,
    which fixes claude-setup through the gate (operator SKILL.md, Setup loop); each thread comments "Thread: <link>" on its issue and closes it at merge.
-4. Waits (#909): read `## Waits` of /mnt/project-files/claude-setup/ISSUES.md (no folder: the open `plan` issues with a `Waits:` line or the `waits` label). Each wait aged 24 h or more joins the step 3 message as "Wait #<n> <what>, owner <who>, age <h> h, fallback <what>"; the coordinator posts ONE chat line per wait. Nothing new (no issue without a "Thread:" comment, no red run, no such wait): end the turn with no message. Never open, edit or close issues yourself.
+4. Waits (#909): read `## Waits` of /mnt/project-files/claude-setup/ISSUES.md (no folder: the open `plan` issues with a `Waits: <what> · Owner: <who> · Fallback: <what> · Since: <date>` line or the `waits` label; age ? = no `Since:`). Each wait aged 24 h or more or age ? joins the step 3 message as "Wait #<n> <what>, owner <who>, age <h> h, fallback <what>"; the coordinator posts ONE chat line per wait. Nothing new (no issue without a "Thread:" comment, no red run, no such wait): end the turn with no message. Never open, edit or close issues yourself.
 ```
 
 ## Weekly repo audit: lessons step
