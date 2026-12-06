@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { planProblems, lockProblems, expensiveJob, jobGateProblem } from './prior-art.mjs'
 
@@ -127,19 +127,60 @@ test('expensive: every Blender job and any job marked --expensive, unless --chea
 test('the runner check names every missing piece and reads the files', () => {
   const plan = join(dir, 'PLAN.md'), lock = join(dir, 'LOCK.md')
   writeFileSync(plan, PLAN); writeFileSync(lock, LOCK)
+  const planPg = join(dir, 'PLAN-PG.md'); writeFileSync(planPg, `${PLAN}\nPre-gate: gate/bikini/PREGATE.md\n`)
+  const green = () => ({ problems: [] })
   const blend = ['blender.exe', '-b', 'x.blend', '-a']
   assert.match(jobGateProblem(blend, {}), /--plan.*--lock.*--cheap/s)
-  assert.match(jobGateProblem(blend, { plan }), /--lock/)
-  assert.equal(jobGateProblem(blend, { plan, lock }), null)
+  assert.match(jobGateProblem(blend, { plan: planPg }), /--lock/)
+  assert.equal(jobGateProblem(blend, { plan: planPg, lock, root: dir }, { pregate: green }), null)
   assert.match(jobGateProblem(blend, { plan: join(dir, 'nope.md'), lock }), /nope\.md.*not found/)
   writeFileSync(join(dir, 'BAD.md'), '# Plan\n')
   assert.match(jobGateProblem(blend, { plan: join(dir, 'BAD.md'), lock }), /Prior art/)
   assert.equal(jobGateProblem(['node', '-e', '0'], {}), null, 'a cheap non-Blender job needs nothing')
   writeFileSync(join(dir, 'RED-LOCK.md'), LOCK.replace('PASS', 'FAIL'))
-  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'RED-LOCK.md') }), /RED-LOCK\.md is red: no `Lock: PASS`/)
-  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'gone-LOCK.md') }), /gone-LOCK\.md not found/)
+  assert.match(jobGateProblem(blend, { plan: planPg, lock: join(dir, 'RED-LOCK.md'), root: dir }, { pregate: green }), /RED-LOCK\.md is red: no `Lock: PASS`/)
+  assert.match(jobGateProblem(blend, { plan: planPg, lock: join(dir, 'gone-LOCK.md'), root: dir }, { pregate: green }), /gone-LOCK\.md not found/)
   writeFileSync(join(dir, 'sub-LOCK.md'), LOCK.replace('ref.png', 'missing-ref.png'))
-  assert.match(jobGateProblem(blend, { plan, lock: join(dir, 'sub-LOCK.md') }), /Reference: missing-ref\.png not found/)
+  assert.match(jobGateProblem(blend, { plan: planPg, lock: join(dir, 'sub-LOCK.md'), root: dir }, { pregate: green }), /Reference: missing-ref\.png not found/)
+})
+
+test('#871 G6.1: a green plan and lock without a Pre-gate: line is blocked and the line is named', () => {
+  const plan = join(dir, 'PLAN.md'), lock = join(dir, 'LOCK.md')
+  const r = jobGateProblem(['blender.exe', '-b'], { plan, lock, root: dir }, { pregate: () => { throw new Error('not reached') } })
+  assert.match(r, /Pre-gate: <path>/)
+  assert.match(r, /PREGATE-DOCS\.md/, 'the text says where the file and the list lie')
+  writeFileSync(join(dir, 'PLAN-EMPTY.md'), `${PLAN}\nPre-gate: <path>\n`)
+  assert.match(jobGateProblem(['blender.exe', '-b'], { plan: join(dir, 'PLAN-EMPTY.md'), lock, root: dir }, { pregate: () => ({ problems: [] }) }), /Pre-gate: <path>/, 'a template slot is no path')
+})
+test('#871 G6.2: a red pre-gate file blocks with its first problem, at stage plan, with the roots', () => {
+  const plan = join(dir, 'PLAN-PG.md'), lock = join(dir, 'LOCK.md')
+  const seen = []
+  const red = (...a) => { seen.push(a); return { problems: ['rows: OR-01: no line', 'second'] } }
+  const r = jobGateProblem(['blender.exe', '-b'], { plan, lock, root: dir }, { pregate: red })
+  assert.match(r, /PREGATE\.md is red: rows: OR-01: no line/)
+  assert.doesNotMatch(r, /second/)
+  assert.equal(seen[0][1], 'plan')
+  assert.deepEqual(seen[0][2], [resolve(dir)])
+  assert.ok(seen[0][0].endsWith('PREGATE.md'))
+})
+test('#871 G6.2: a pre-gate file that does not exist is red with the real check, no root is its own refusal', () => {
+  const plan = join(dir, 'PLAN-PG.md'), lock = join(dir, 'LOCK.md')
+  assert.match(jobGateProblem(['blender.exe', '-b'], { plan, lock, root: dir }), /no such file/)
+  const keep = process.env.CLAUDE_SETUP_PROJECT_FILES
+  delete process.env.CLAUDE_SETUP_PROJECT_FILES
+  try { assert.match(jobGateProblem(['blender.exe', '-b'], { plan, lock }, { pregate: () => ({ problems: [] }) }), /--root/) } finally { if (keep !== undefined) process.env.CLAUDE_SETUP_PROJECT_FILES = keep }
+  process.env.CLAUDE_SETUP_PROJECT_FILES = dir
+  try { assert.equal(jobGateProblem(['blender.exe', '-b'], { plan, lock }, { pregate: () => ({ problems: [] }) }), null, 'the env var is the root when --root is not given') } finally { if (keep === undefined) delete process.env.CLAUDE_SETUP_PROJECT_FILES; else process.env.CLAUDE_SETUP_PROJECT_FILES = keep }
+})
+test('#871 G6.4: --cheap needs no pre-gate file', () => {
+  assert.equal(jobGateProblem(['blender.exe', '-b'], { cheap: 'check strip' }), null)
+})
+test('#871 G6.5: laptop-job takes --root and render-queue passes it on', async () => {
+  const { parseArgs } = await import('./laptop-job.mjs')
+  assert.equal(parseArgs(['--root', 'C:\\pf', '--', 'x']).opt.root, 'C:\\pf')
+  const { jobArgs } = await import('./render-queue.mjs')
+  const a = jobArgs({ name: 'n', cmd: ['blender.exe', '-b'], plan: 'P.md', lock: 'L.md', root: 'R', expensive: true })
+  assert.deepEqual(a.slice(a.indexOf('--plan'), a.indexOf('--')), ['--plan', 'P.md', '--lock', 'L.md', '--root', 'R', '--expensive'])
 })
 
 const cli = fileURLToPath(new URL('./prior-art.mjs', import.meta.url))
@@ -160,9 +201,22 @@ test('laptop-job refuses an expensive job with no plan or lock before it starts 
   assert.match(r.stdout.trim().split('\n').at(-1), /^JOB BLOCKED job: .*--plan/)
   assert.doesNotMatch(r.stdout, /ran/)
 })
-test('laptop-job runs an expensive job with a green plan and lock, and a --cheap job with its reason on the record', () => {
-  const ok = runJob(['--expensive', '--plan', join(dir, 'PLAN.md'), '--lock', join(dir, 'LOCK.md')], 'node', '-e', 'console.log(1)')
+test('laptop-job runs an expensive job with a green plan, lock and pre-gate file, and a --cheap job with its reason on the record', () => {
+  const root = join(dir, 'pf')
+  mkdirSync(join(root, 'docs'), { recursive: true }); mkdirSync(join(root, 'gate'), { recursive: true })
+  writeFileSync(join(root, 'docs', 'recipe.md'), 'Passed recipe: the fitted shell route scored 4.9 on the bikini.\n')
+  writeFileSync(join(root, 'gate', 'PREGATE.md'), ['# PREGATE: x', 'Type: garment', 'Docs: docs/recipe.md', '## Recipe', '| Source | Quote | Passed as | Use |', '|---|---|---|---|', '| docs/recipe.md | the fitted shell route scored 4.9 | bikini 4.9 | same |', '## Pitfalls', '| # | Source | Quote | Checked by | OK |', '|---|---|---|---|---|', ...[1, 2, 3, 4, 5].map((n) => `| ${n} | none, searched docs/recipe.md | | | |`)].join('\n'))
+  writeFileSync(join(dir, 'PLAN-RUN.md'), `${PLAN}\nPre-gate: gate/PREGATE.md\n`)
+  const flags = ['--expensive', '--plan', join(dir, 'PLAN-RUN.md'), '--lock', join(dir, 'LOCK.md')]
+  const blocked = runJob(flags, 'node', '-e', 'console.log(1)')
+  assert.equal(blocked.status, 2)
+  assert.match(blocked.stdout, /JOB BLOCKED job: .*--root/)
+  const ok = runJob([...flags, '--root', root], 'node', '-e', 'console.log(1)')
   assert.equal(ok.status, 0, ok.stdout)
+  writeFileSync(join(root, 'gate', 'PREGATE.md'), 'Type: garment\n')
+  const red = runJob([...flags, '--root', root], 'node', '-e', 'console.log(1)')
+  assert.equal(red.status, 2)
+  assert.match(red.stdout, /JOB BLOCKED job: pre-gate file gate\/PREGATE\.md is red/)
   const cheap = runJob(['--expensive', '--cheap', 'one test frame'], 'node', '-e', 'console.log(1)')
   assert.equal(cheap.status, 0)
   assert.match(cheap.stdout, /^CHEAP job: one test frame/m)

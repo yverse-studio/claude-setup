@@ -27,7 +27,7 @@ export function parseArgs(argv) {
   const cut = argv.indexOf('--')
   const flags = cut < 0 ? argv : argv.slice(0, cut)
   const cmd = cut < 0 ? [] : argv.slice(cut + 1)
-  const opt = { name: 'job', timeoutMin: 60, idleMin: 15, gpuMaxUsedMb: 1500, gpu: true, queueMin: 180, heartbeatMin: 10, progressFile: null, noProgress: null, ramGb: null, plan: null, lock: null, cheap: null, expensive: false }
+  const opt = { name: 'job', timeoutMin: 60, idleMin: 15, gpuMaxUsedMb: 1500, gpu: true, queueMin: 180, heartbeatMin: 10, progressFile: null, noProgress: null, ramGb: null, plan: null, lock: null, root: null, cheap: null, expensive: false }
   for (let i = 0; i < flags.length; i++) {
     const f = flags[i]
     if (f === '--no-gpu') opt.gpu = false
@@ -42,6 +42,7 @@ export function parseArgs(argv) {
     else if (f === '--ram-gb') opt.ramGb = Number(flags[++i])
     else if (f === '--plan') opt.plan = flags[++i]
     else if (f === '--lock') opt.lock = flags[++i]
+    else if (f === '--root') opt.root = flags[++i]
     else if (f === '--cheap') opt.cheap = flags[++i]
     else if (f === '--expensive') opt.expensive = true
   }
