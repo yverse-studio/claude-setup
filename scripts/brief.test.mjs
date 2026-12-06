@@ -14,7 +14,7 @@ const SONNET = teams.match(/Sonnet \((claude-[\w.-]+)\)/)[1]
 const FABLE = teams.match(/Fable \((claude-[\w.-]+)\)/)[1]
 const OPUS = teams.match(/Opus \((claude-[\w.-]+)\)/)[1]
 const START = 'mcp__hearthbot__start_thread'
-const FULL = '\nGate: Reviewer thread before owner\nItem: M30\nPlan: docs/plans/x.md\nAcceptance: node --test passes\nModel: claude-x-1\nThreads: list_threads checked, none open on this topic\nPrior art: none, because a test brief\nSkills: x\nDone when: node --test passes\nStop when: two rounds\nStart: read MEMORY.md first, then CLAUDE.md'
+const FULL = '\nGate: Reviewer thread before owner\nItem: M30\nPlan: #714\nAcceptance: node --test passes\nModel: claude-x-1\nThreads: list_threads checked, none open on this topic\nPrior art: none, because a test brief\nSkills: x\nDone when: node --test passes\nStop when: two rounds\nStart: read MEMORY.md first, then CLAUDE.md'
 
 // The gap #453 left: team-guard checked the kit but never the role name.
 test('team-guard blocks a Role that is neither none nor a Roster name, and says which names exist', () => {
@@ -225,7 +225,7 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
       const filled = block.split('\n').filter((l) => !/^(Target image|Source|Topic):/.test(l) && (size === 'L' || !/^Tester:/.test(l)))
         .map((l) => l.replace(/^Sheet: .*/, 'Sheet: n/a this slice is no body, face or outfit job').replace(/^Level: .*/, 'Level: n/a fixture slice, no play or look change').replace(/Size: <[^>]+>/, `Size: ${size}`).replace(/Kit: <[^>]+>/, `Kit: ${kit}`)
           .replace(/^Model: .*/, `Model: ${model}`).replace(/^Gate: .*/, 'Gate: Reviewer · x before owner')
-          .replace(/<[^>\n]+>/g, (m) => (/PLAN\.json/.test(m) ? 'M30' : /^<sources/.test(m) ? 'obra/superpowers' : /^<the project's proven list/.test(m) ? 'the project proven list, copies the Saki outfits fit' : 'something concrete for this task'))).join('\n')
+          .replace(/<[^>\n]+>/g, (m) => (/PLAN\.json/.test(m) ? 'M30' : /^<plan file/.test(m) ? '#714' : /^<sources/.test(m) ? 'obra/superpowers' : /^<the project's proven list/.test(m) ? 'the project proven list, copies the Saki outfits fit' : 'something concrete for this task'))).join('\n')
       const out = decide(START, { brief: filled, title: `${role} · x`, model }, [], [], teams)
       assert.equal(out.block, undefined, `${role} at ${size}: ${out.block}`)
     }

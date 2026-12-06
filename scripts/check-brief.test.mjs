@@ -14,7 +14,7 @@ const run = (args, input) => spawnSync(process.execPath, [script, 'check', ...ar
 const teams = readFileSync(join(fileURLToPath(import.meta.url), '..', '..', 'docs/TEAMS.md'), 'utf8')
 const opusId = teams.match(/Opus \((claude-[\w.-]+)\)/)[1]
 const dir = mkdtempSync(join(tmpdir(), 'check-brief-'))
-const BAD = ['Role: Character TD · Kit: references · Size: L', 'Item: new', 'Plan: p.md', 'Acceptance: ok', 'Model: opus', 'Skills: blender-body', 'Done when: x', 'Stop when: 3', 'Start: read MEMORY.md first', 'Threads: none open on this topic'].join('\n')
+const BAD = ['Role: Character TD · Kit: references · Size: L', 'Item: new', 'Plan: #714', 'Acceptance: ok', 'Model: opus', 'Skills: blender-body', 'Done when: x', 'Stop when: 3', 'Start: read MEMORY.md first', 'Threads: none open on this topic'].join('\n')
 
 test('a bad brief: every problem on its own line in one run, exit 1, and the exact model id of the role', () => {
   const file = join(dir, 'bad.md')
@@ -47,7 +47,7 @@ test('a brief the generator built passes, from a file and from stdin; a role tha
 test('every rendered briefs/<role>.md template, filled in, passes the start check on each of its kits', async () => {
   const { renderBrief } = await import('../global/card-render.mjs')
   const { rosterNames } = await import('../global/team-guard.mjs')
-  const FILL = { Model: null, Skills: null, Item: 'Item: M50', Plan: 'Plan: p.md', Acceptance: 'Acceptance: the test passes', Threads: 'Threads: list_threads checked, none open on this topic',
+  const FILL = { Model: null, Skills: null, Item: 'Item: M50', Plan: 'Plan: #714', Acceptance: 'Acceptance: the test passes', Threads: 'Threads: list_threads checked, none open on this topic',
     'Prior art': 'Prior art: obra/superpowers -> adapt, because the skill exists', Sheet: 'Sheet: n/a no body, face or outfit job here, a script only', Gate: 'Gate: Reviewer · x before owner',
     Researcher: 'Researcher: Opus subagent', 'Pre-gate': 'Pre-gate: gate/x/PREGATE.md', Tester: 'Tester: Tester · app', Level: 'Level: research research/x.md · plan plans/x-PLAN.md · design design/x.md', 'Done when': 'Done when: node --test', 'Stop when': 'Stop when: 3 rounds', Start: 'Start: read MEMORY.md first' }
   let checked = 0
