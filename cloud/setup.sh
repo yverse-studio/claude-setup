@@ -370,7 +370,18 @@ function fetchAll(dir, files, url, seconds, parallel = false) {
 }
 // The pre-push hook rides the guard download: git skips a hook without the exec bit and says nothing (S10).
 const PREPUSH = 'git-hooks/pre-push'
-const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH ? `${RAW}global/${f}` : RAW + f)
+const SET = 'guards.json' // #922: hashes of one commit's guards; they install with it or not at all (raw URLs are cached apart for 300 s, so one download can mix commits)
+const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH || f === SET ? `${RAW}global/${f}` : RAW + f)
+export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/g, '')).digest('hex').slice(0, 12)
+export const guardSetManifest = (read) => Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(read(f))]))
+export function vetSet(fetched) {
+  const by = new Map(fetched.map((e) => [e.f, e]))
+  let want = {}
+  try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) ?? {} } catch { /* no manifest */ }
+  // every guard passes its own checks here too, before any of them is renamed: one that fails after the others moved would leave a mixed set
+  const whole = GUARD_FILES.every((f) => { const t = by.get(f)?.got && text(by.get(f).tmp); return t && setHash(t) === want[f] && t.startsWith('#!/usr/bin/env node') && parses(by.get(f).tmp) })
+  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : e))
+}
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
 const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
 export const roleFiles = (dir) => [...new Set([...text(join(dir, 'docs', 'TEAMS.md')).matchAll(ROLE_LINK)].map((m) => m[1]).filter((f) => !BOOT_FILES.includes(f))), GATE_FILE]
@@ -385,12 +396,12 @@ export function refresh(dir, only = null) {
   const guards = GUARD_FILES.filter((f) => !only || only.includes(f)) // a guard missing on disk is fetched too: an image pasted before a guard existed never had it (2026-11-12)
   const boot = only ? [] : get(BOOT_FILES, (f) => RAW + f, 2.5)
   if (boot.length) install(dir, boot) // TEAMS.md first: it names the playbooks of the last download
-  const fresh = get([...guards, ...(only ? [] : [PREPUSH])], guardUrl, 1.5)
-  install(dir, [...fresh, ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
+  const fresh = get([...guards, ...(only ? [] : [SET, PREPUSH])], guardUrl, 1.5)
+  install(dir, [...(only ? fresh : vetSet(fresh)), ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
 }
 function install(dir, fetched) {
-  for (const { f, tmp, got, ok } of fetched) {
-    const whole = got && (f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
+  for (const { f, tmp, got, ok, vetted } of fetched) {
+    const whole = got && (vetted || f === SET ? true : f === PREPUSH ? ok && text(tmp).startsWith('#!/bin/sh') : f.endsWith('.mjs') ? text(tmp).startsWith('#!/usr/bin/env node') && parses(tmp) : ok && (f !== 'CLAUDE.md' || text(tmp).includes(MARK)))
     if (whole) { renameSync(tmp, join(dir, f)); if (f === PREPUSH) chmodSync(join(dir, f), 0o755) }
     else rmSync(tmp, { force: true })
   }
@@ -414,7 +425,10 @@ export function guardVersion(dir) {
   const hash = createHash('sha256')
   for (const f of have) hash.update(`${f}\0${text(join(dir, f))}`)
   const missing = GUARD_FILES.filter((f) => !have.includes(f))
-  return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
+  let set = {}
+  try { set = JSON.parse(text(join(dir, SET)) || '{}') ?? {} } catch { /* unreadable manifest */ }
+  const off = Object.keys(set).length ? have.filter((f) => setHash(text(join(dir, f))) !== set[f]) : []
+  return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${off.length ? `, MIXED install: ${off.join(', ')} differ from guards.json: tell the coordinator` : ''}${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
 }
 
 export const modelFile = (session) => join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)
@@ -1857,7 +1871,7 @@ export function refreshCard(base, out = projectFolder()) {
 }
 
 // ---- #906: a thread's post_message hook renders ISSUES.md, the one live view (the chat has no hooks).
-// ready: status todo, every dep closed (one not in the list counts as closed); deps a list or comma string; by number.
+// ready: status todo, every dep closed (one not in the list counts as closed); deps a list or string; by number.
 const OVER = /^(done|drop)$/, num = (i) => parseInt(String(i.id).replace(/\D/g, ''), 10)
 export const ready = (items) => {
   const open = new Set(items.filter((i) => !OVER.test(i.status)).map((i) => String(i.id)))
@@ -1902,7 +1916,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every start is counted (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json`; one writer per file.
-// Outcomes: clean, repaired, refused, wrong-model (restart), duplicate (reserved), typed (#872: no Template stamp).
+// Outcomes: clean, repaired, refused, wrong-model (restart), duplicate, typed (#872: no Template stamp).
 export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's and the model check's text.
@@ -3793,9 +3807,9 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
 }
 // The start proof of a thread names the guard version it runs and any guard file that is missing (plan M47); it first installs
 // what this team-guard lists and the disk lacks (M47 follow-up).
-async function guardLine() {
+export async function guardLine() {
   const dir = dirname(fileURLToPath(import.meta.url))
-  try { const team = await import(new URL('./team-guard.mjs', import.meta.url)); team.fillMissing?.(dir); return team.guardVersion(dir) } catch { return '' } // a curl, but only when a guard or boot file is missing (an old image); a complete install never fetches
+  try { const team = await import(new URL('./team-guard.mjs', import.meta.url)); team.fillMissing?.(dir); const line = team.guardVersion(dir); return team.guardSetManifest ? line : line.replace(/\)\.$/, ', MIXED install: team-guard.mjs is older than rule-guard.mjs, it refreshes at the next start).') } catch { return '' } // a curl, but only when a guard or boot file is missing (an old image); a complete install never fetches
 }
 // M50 slice B: a thread's start rewrites its project's rulebook folder (card, rules index, ROSTER.md, briefs/) when the card is missing or stale, so no
 // project depends on a hand-started "Setup-Karte einrichten" thread; the line is the start receipt a running coordinator reads. Never stops the start.
