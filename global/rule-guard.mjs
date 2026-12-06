@@ -412,7 +412,7 @@ function loadItem(ref, cwd, env) {
 export function planIssues(cwd) {
   deadline = Date.now() + 1500
   const repo = originRepo(cwd)
-  if (!repo) return null
+  if (!repo) return { repo: '', issues: [] }
   const get = (path) => {
     for (const [cmd, args] of [['gh', ['api', path]], ['curl', ['-fsS', '--max-time', '0.8', `https://api.github.com/${path}`]]]) {
       const t = cmd === 'gh' ? left(1100) : left(800)
@@ -430,7 +430,7 @@ export function planIssues(cwd) {
   const since = new Date(Date.now() - 86_400_000).toISOString()
   const closedGot = get(`repos/${repo}/issues?labels=plan&state=closed&per_page=100&since=${since}`)
   const closed = closedGot ?? []
-  const map = (i) => ({ number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at })
+  const map = (i) => ({ number: i.number, title: String(i.title ?? ''), state: i.state, labels: (i.labels ?? []).map((l) => l.name ?? l), updated: i.updated_at, closed: i.closed_at, deps: (i.body?.match(/^Depends on:.*$/im)?.[0].match(/#\d+/g) ?? []).join(', '), brief: /^## Brief\b/m.test(i.body ?? ''), milestone: i.milestone && { title: i.milestone.title, open: i.milestone.open_issues, closed: i.milestone.closed_issues } })
   return { repo, truncated: open.length >= 100, closedMissing: closedGot === null, issues: [...open, ...closed].filter((i) => !i.pull_request).map(map) }
 }
 async function itemContext(brief, cwd, session) {
@@ -487,7 +487,7 @@ export const templateFor = (guard, role, size = 'M', found = '', bare = false) =
   const mine = (f) => { const x = first(f.key.replace(/\W/g, '\\$&')); return x?.value && !/^<[^>\n]*>$/.test(x.value) ? `${f.key}: ${x.value}` : null }
   const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
   const rounds = found ? lines.map((l) => splitLine(l, 'Round|Asset|Picture card|Topic')).filter(Boolean).map((x) => `${x.key}: ${x.value}`) : []
-  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES?.[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
@@ -543,7 +543,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const gone = sorted.judgment.length + sorted.recoverable.length + sorted.derived.length
   const notCopied = gone >= 3 && role?.name ? ` ${gone} of this role's template lines are missing: this brief was not copied from briefs/${role.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md.` : ''
   // #872: a line `Template: <role> <hash8>` with a hash of TEMPLATE_HASHES is rendered; any other brief is typed.
-  const typed = !!role?.row && !guard.TEMPLATE_HASHES.includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
+  const typed = !!role?.row && !(guard.TEMPLATE_HASHES ?? []).includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
   if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], typed ? brief : '')}${notCopied ? `\n${notCopied.trim()}` : ''}`
   // Nothing the coordinator must decide is missing: the thread closes the rest itself and says so in its first checklist line.
   const mine = [...sorted.derived, ...sorted.recoverable]
@@ -1841,7 +1841,7 @@ export async function countStart({ session, brief, checkNow, modelNote, guard, c
     const plain = stampView(brief).replace(/[*_`]/g, '')
     const field = (re) => plain.match(re)?.[1]?.trim() ?? ''
     const project = brief.match(/<project\b[^>]*\bname=\\?"([^"\\]+)/)?.[1] ?? brief.match(/<project\b[^>]*\bid=\\?"([^"\\]+)/)?.[1] ?? ''
-    logStart({ session, project, role: field(/\bRole:[ \t]*([^·|\n]+)/i), kit: field(/\bKit:[ \t]*([\w-]+)/i), size: field(/\bSize:[ \t]*([SML])\b/i), guard: guard.match(/Guards in this session: (\w+)/)?.[1] ?? '', card: card.match(/Card refreshed (\w+)/)?.[1] ?? (existsSync(join(base, 'docs', 'TEAMS.md')) ? cardHash(base) : ''), ...(ms ? { ms } : {}), ...startOutcome(checkNow, modelNote) })
+    logStart({ session, project, role: field(/\bRole:[ \t]*([^·|\n]+)/i), kit: field(/\bKit:[ \t]*([\w-]+)/i), size: field(/\bSize:[ \t]*([SML])\b/i), item: field(/\bItem:[ \t]*(?:issue )?(#\d+)/i), guard: guard.match(/Guards in this session: (\w+)/)?.[1] ?? '', card: card.match(/Card refreshed (\w+)/)?.[1] ?? (existsSync(join(base, 'docs', 'TEAMS.md')) ? cardHash(base) : ''), ...(ms ? { ms } : {}), ...startOutcome(checkNow, modelNote) })
   } catch { /* counting is never a reason to stop a start */ }
 }
 async function countRelay(session) {

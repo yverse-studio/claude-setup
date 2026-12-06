@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { problems, setItem, addItem, stand, hasApproval } from './plan.mjs'
+import { problems, setItem, addItem, stand, hasApproval, ready } from './plan.mjs'
+import { ready as viewReady } from '../global/card-render.mjs'
 
 const base = () => ({ goal: 'Ship X', updated: '2026-11-12', items: [
   { id: 'M1', title: 'Checkout', status: 'done', owner: 'Programmer · checkout', evidence: 'https://github.com/o/r/pull/14' },
@@ -121,4 +122,12 @@ test('#703: with an approval/INDEX.md in the plan\'s folder tree a doing item ne
   assert.match(run(), /^exit 1 plan: M2: doing needs target_image/)
   assert.equal(hasApproval(dir), true); assert.equal(hasApproval(join(dir, 'lib')), false)
   execFileSync('node', [new URL('./plan.mjs', import.meta.url).pathname, 'set', 'M4', 'status=doing', '--file', file], { stdio: 'pipe' }) // a write is never blocked by it: one open item must not lock the plan
+})
+
+test('#906 G1.1: ready = todo with every dep done; a dep open, wartet and doing are not ready; ordered by id', () => {
+  const it = (id, status, deps) => ({ id, title: id, status, deps })
+  const items = [it('M10', 'todo'), it('M2', 'todo', 'M3'), it('M3', 'doing'), it('M4', 'wartet'), it('M5', 'todo', 'M1'), it('M1', 'done'), it('M6', 'todo', 'M1, M4'), it('M9', 'todo')]
+  const got = ready(items)
+  assert.deepEqual(got.map((x) => x.id), ['M5', 'M9', 'M10'])
+  assert.deepEqual(viewReady(items).map((x) => x.id), ['M5', 'M9', 'M10'], 'the ISSUES.md view uses the same rule')
 })
