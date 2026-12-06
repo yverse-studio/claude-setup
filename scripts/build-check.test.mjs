@@ -144,7 +144,7 @@ test('G4.6 a build hand-in from a builder or Playtester needs a green Build chec
     assert.equal(call('Done: https://expo.dev/accounts/a/projects/b/builds/abc'), null, 'a /builds/ URL is no build folder')
     assert.equal(call('Done: PR https://github.com/a/b/pull/3\nBuild: green, tests 40/40'), null, 'a Build: status word is no build')
     assert.match(call('**Done:** game.zip is ready'), /Build check:/, 'a bold Done: is a hand-in too')
-    assert.match(call('Done: shipped\nBuild: C:\\Studio\\out\\game'), /Build check:/, 'a Build: path counts')
+    assert.match(call('Done: shipped\nBuild: out\\game'), /Build check:/, 'a Build: path counts')
     assert.equal(call(`Done: the build is ready\nBuild: ${p.id}`, 'Reviewer'), null, 'a Reviewer is not checked here (slice 2 holds)')
     assert.equal(call(`working on it, Build: ${p.id}`), null, 'only Done: is a hand-in')
     assert.equal(buildHandInMissing('Bash', { command: 'echo Done: game.zip' }, 'Programmer', env), null)
