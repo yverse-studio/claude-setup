@@ -456,9 +456,12 @@ export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
 // The template a refusal carries, so the coordinator needs no file: the stamp with the role filled in, then one line per applicable row of BRIEF_FIELDS.
-export const templateFor = (guard, role, size = 'M') => {
-  const plain = `Role: ${role} · Kit: <kit> · Size: ${size}`
-  return [`Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => f.tpl)].join('\n')
+export const templateFor = (guard, role, size = 'M', found = '') => {
+  const own = found.match(/^[ \t>-]*(Role:[ \t]*[^\n]*Kit:[^\n]*Size:[^\n]*)$/im)?.[1].trim() // the brief's own stamp line, when it has one
+  const plain = own ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
+  // #872: a typed brief's lock carries the block with the values the brief did have, so one copy answers it; the first line is the template stamp.
+  const mine = (f) => found.match(new RegExp(`^[ \\t>-]*${f.key.replace(/\W/g, '\\$&')}:[ \\t]*[^<\\s][^\\n]*$`, 'im'))?.[0].replace(/^[ \t>-]+/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work') // one text per gap: the refusal's numbering and cut marks never appear inside a found value
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, own ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || f.tpl)].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
@@ -513,7 +516,9 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   // #712: three or more template lines gone means the brief was not copied from briefs/<role>.md; the sentence goes last so startOutcome's reasons stay one text per field.
   const gone = sorted.judgment.length + sorted.recoverable.length + sorted.derived.length
   const notCopied = gone >= 3 && role?.name ? ` ${gone} of this role's template lines are missing: this brief was not copied from briefs/${role.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md.` : ''
-  if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1])}${notCopied ? `\n${notCopied.trim()}` : ''}`
+  // #872: a brief is rendered when its first block line is `Template: <role> <hash8>` with a hash of TEMPLATE_HASHES (the current or the previous one); any other brief is typed.
+  const typed = !!role?.row && !guard.TEMPLATE_HASHES.includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
+  if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], typed ? brief : '')}${notCopied ? `\n${notCopied.trim()}` : ''}`
   // Nothing the coordinator must decide is missing: the thread closes the rest itself and says so in its first checklist line.
   const mine = [...sorted.derived, ...sorted.recoverable]
   // #780: a gap that follows from Role, Kit and Size is filled, not repaired: a short `Brief fill:` line, no demand to name it, and the start counts as clean.
@@ -528,6 +533,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const absent = targetAbsent(brief, cwd)
   if (absent) notes.push(`Target check: ${absent} is not on this machine. Open the target first (read it from the project files or the device) or ask the coordinator one line; do no work before you have seen it.`)
   if (role && /\bSize:[ \t]*[ML]\b/i.test(plain)) notes.push(`Title check (docs/TEAMS.md, Roster "Runs as"): this thread's title starts with \`${role.name} · \`; if it does not, rename_thread to \`${role.name} · <what>\` first.`)
+  if (typed) notes.push(`Brief typed (no valid Template line, #872): this brief was typed, not rendered from briefs/<role>.md. Work only from this block, rendered from the values found, and say "typed" in your first checklist line:\n${templateFor(guard, role.name, plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], brief).split('\n').filter((l) => !/<[^>\n]+>/.test(l)).join('\n')}`)
   return notes.join('\n')
 }
 

@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GATE_LINE, badRole, badTeam, badTopic, decide, kitNames, needsLevelRole, needsSheetRole, rosterNames } from '../global/team-guard.mjs'
+import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GATE_LINE, TEMPLATE_HASHES, badRole, badTeam, badTopic, decide, kitNames, needsLevelRole, needsSheetRole, rosterNames } from '../global/team-guard.mjs'
 import { GATE_ROLES, roleOf } from '../global/rule-guard.mjs'
 import { briefFileName, modelCell, modelFor as renderModelFor, renderBrief, roleLines as renderRoleLines, stub, tierOf } from '../global/card-render.mjs'
 
@@ -56,7 +56,7 @@ export function buildBrief({ role, kit, size, item, plan, acceptance, threads, p
   const tier = tierOf(info.row)
   if (!tier) throw new BriefError(`the Roster row of ${role} names no model tier ("${modelCell(info.row)}"); the model of this role is not the generator's to pick`)
   const model = modelFor(role, size, teams)
-  const lines = [stub(role, kit, size), `Model: ${model}`, `Item: ${item}`, `Plan: ${plan}`, `Acceptance: ${acceptance}`, `Threads: ${threads}`, `Prior art: ${prior}`, `Skills: ${skillsLine}`,
+  const lines = [`Template: ${role} ${TEMPLATE_HASHES[0]}`, stub(role, kit, size), `Model: ${model}`, `Item: ${item}`, `Plan: ${plan}`, `Acceptance: ${acceptance}`, `Threads: ${threads}`, `Prior art: ${prior}`, `Skills: ${skillsLine}`,
     ...(needsSheet ? [`Sheet: ${sheet}`, ...(look ? [`Target image: ${targetImage}`, ...(noTarget ? [] : [`Source: ${source}`])] : [])] : []),
     ...(needsLevel ? [`Level: ${level}`] : []),
     ...(/^(Animator|Character TD)$/.test(role) ? [`Pre-gate: ${preGate}`] : []),

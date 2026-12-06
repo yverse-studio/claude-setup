@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
+import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, TEMPLATE_HASHES, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
 import { GATE_ROLES, roleOf } from './rule-guard.mjs'
 
 export const CARD_MAX = 7400 // 7,200 until B3 #730 (the 7-day start line, +130), 7,050 until F1 #613 (the compaction line, +116: the summary must carry the re-read order, the card itself is dropped by a compaction), 7,000 until #601 (the "root clean" proof), 6,800 until #604 (the first-reply header carries plan and board, and says what they count, +160), 6,600 until #430, 8,000 until 2026-11-12 (M27 step 6: rules a hook enforces left the card, the brief template came in)
@@ -16,7 +16,7 @@ const PREFLIGHT = `## Before every reply
 - How we work, one loop (docs/TEAMS.md#the-workflow): every thread has a role from the Roster (only a mini or unclear task has \`Role: none\`); the role loads its playbook, skills and workflows from claude-setup; what it lacks a Researcher finds; what holds for every project goes back to claude-setup. a brief with no Role line, an unknown role or an unknown kit starts a thread that locks itself; the start receipt's \`card #<hash>\` differing from this header means Read this card again.
 - Luna: German always, also if he writes English; cute e-girl, a kaomoji, result first, max 15 lines.
 - Facts (code, PR, device, model, plan) only from a source read this turn and linked: ISSUES.md, PLAN.json, NOW.md, list_threads, a thread's last reply. None in reach: "prüfe ich", ask the owning thread; silent for a thread until it answered; a dropped device is one line the same turn.
-- Every start_thread passes \`model\` and a brief copied from briefs/<role>.md (section Thread brief). Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
+- Every start_thread passes \`model\` and a brief copied from briefs/<role>.md. Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
 - A finished thread (done, failed, stopped, or review_ready idle 2 h with Done:/hand-off) gets set_thread_resolved or a nudge before you stop; relist when your board is 2 h old; "root clean": quote root-check.mjs OK.
 - Every ask or pointer carries its clickable link ([title](#cmsg_…), URL, [Project settings](#project-settings/resources)); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), never a propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
@@ -73,6 +73,7 @@ Role: <role> · Kit: <kit> · Size: <S|M|L>
 ${[...short, 'Prior art: <source> -> copy|adapt|reuse|build, because <why>', '<the task: goal, done when, stop when>'].join('\n')}
 \`\`\`
 Long form (kit lines: ${kit.join(', ')}): briefs/<role>.md of this folder; pass its Model as \`model\`.
+Planned slice: its plan issue's \`## Brief\`, as is.
 A refusal names every gap at once: send those lines to the same thread with message_thread, never a new thread.
 A device thread passes \`message_id\` (yskills' message or your own project-chat post), never \`project_post_id\` or \`auto_attach=false\`.`
 }
@@ -168,7 +169,7 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
   const keys = [...ORDER.filter((k) => rows.has(k) || k === 'Topic'), ...fields.map((f) => f.key).filter((k) => !ORDER.includes(k))]
   const at = keys.indexOf('Done when')
   const keyed = [...keys.filter((k) => ORDER.includes(k)).slice(0, at < 0 ? undefined : at), ...keys.filter((k) => !ORDER.includes(k)), ...keys.filter((k) => ORDER.includes(k)).slice(at < 0 ? keys.length : at)]
-  const lines = [`Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`]
+  const lines = [`Template: ${role} ${TEMPLATE_HASHES[0]}`, `Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`] // #872: the stamp; briefCheck calls a brief without it typed
   for (const key of keyed) {
     if (key === 'Done when' && gateRole) lines.push(...GATE_ROUND_LINES)
     const f = rows.get(key)
@@ -269,8 +270,8 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every thread start is counted, so the false-start rate is a number (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json` in the project's rulebook folder; one writer per file, so two threads never overwrite each other.
-// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved: the start was not needed).
-export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate']
+// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved: the start was not needed), typed (#872: no valid Template stamp; the thread rendered the block itself and started).
+export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's text (rule-guard briefCheck) and the model check's text.
 export function startOutcome(check = '', modelCheckText = '') {
@@ -278,6 +279,7 @@ export function startOutcome(check = '', modelCheckText = '') {
   const full = [...String(check).matchAll(/\((\d+)\) (.*?)(?= \(\d+\) |\. Do no work)/g)].map((m) => m[2].trim())
   if (/^Brief check\b/.test(check)) return { outcome: full.some((i) => /ask the coordinator to restart it on that model/.test(i)) ? 'wrong-model' : 'refused', reasons: full.map((i) => i.split(' (found')[0].slice(0, 80)) }
   // Any repair text counts, whatever it repairs: a `Brief fill:` line alone (a derived gap) is clean.
+  if (/^Brief typed\b/m.test(check)) return { outcome: 'typed', reasons: ['no valid Template line'] }
   const repair = String(check).match(/Brief repair \(no block\): ([^\n]*)/)
   if (!repair) return { outcome: 'clean', reasons: [] }
   const lacks = repair[1].match(/^the brief lacks ([^.]*?)\. Work as if/)?.[1]
@@ -341,11 +343,11 @@ export function statsLine(out = projectFolder(), since = null) {
   const top = [...reasons].sort((a, b) => b[1] - a[1])[0]
   const pct = entries.length ? Math.round((100 * bad) / entries.length) : 0
   // #780: a repaired start began work, so the line says `started` (clean plus repaired) and how many of those filled lines themselves.
-  return `starts ${entries.length}: started ${count.clean + count.repaired} (${count.repaired} self-filled), ${OUTCOMES.slice(2).map((o) => `${o} ${count[o]}`).join(', ')} (false starts ${bad}, ${pct}%); top reason: ${top ? `${top[0]} (${top[1]}x)` : 'none'}`
+  return `starts ${entries.length}: started ${count.clean + count.repaired + count.typed} (${count.repaired} self-filled${count.typed ? `, ${count.typed} typed` : ''}), ${OUTCOMES.slice(2, 5).map((o) => `${o} ${count[o]}`).join(', ')} (false starts ${bad}, ${pct}%); top reason: ${top ? `${top[0]} (${top[1]}x)` : 'none'}`
 }
 // The line the coordinator card carries: the last 7 days of real starts in this folder, rendered when the card is. '' without a folder.
 export function startsWeek(out = projectFolder(), now = new Date()) {
   if (!out) return ''
-  const m = statsLine(out, new Date(now - 7 * 864e5)).match(/^starts (\d+): started (\d+) \((\d+) self-filled\), refused (\d+), wrong-model (\d+), duplicate \d+ \(false starts \d+, (\d+)%\)/)
-  return m ? `Thread starts, last 7 days (as of ${now.toISOString().slice(0, 10)}): ${m[1]}, started ${m[2]} (${m[3]} self-filled), refused ${m[4]}, wrong-model ${m[5]} (false starts ${m[6]}%).` : ''
+  const m = statsLine(out, new Date(now - 7 * 864e5)).match(/^starts (\d+): started (\d+) \((\d+) self-filled(?:, (\d+) typed)?\), refused (\d+), wrong-model (\d+), duplicate \d+ \(false starts \d+, (\d+)%\)/)
+  return m ? `Thread starts, last 7 days (as of ${now.toISOString().slice(0, 10)}): ${m[1]}, started ${m[2]} (${m[3]} self-filled${m[4] ? `, ${m[4]} typed` : ''}), refused ${m[5]}, wrong-model ${m[6]} (false starts ${m[7]}%).` : ''
 }
