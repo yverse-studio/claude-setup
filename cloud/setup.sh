@@ -2475,7 +2475,7 @@ export const templateFor = (guard, role, size = 'M', found = '', bare = false) =
   const mine = (f) => { const x = first(f.key.replace(/\W/g, '\\$&')); return x?.value && !/^<[^>\n]*>$/.test(x.value) ? `${f.key}: ${x.value}` : null }
   const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
   const rounds = found ? lines.map((l) => splitLine(l, 'Round|Asset|Picture card|Topic')).filter(Boolean).map((x) => `${x.key}: ${x.value}`) : []
-  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES?.[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...rounds].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
@@ -2531,7 +2531,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const gone = sorted.judgment.length + sorted.recoverable.length + sorted.derived.length
   const notCopied = gone >= 3 && role?.name ? ` ${gone} of this role's template lines are missing: this brief was not copied from briefs/${role.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md.` : ''
   // #872: a line `Template: <role> <hash8>` with a hash of TEMPLATE_HASHES is rendered; any other brief is typed.
-  const typed = !!role?.row && !guard.TEMPLATE_HASHES.includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
+  const typed = !!role?.row && !(guard.TEMPLATE_HASHES ?? []).includes(plain.match(/^[ \t>-]*Template:[ \t]*[^\n]*?\b([0-9a-f]{8})[ \t]*$/im)?.[1])
   if (found.length) return `Brief check (docs/TEAMS.md): this start breaks the team rules in ${found.length} place${found.length === 1 ? '' : 's'}: ${found.map((f, i) => `(${i + 1}) ${f}`).join(' ')}. Do no work: send ALL of this to the coordinator in one message (message_coordinator) together with this template for a ${role?.name ?? '<Role>'}, then stop:\n${templateFor(guard, role?.name ?? '<Role>', plain.match(/\bSize:[ \t]*([SML])\b/i)?.[1], typed ? brief : '')}${notCopied ? `\n${notCopied.trim()}` : ''}`
   // Nothing the coordinator must decide is missing: the thread closes the rest itself and says so in its first checklist line.
   const mine = [...sorted.derived, ...sorted.recoverable]
