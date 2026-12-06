@@ -2750,3 +2750,15 @@ test('#909 G4.3: the daily reader posts one chat line per wait of ISSUES.md ## W
   for (const w of ['ISSUES.md', 'owner', 'age', 'fallback', 'ONE chat line']) assert.ok(step.includes(w), w)
   assert.doesNotMatch(step, /tick/)
 })
+
+test('#908 G3.2: templates/loop/tick.md holds the hourly tick: five steps, the exempt waits, restart from the handoff, two counts', () => {
+  const loop = join(fileURLToPath(new URL('..', import.meta.url)), '.claude/skills/operator/templates/loop')
+  const t = existsSync(join(loop, 'tick.md')) ? readFileSync(join(loop, 'tick.md'), 'utf8').replace(/\s+/g, ' ').toLowerCase() : ''
+  assert.ok(t, 'templates/loop/tick.md exists')
+  for (const s of ['(a)', '(b)', '(c)', '(d)', '(e)', 'ISSUES.md', 'list_threads', 'fewer than three', '`working` is never touched', 'a gate verdict', 'an owner card', 'a running laptop job', 'a named item', 'no handoff file: the item\'s brief plus branch and PR', 'a second stall starts nothing', 'after a `Done:` the mark ends', 'ready since', 'over two hours', 'question to the coordinator', 'over 60 minutes', 'nothing to do: no post', 'is not resumed', 'either brief gets `restart of:', 'the old one is resolved', 'an item already waiting so is skipped', 'a `done:` line, a question to the coordinator', 'message_coordinator', 'create_trigger', 'fetch -q origin main', 'show origin/main:', '`goal: no open milestone`', 'enabled: false', 'set_thread_resolved', 'view stale since', 'read_thread', 'only while the header is 2 to 3 h old', 'go to end', '`list_triggers` for the id', 'each counts once', '2 to 3 h old', '60 to 120 minutes', 'another open thread of that role is only resolved', '`/handoff/` path is no stall', 'task stays on', 'create_new_session_on_fire: true', '0 * * * *', 'notifications: {}']) assert.ok(t.includes(s.toLowerCase()), s)
+  assert.doesNotMatch(t, /git -c \S+ pull/, 'a session branch has no upstream: fetch origin main, never a bare pull')
+  const r = readFileSync(join(loop, 'routine.md'), 'utf8').split('\n').find((l) => l.startsWith('11. ')) ?? ''
+  assert.match(r, /tick\.md/, 'routine step 11 points dead threads to the tick')
+  assert.match(readFileSync(join(loop, '../../../../../docs/LOOP.md'), 'utf8'), /tick\.md.*per tick.*coordinator wake/, 'LOOP.md Limits names the measured cost, both parts')
+  assert.match(readFileSync(join(loop, '../../roles/project-manager.md'), 'utf8'), /tick\.md/, 'the coordinator playbook sends a milestone to the tick')
+})
