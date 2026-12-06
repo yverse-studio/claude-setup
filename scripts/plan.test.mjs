@@ -156,3 +156,12 @@ test('#909 gate 1, fix 2: an old wait without owner or fallback blocks no write 
   assert.equal(filled.items.find((it) => it.id === 'M3').waits_since, '2026-12-06T10:00Z')
   assert.deepEqual(problems(filled), [])
 })
+
+test('#909 gate 2: a wait that resumes and waits again starts anew', () => {
+  const w = { waits_on: 'GPU', waits_owner: 'external', fallback: 'cloud bpy' }
+  let p = setItem(base(), 'M4', { status: 'wartet', ...w }, '2026-11-01T09:00Z')
+  p = setItem(p, 'M4', { status: 'doing' }, '2026-11-02T09:00Z')
+  p = setItem(p, 'M4', { status: 'wartet' }, '2026-12-06T09:00Z')
+  assert.equal(p.items[3].waits_since, '2026-12-06T09:00Z')
+  assert.match(stand(p, Date.parse('2026-12-06T10:00Z')), /cloud bpy, 1 h/)
+})

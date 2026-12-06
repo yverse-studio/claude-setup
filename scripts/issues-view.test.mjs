@@ -240,4 +240,5 @@ test('#909 G4.2: the Waits body line fills owner and fallback, a waits label wit
   assert.doesNotMatch(sec(r.stdout, 'Next'), /#[123] /, 'a wait is not ready')
   const md = renderIssues({ repo: 'PLAN.json', now: NOW, issues: [{ number: 'M5', title: 'Item', state: 'open', status: 'wartet', waits: 'his hands', who: 'yskills', fb: 'none, his card', since: '2026-11-11T09:00Z' }] })
   assert.match(sec(md, 'Waits'), /M5 Item \(waits on his hands, owner yskills, fallback none, his card, 48 h\)/)
+  for (const since of ['soon', '2026-11-14T09:00Z']) assert.match(renderIssues({ repo: 'PLAN.json', now: NOW, issues: [{ number: 'M6', title: 'X', state: 'open', status: 'wartet', waits: 'w', since }] }), /M6 X \(waits on w, owner \?, fallback \?, age \?\)/, `a Since of ${since} claims no age`)
 })

@@ -85,11 +85,11 @@ function depProblems(items) {
 
 // A write is refused only for a problem it adds: an old plan's problem stays a `check` line and blocks no other item (#909 gate 1).
 const valid = (plan, was) => { const had = new Set(was ? problems(was) : []); const p = problems(plan).filter((x) => !had.has(x)); if (p.length) throw new Error(p.join('\n')); return plan }
-const stamp = (it, date) => (it.status === 'wartet' && !it.waits_since ? { ...it, waits_since: date } : it) // a wait's start, set once
+const stamp = (it, date, was) => (it.status === 'wartet' && (!it.waits_since || (was && was !== 'wartet')) ? { ...it, waits_since: date } : it) // a wait's start: set when it turns wartet or has none
 
 export function setItem(plan, id, fields, date = today()) {
   if (!plan.items.some((it) => it.id === id)) throw new Error(`no item ${id}`)
-  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? stamp({ ...it, ...fields }, date) : it)) }, plan)
+  return valid({ ...plan, updated: date, items: plan.items.map((it) => (it.id === id ? stamp({ ...it, ...fields }, date, it.status) : it)) }, plan)
 }
 
 export function addItem(plan, fields, date = today()) {

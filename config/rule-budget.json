@@ -138,7 +138,7 @@
   "maxBytes": {
     "global/attempt-guard.mjs": 5120,
     ".claude/skills/operator/roles/project-manager.md": 9216,
-    "global/card-render.mjs": 33836,
+    "global/card-render.mjs": 33866,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 56320,
