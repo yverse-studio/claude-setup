@@ -1489,8 +1489,7 @@ test('rule-guard: an Archivist thread leaves approval/ alone', async () => {
 
 // yskills 2026-11-12: every thread opens with a start receipt the hook builds from the transcript (role, kit, size, Skill calls, rules hash).
 test('rule-guard: a thread\'s first reply carries the hook-built start receipt', async () => {
-  const { threadReceipt, receiptMissing } = await import('../global/rule-guard.mjs')
-  const post = 'mcp__hearthbot__post_message'
+  const { threadReceipt } = await import('../global/rule-guard.mjs')
   const use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })
   const res = (id, content) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } })
   const brief = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S</wake>' } })
@@ -1500,22 +1499,13 @@ test('rule-guard: a thread\'s first reply carries the hook-built start receipt',
   assert.match(line0, /^Thread · Programmer · setup · S · item \? · skills: none · rules #[0-9a-f]{7} · missing: none$/, 'no Item line: item ?')
   assert.ok(threadReceipt('Programmer', 'Role: Programmer · Kit: setup · Size: S', t0, rules, undefined, 'abc12345').endsWith(' · card #abc12345'), 'the receipt names the card this start left in the project folder')
   assert.doesNotMatch(line0, /card #/, 'no card folder: no card part')
-  assert.match(receiptMissing('mcp__hearthbot__post_message', { text: 'Luna · hi' }, 'Thread · P · card #abc12345', t0) ?? '', /TEAMS\.md\): Thread · P · card #abc12345/, 'a reply without the card part is refused')
   assert.match(threadReceipt('Planner', 'Role: Planner · Kit: setup · Size: M\nItem: M12', t0, rules), /^Thread · Planner · setup · M · item M12 · skills:/, 'the real brief shape and its Masterplan item')
   assert.match(threadReceipt('Planner', 'Role: Planner · Kit: setup · Size: M\nItem: new', t0, rules), /item new ·/, 'a new item')
   assert.match(threadReceipt('Programmer', 'Role: · Kit: · Size:', t0, rules), /· \? · \? · item \?/, 'template text reads as ?')
   const t1 = [t0, use('s1', 'Skill', { skill: 'ponytail' }), res('s1', 'ok')].join('\n')
   const line1 = threadReceipt('Programmer', 'Role: Programmer · Kit: setup · Size: S', t1, rules)
   assert.match(line1, /skills: ponytail /, 'a Skill call shows up in the receipt')
-  assert.match(receiptMissing(post, { text: 'Hi (◕‿◕)' }, line1, t1) ?? '', /start receipt[\s\S]*Thread · Programmer/, 'no receipt: blocked with the exact line')
-  assert.equal(receiptMissing(post, { text: `${line1}\nHi` }, line1, t1), null)
-  assert.match(receiptMissing(post, { text: `${line0}\nHi` }, line1, t1) ?? '', /start receipt/, 'a receipt that hides a loaded skill is refused')
-  assert.equal(receiptMissing('Bash', { command: 'ls' }, line1, t1), null, 'only replies')
-  assert.equal(receiptMissing(post, { text: 'x' }, '', t1), null, 'no line, no check')
-  const sent = [t1, use('p1', post, { text: `${line1}\nHi` }), res('p1', '{"message_id":"cmsg_1"}')].join('\n')
-  assert.equal(receiptMissing(post, { text: 'Zweite' }, line1, sent), null, 'only the first reply carries it')
-  const blocked = [t1, use('p1', post, { text: `${line1}\nHi` }), res('p1', 'PreToolUse hook error: rule-guard: too long')].join('\n')
-  assert.match(receiptMissing(post, { text: 'Zweite' }, line1, blocked) ?? '', /start receipt/, 'a blocked try never went out')
+  assert.match(line1, /^Thread · Programmer · setup · S/, 'the line the first-call note carries')
 })
 
 // yskills 2026-11-12: design skills were not loadable in project threads and the threads only said so when asked. The plugin
@@ -1581,7 +1571,7 @@ test('rule-guard: the hook blocks a first reply until the fallback files are rea
     const bare = mkdtempSync(join(tmpdir(), 'no-setup-'))
     try {
       const out = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: bare, session_id: id, transcript_path: join(dir, 't.jsonl'), tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Hi (◕‿◕)' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: bare } })
-      assert.equal(out.status, 2); assert.match(out.stderr, /missing: unknown \(no claude-setup checkout/)
+      assert.equal(out.status, 0, 'no receipt refusal (#875)'); assert.match(out.stdout, /missing: unknown \(no claude-setup checkout/)
     } finally { rmSync(bare, { recursive: true, force: true }) }
   } finally { rmSync(rolefile, { force: true }); rmSync(dir, { recursive: true, force: true }) }
 })
@@ -1594,10 +1584,26 @@ test('rule-guard: the receipt check runs only in a spawned thread', () => {
     writeFileSync(rolefile, 'Programmer')
     const run = (transcript) => { writeFileSync(join(dir, 't.jsonl'), transcript); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 't.jsonl'), tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Hi (◕‿◕)' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
     const spawned = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S</wake>' } })
-    assert.equal(run(spawned).status, 2, 'a spawned thread without the receipt is blocked')
-    assert.match(run(spawned).stderr, /start receipt/)
-    assert.equal(run(JSON.stringify({ type: 'user', message: { content: 'Role: Programmer · Kit: setup · Size: S' } })).status, 0, 'a pasted brief in a project chat is no thread')
-  } finally { rmSync(rolefile, { force: true }); rmSync(dir, { recursive: true, force: true }) }
+    assert.equal(run(JSON.stringify({ type: 'user', message: { content: 'Role: Programmer · Kit: setup · Size: S' } })).stdout, '', 'a pasted brief in a project chat is no thread')
+  } finally { rmSync(rolefile, { force: true }); rmSync(join(tmpdir(), `claude-setup-receipt-${id}`), { force: true }); rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }); rmSync(dir, { recursive: true, force: true }) }
+})
+
+// #875: the start receipt is injected, not demanded. #894: the role comes from the brief when no stamp exists yet (the form half ran first).
+test('rule-guard: the first reply is not refused for a missing receipt; the line arrives as a note, once (#875, #894)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'receipt-inject-')), id = `ri${process.pid}`, tfile = join(dir, 't.jsonl')
+  const files = [join(tmpdir(), `claude-setup-role-${id}`), join(tmpdir(), `claude-setup-receipt-${id}`), join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), join(tmpdir(), `claude-setup-badbrief-${id}`)]
+  const spawned = JSON.stringify({ type: 'user', message: { content: '<wake reason="spawn">Role: Programmer · Kit: setup · Size: S</wake>' } })
+  const run = (tool, mode = 'pre-form', text = 'Hi (◕‿◕)') => { writeFileSync(tfile, spawned); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: tfile, tool_name: tool, tool_input: { text } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
+  const note = (r) => JSON.parse(r.stdout || '{}').hookSpecificOutput?.additionalContext ?? ''
+  try {
+    const first = run('mcp__hearthbot__update_progress_checklist')
+    assert.equal(first.status, 0)
+    assert.match(note(first), /start receipt[\s\S]*Thread · Programmer · setup · S/, 'no stamp yet: the role comes from the brief')
+    const reply = run('mcp__hearthbot__post_message')
+    assert.equal(reply.status, 0, `the first reply is not refused: ${reply.stderr}`)
+    assert.doesNotMatch(note(reply), /start receipt/, 'the note came once')
+    assert.equal(existsSync(files[0]), false, 'the form half stamps nothing (#894)')
+  } finally { for (const f of files) rmSync(f, { force: true }); rmSync(dir, { recursive: true, force: true }) }
 })
 
 // Companyxy report 2026-11-12, point 1: almost every thread start failed the brief check one line at a time, so each
