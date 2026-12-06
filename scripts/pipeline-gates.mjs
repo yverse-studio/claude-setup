@@ -9,6 +9,7 @@
 //   intake <asset dir> --inventory <measure.json>   asset-intake: a downloaded asset is processed, not listed (licence, source, a row and preview per base of the body's _inventory)
 //   pregate <PREGATE.md> --stage plan|gate --root <project files folder> [--root <dir>]   #689  a builder's file that quotes the recipe and the old errors it read
 //   rows <OWNER-REGRESSIONS.md> [--run --root <dir>]   #866  the owner regression list: its shape, and with --run every cmd: row executed from --root (120 s each)
+//   retired <decisions file> <doc or folder>... [--rules <claude-setup root>]   #713  wording a decision ended (Retired: "...") still in a plan, gate or handoff doc, or standing as a claude-setup rule
 //   cards <scene folder>       #630    one scene card path: a root copy or a v3/v4 conflict copy beside it is RED, every path named
 // Each prints OK or RED lines and exits 1 on any RED.
 import { spawnSync } from 'node:child_process'
@@ -16,6 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pregateCheck, ownerRows } from '../global/rule-guard.mjs'
+import { budgetFiles } from './rule-budget.mjs'
 
 // A bold label (`**Adult use:** no`) closes its `**` after the colon: skip it, or the value reads "** no" (gate #483 r2, F1).
 const field = (text, label) => text.match(new RegExp(`^[ \\t>*-]*\\**${label}\\**:\\**[ \\t]*(.*)$`, 'im'))?.[1]?.trim() ?? null
@@ -199,6 +201,73 @@ export function runOwnerRows(active, root, exec = runShell) {
   return out
 }
 
+// #713: a decision line ends with `Retired: "<old wording>"; "<more>"`. Both sides compare without case, with * _ and backticks removed and whitespace
+// collapsed across line breaks; `norm` keeps the source line of every kept character so a hit prints file:line.
+const MIN_RETIRED = 20
+const squash = (t) => t.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim()
+function norm(text) {
+  let s = '', lines = [], line = 1, space = true
+  for (const ch of text.toLowerCase()) {
+    if (ch === '\n') line++
+    if (/[*_`]/.test(ch)) continue
+    if (/\s/.test(ch)) { if (!space) { s += ' '; lines.push(line) } space = true } else { s += ch; lines.push(line); space = false }
+  }
+  return { s, lines }
+}
+export function retiredPhrases(text) {
+  const out = [], problems = []
+  const all = text.split(/\r?\n/)
+  all.forEach((l, i) => {
+    const m = l.match(/Retired:\s*(.*)$/)
+    if (!m) return
+    const date = l.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? 'undated'
+    const quoted = [...m[1].matchAll(/"([^"]*)"/g)].map((q) => q[1])
+    const open = (m[1].match(/"/g) ?? []).length % 2 || /[;,]$/.test(m[1].trim()) || /^\s*"/.test(all[i + 1] ?? '')
+    if (open) { problems.push(`decision ${date}: unclosed quote, or the Retired: list runs past its line; keep the Retired: phrases on one line`); return }
+    if (!quoted.length) problems.push(`decision ${date}: "Retired:" names no "quoted phrase"`)
+    for (const q of quoted) {
+      if (squash(q).length < MIN_RETIRED) problems.push(`decision ${date}: retired phrase "${q}" is shorter than ${MIN_RETIRED} characters; name the whole wording that ends`)
+      else out.push({ phrase: q, key: squash(q), date })
+    }
+  })
+  return { phrases: out, problems }
+}
+const docFiles = (path, skip) => {
+  const p = resolve(path)
+  if (!existsSync(p)) return []
+  if (statSync(p).isFile()) return !skip.has(p) && /\.(md|json)$/i.test(p) ? [p] : []
+  return readdirSync(p, { withFileTypes: true }).flatMap((e) => {
+    if (/^[_.]/.test(e.name) || (e.isDirectory() && e.name === 'archive')) return []
+    return docFiles(join(p, e.name), skip)
+  })
+}
+const hitAt = (file, key) => { const { s, lines } = norm(readFileSync(file, 'utf8')); const i = s.indexOf(key); return i < 0 ? 0 : lines[i] }
+const skills = (root) => { const w = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? w(join(d, e.name)) : e.name.endsWith('.md') ? [join(d, e.name)] : []) : []; return w(join(root, '.claude', 'skills')) }
+export function retiredCheck(decisionsFile, paths, rulesRoot) {
+  if (!decisionsFile) return { problems: ['no decisions file given: retired <decisions file> <doc or folder>...'] }
+  const dec = resolve(decisionsFile)
+  if (!existsSync(dec)) return { problems: [`${dec}: no such file`] }
+  if (!statSync(dec).isFile()) return { problems: [`${dec}: the decisions file is a folder, name the file`] }
+  const { phrases, problems } = retiredPhrases(readFileSync(dec, 'utf8'))
+  const skip = new Set([dec])
+  if (!paths.length) problems.push('no doc or folder given: name the plan, gate and handoff docs to search')
+  for (const x of paths) {
+    const p = resolve(x)
+    if (!existsSync(p)) problems.push(`${p}: no such file or folder`)
+    else if (statSync(p).isFile() && !/\.(md|json)$/i.test(p)) problems.push(`${p}: not a .md or .json file`)
+  }
+  const files = [...new Set(paths.flatMap((p) => docFiles(p, skip)))]
+  if (phrases.length && !files.length && paths.length) problems.push('no doc file searched: the given paths hold no .md or .json file to check')
+  for (const f of files) for (const ph of phrases) { const n = hitAt(f, ph.key); if (n) problems.push(`${f}:${n} still carries retired "${ph.phrase}" (decision ${ph.date})`) }
+  const root = resolve(rulesRoot)
+  let rules = []
+  try { rules = [...budgetFiles(root).map((f) => join(root, f)), ...skills(root)] } catch { /* a root without docs/ has no rules */ }
+  rules = [...new Set(rules)].filter((f) => f !== dec && existsSync(f))
+  if (!rules.length) problems.push(`no standing rule files under ${root} (--rules <claude-setup root>): the boundary cannot be checked`)
+  else for (const ph of phrases) for (const f of rules) { const n = hitAt(f, ph.key); if (n) { problems.push(`"${ph.phrase}" is a standing rule (${relative(root, f).replace(/\\/g, '/')}:${n}); it changes only by a PR to claude-setup`); break } }
+  return { problems, ok: `retired: ${phrases.length} phrase(s), ${files.length} file(s); rules ${root}, ${rules.length} file(s)` }
+}
+
 function main([cmd, ...args]) {
   const at = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
   const json = (f) => JSON.parse(readFileSync(f, 'utf8'))
@@ -239,12 +308,21 @@ function main([cmd, ...args]) {
       if (!out.length) note = `: ${list.active.length} active, ${list.retired.length} retired, list ${list.sha8}${args.includes('--run') ? `, ${list.active.filter((r) => r.kind === 'cmd').length} commands run` : ''}`   // only --run prints the commands count: a code report quotes that line
       return out
     },
+    retired: () => {
+      const ri = args.indexOf('--rules')
+      const rules = ri >= 0 ? args[ri + 1] : fileURLToPath(new URL('..', import.meta.url))
+      if (!rules || rules.startsWith('--')) return ['--rules needs the claude-setup root folder']
+      const pos = args.filter((a, i) => a !== '--rules' && (ri < 0 || i !== ri + 1))
+      const r = retiredCheck(pos[0], pos.slice(1), rules)
+      if (!r.problems.length) note = r.ok.slice('retired'.length)
+      return r.problems
+    },
     previews: () => stalePreviews(args[0]).map((s) => {
       if (args.includes('--fix')) { const r = refreshPreview(s.final); return r.ok ? null : `${s.dir}: could not refresh thumb.jpg (${r.why})` }
       return `${s.dir}: thumb.jpg is older than ${s.finals.join(', ')} (run with --fix)`
     }).filter(Boolean),
   }
-  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows <file or dir> [--fix | --inventory <measure.json>] [--fix]'); return 2 }
+  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows|retired <file or dir> [--rules <root>] [--fix | --inventory <measure.json>] [--fix]'); return 2 }
   let note = ''
   const problems = jobs[cmd]()
   for (const p of problems) console.log(`RED ${p}`)

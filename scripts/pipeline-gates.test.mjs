@@ -693,3 +693,201 @@ test('#866 gate r2: one cell-count fault is one problem (not an outside-row and 
   assert.equal(r.problems.length, 1, JSON.stringify(r.problems))
   assert.match(r.problems[0], /OR-02.*cells needed.*\\\|/)
 })
+
+// #713 slice 3: `retired` finds the wording a decision ended in a project's plan, gate and handoff docs.
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+const retiredCli = (...a) => spawnSync(process.execPath, [join(REPO, 'scripts', 'pipeline-gates.mjs'), 'retired', ...a], { encoding: 'utf8' })
+const OLD = 'every outfit needs a second fitting pass'
+const retiredFixture = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-'))
+  mkdirSync(join(dir, 'docs', '_archive'), { recursive: true })
+  writeFileSync(join(dir, 'DECISIONS.md'), `- 2026-11-20 outfit check ended, https://claude.ai/code/card/x. Retired: "${OLD}"\n`)
+  writeFileSync(join(dir, 'docs', 'PLAN.md'), `# Plan\n\nStep 4: ${OLD}.\n`)
+  writeFileSync(join(dir, 'docs', 'HANDOFF.md'), `Open:\nstill true: ${OLD}\n`)
+  writeFileSync(join(dir, 'docs', '_archive', 'old.md'), `${OLD}\n`)
+  return dir
+}
+test('G3.1 retired: wording still in a plan and a handoff is RED with file and line, gone it is OK with counts', () => {
+  const dir = retiredFixture()
+  try {
+    const r = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /RED .*PLAN\.md:3 still carries retired "every outfit needs a second fitting pass" \(decision 2026-11-20\)/)
+    assert.match(r.stdout, /RED .*HANDOFF\.md:2 still carries retired/)
+    assert.equal(r.stdout.match(/^RED .*still carries/gm).length, 2)
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n')
+    writeFileSync(join(dir, 'docs', 'HANDOFF.md'), 'Open: none\n')
+    const ok = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(ok.status, 0, ok.stdout)
+    assert.match(ok.stdout, /^OK retired: 1 phrase\(s\), 2 file\(s\); rules .+, \d+ file\(s\)$/m)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.2 retired: _archive and the decisions file are skipped; a wrapped, bold phrase is RED', () => {
+  const dir = retiredFixture()
+  try {
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n')
+    writeFileSync(join(dir, 'docs', 'HANDOFF.md'), 'x\n')
+    assert.equal(retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO).status, 0)
+    writeFileSync(join(dir, 'docs', 'PLAN.md'), '# Plan\n\n**Every outfit needs**\na  *second* fitting `pass`\n')
+    const r = retiredCli(join(dir, 'DECISIONS.md'), join(dir, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /PLAN\.md:3 still carries retired/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.3 retired: a phrase that stands in a rule of claude-setup is RED; an empty --rules is RED', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-rules-'))
+  try {
+    const phrase = (f, re) => readFileSync(join(REPO, f), 'utf8').match(re)[0]
+    const adult = phrase('docs/character-workflow.md', /Adult rule: every figure is an adult woman \(18\+, age stated\)/)
+    const skill = phrase('.claude/skills/storyteller/SKILL.md', /^[A-Za-z][^\n"*_`]{30,60}$/m)
+    for (const [p, where] of [[adult, 'docs/character-workflow.md:'], [skill, '.claude/skills/storyteller/SKILL.md:']]) {
+      writeFileSync(join(dir, 'D.md'), `- 2026-11-20 x. Retired: "${p}"\n`)
+      const r = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+      assert.equal(r.status, 1)
+      assert.ok(r.stdout.includes(`is a standing rule (${where}`), r.stdout)
+      assert.match(r.stdout, /it changes only by a PR to claude-setup/)
+    }
+    const empty = mkdtempSync(join(tmpdir(), 'empty-'))
+    const e = retiredCli(join(dir, 'D.md'), dir, '--rules', empty)
+    rmSync(empty, { recursive: true, force: true })
+    assert.equal(e.status, 1)
+    assert.match(e.stdout, /RED no standing rule files under/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('G3.4 retired: a phrase under 20 characters is RED naming the minimum; no Retired: line is OK with 0 phrases', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'retired-short-'))
+  try {
+    writeFileSync(join(dir, 'D.md'), '- 2026-11-20 x. Retired: "too short"\n')
+    const r = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /RED .*"too short".*20 characters/)
+    writeFileSync(join(dir, 'D.md'), '- 2026-11-20 nothing retired here\n')
+    const ok = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
+    assert.equal(ok.status, 0)
+    assert.match(ok.stdout, /^OK retired: 0 phrase\(s\)/m)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// #713 gate round 1: one failing-input test per checker rule.
+const RPHRASE = 'every outfit needs a second fitting pass'
+const rtmp = (setup) => { const d = mkdtempSync(join(tmpdir(), 'retired-r1-')); try { return setup(d) } finally { rmSync(d, { recursive: true, force: true }) } }
+const rdec = (d, line = `- 2026-11-20 x. Retired: "${RPHRASE}"`) => { writeFileSync(join(d, 'DECISIONS.md'), `${line}\n`); return join(d, 'DECISIONS.md') }
+test('R1.1 retired: a missing doc path, no doc path and a non-doc file are RED, never OK', () => rtmp((d) => {
+  const dec = rdec(d)
+  mkdirSync(join(d, 'docs'))
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  const typo = retiredCli(dec, join(d, 'dcos'), '--rules', REPO)
+  assert.equal(typo.status, 1)
+  assert.match(typo.stdout, /RED .*dcos: no such file or folder/)
+  const mixed = retiredCli(dec, join(d, 'docs'), join(d, 'dcos'), '--rules', REPO)
+  assert.match(mixed.stdout, /RED .*dcos: no such file or folder/)
+  const none = retiredCli(dec, '--rules', REPO)
+  assert.equal(none.status, 1)
+  assert.match(none.stdout, /RED no doc or folder given/)
+  writeFileSync(join(d, 'notes.txt'), `${RPHRASE}\n`)
+  const txt = retiredCli(dec, join(d, 'notes.txt'), '--rules', REPO)
+  assert.equal(txt.status, 1)
+  assert.match(txt.stdout, /RED .*notes\.txt: not a \.md or \.json file/)
+}))
+test('R1.1b retired: phrases with zero files searched are RED; no decisions file and a folder as decisions file are RED lines', () => rtmp((d) => {
+  const dec = rdec(d)
+  mkdirSync(join(d, 'empty'))
+  const z = retiredCli(dec, join(d, 'empty'), '--rules', REPO)
+  assert.equal(z.status, 1)
+  assert.match(z.stdout, /RED no doc file searched/)
+  const nodec = retiredCli('--rules', REPO)
+  assert.equal(nodec.status, 1)
+  assert.match(nodec.stdout, /RED no decisions file given/)
+  const folder = retiredCli(d, d, '--rules', REPO)
+  assert.equal(folder.status, 1)
+  assert.match(folder.stdout, /RED .*decisions file/)
+  const missing = retiredCli(join(d, 'none.md'), d, '--rules', REPO)
+  assert.equal(missing.status, 1)
+  assert.match(missing.stdout, /RED .*none\.md: no such file/)
+}))
+test('R1.2 retired: several phrases on one line are all checked; an unclosed quote is RED', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'))
+  const dec = rdec(d, `- 2026-11-20 x. Retired: "some other long wording here ok"; "${RPHRASE}"`)
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /PLAN\.md:1 still carries retired "every outfit needs a second fitting pass"/)
+  const wrapped = rdec(d, `- 2026-11-20 x. Retired: "some other long wording here ok"; "every outfit needs\na second fitting pass"`)
+  const w = retiredCli(wrapped, join(d, 'docs'), '--rules', REPO)
+  assert.equal(w.status, 1)
+  assert.match(w.stdout, /RED .*unclosed quote.*one line/)
+}))
+test('R1.3 retired: the decisions file itself is skipped when its folder is searched', () => rtmp((d) => {
+  const dec = rdec(d)
+  writeFileSync(join(d, 'PLAN.md'), `${RPHRASE}\n`)
+  const r = retiredCli(dec, d, '--rules', REPO)
+  assert.equal(r.stdout.match(/^RED .*still carries/gm).length, 1)
+  assert.match(r.stdout, /PLAN\.md:1/)
+  assert.doesNotMatch(r.stdout, /DECISIONS\.md:\d+ still carries/)
+}))
+test('R1.4 retired: archive and dot folders are skipped, .json is searched, other extensions are not', () => rtmp((d) => {
+  const dec = rdec(d)
+  for (const sub of ['archive', '.hidden', 'ok']) mkdirSync(join(d, 'docs', sub), { recursive: true })
+  writeFileSync(join(d, 'docs', 'archive', 'a.md'), `${RPHRASE}\n`)
+  writeFileSync(join(d, 'docs', '.hidden', 'a.md'), `${RPHRASE}\n`)
+  writeFileSync(join(d, 'docs', 'ok', 'notes.txt'), `${RPHRASE}\n`)
+  writeFileSync(join(d, 'docs', 'ok', 'keep.md'), 'fine\n')
+  assert.equal(retiredCli(dec, join(d, 'docs'), '--rules', REPO).status, 0)
+  writeFileSync(join(d, 'docs', 'ok', 'handoff.json'), JSON.stringify({ note: RPHRASE }))
+  const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /handoff\.json:1 still carries/)
+  assert.equal(r.stdout.match(/^RED .*still carries/gm).length, 1)
+}))
+test('R1.5 retired: Retired: with no quoted phrase is RED; --rules with no value is RED', () => rtmp((d) => {
+  const dec = rdec(d, '- 2026-11-20 x. Retired: the old second fitting pass')
+  writeFileSync(join(d, 'PLAN.md'), 'x\n')
+  const r = retiredCli(dec, join(d, 'PLAN.md'), '--rules', REPO)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /RED decision 2026-11-20: "Retired:" names no "quoted phrase"/)
+  const nv = retiredCli(dec, join(d, 'PLAN.md'), '--rules')
+  assert.equal(nv.status, 1)
+  assert.match(nv.stdout, /RED --rules needs the claude-setup root/)
+}))
+test('R1.6 retired: a decisions file that is itself a rule file is not a standing-rule hit', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'), { recursive: true })
+  const dec = join(d, 'docs', 'DECISIONS.md')
+  writeFileSync(dec, `- 2026-11-20 x. Retired: "${RPHRASE}"\n`)
+  writeFileSync(join(d, 'CLAUDE.md'), 'x\n')
+  mkdirSync(join(d, '.claude', 'skills', 'operator'), { recursive: true })
+  writeFileSync(join(d, '.claude', 'skills', 'operator', 'SKILL.md'), 'x\n')
+  mkdirSync(join(d, 'other'))
+  writeFileSync(join(d, 'other', 'PLAN.md'), 'fine\n')
+  const r = retiredCli(dec, join(d, 'other'), '--rules', d)
+  assert.equal(r.status, 0, r.stdout)
+}))
+
+// #713 gate round 2
+test('R2.1 retired: a decisions file with CRLF line endings is read like LF', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'))
+  const dec = join(d, 'DECISIONS.md')
+  writeFileSync(dec, `- 2026-11-20 x. Retired: "${RPHRASE}"\r\n- 2026-11-21 other\r\n`)
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /PLAN\.md:1 still carries/)
+}))
+test('R2.2 retired: a phrase list that continues on the next line is RED', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'))
+  writeFileSync(join(d, 'docs', 'PLAN.md'), `${RPHRASE}\n`)
+  for (const text of [`- 2026-11-20 x. Retired: "some other long wording here ok";\n  "${RPHRASE}"\n`, `- 2026-11-20 x. Retired: "some other long wording here ok",\n- more\n`, `- 2026-11-20 x. Retired: "some other long wording here ok"\n   "${RPHRASE}"\n`]) {
+    const dec = join(d, 'DECISIONS.md')
+    writeFileSync(dec, text)
+    const r = retiredCli(dec, join(d, 'docs'), '--rules', REPO)
+    assert.equal(r.status, 1, text)
+    assert.match(r.stdout, /RED .*keep the Retired: phrases on one line/)
+  }
+}))
+test('R2.3 retired: a --rules root without CLAUDE.md gives a RED or an OK, never a stack trace', () => rtmp((d) => {
+  mkdirSync(join(d, 'docs'), { recursive: true }); mkdirSync(join(d, '.claude', 'skills', 'operator'), { recursive: true })
+  writeFileSync(join(d, 'docs', 'a.md'), 'x\n'); writeFileSync(join(d, '.claude', 'skills', 'operator', 'SKILL.md'), 'x\n')
+  const dec = rdec(d)
+  writeFileSync(join(d, 'PLAN.md'), 'fine\n')
+  const r = retiredCli(dec, join(d, 'PLAN.md'), '--rules', d)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+}))
