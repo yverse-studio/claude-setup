@@ -29,6 +29,7 @@ const SKILLS = new URL('../.claude/skills/', import.meta.url)
 // Role checks copied into scripts/ so the project's own CI runs them (scripts/project-checks.mjs picks by changed files); each stays in its skill, one home.
 const CHECK_SCRIPTS = ['ui-review/scripts/design-check.mjs', 'ui-review/scripts/copy-check.mjs', 'market/scripts/analytics-check.mjs']
 const GAME_CHECK_SCRIPTS = ['game-3d/scripts/gdd-check.mjs', 'game-3d/scripts/audio-check.mjs']
+const BUILD_ID_SCRIPT = new URL('./build-id.mjs', import.meta.url) // the build id algorithm, one home (build-check.mjs imports the same file)
 const BUILD = 'npm run check && npm run build'
 const BUILD_WAIT_MS = 10 * 60 * 1000
 const POLL_MS = 15 * 1000
@@ -106,7 +107,7 @@ export function wranglerConfig({ name, d1, liveId, previewId, kind }) {
 }
 
 const GAME_PACKAGE = {
-  scripts: { dev: 'vite', test: 'vitest run', check: 'tsc && node --test test/*.test.mjs && vitest run', build: 'node scripts/build.mjs && vite build', play: 'node scripts/play.mjs', shots: 'node scripts/shots.mjs', phone: 'node scripts/phone.mjs' },
+  scripts: { dev: 'vite', test: 'vitest run', check: 'tsc && node --test test/*.test.mjs && vitest run', build: 'node scripts/build.mjs && vite build && node scripts/build-id.mjs dist --write dist/build-id.txt', play: 'node scripts/play.mjs', shots: 'node scripts/shots.mjs', phone: 'node scripts/phone.mjs' },
   dependencies: { three: '^0.186.1' },
   devDependencies: { '@types/three': '^0.186.0', 'playwright-core': '^1.64.1', typescript: '^5.9.3', vite: '^8.3.4', vitest: '^5.0.5' },
 }
@@ -150,6 +151,7 @@ export function writeScaffold(dir, { name, d1, liveId, previewId, kind, org = OR
   cpSync(TEMPLATE, dir, { recursive: true })
   if (kind === 'game') cpSync(GAME_TEMPLATE, dir, { recursive: true, force: true })
   for (const script of [...CHECK_SCRIPTS, ...(kind === 'game' ? GAME_CHECK_SCRIPTS : [])]) cpSync(new URL(script, SKILLS), join(dir, 'scripts', basename(script)))
+  if (kind === 'game') cpSync(BUILD_ID_SCRIPT, join(dir, 'scripts/build-id.mjs'))
   if (!d1) rmSync(join(dir, 'migrations'), { recursive: true, force: true })
   for (const file of ['README.md', 'CLAUDE.md', 'src/index.js', '.github/workflows/live.yml', '.github/workflows/journey.yml', ...(kind === 'game' ? ['index.html', 'design/DESIGN.md'] : [])]) {
     const path = join(dir, file)

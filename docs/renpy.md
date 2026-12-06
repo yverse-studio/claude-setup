@@ -62,6 +62,7 @@ a corner. Reference: companyxy-spiel `game/szene.rpy`. Lessons that cost a round
 - Build: `./renpy.sh launcher distribute <proj> --package pc --destination <dir>` (about 40 MB zip).
   **Start the built copy once**: unzip it, then run `xvfb-run -a ./<Name>.sh` and check that there is
   no `traceback.txt`. The SDK test alone missed the `gui7` crash.
+- **Install step (every time a build is assembled or copied to where it is played):** copy `docs/renpy-template/build_check.rpy` into `game/` and `scripts/build-id.mjs` into the project; after `distribute` and unzip run `node scripts/build-id.mjs <build dir> --write <build dir>/game/build-id.txt`, play the build, then `node <claude-setup>/scripts/build-check.mjs check <BUILD-CHECK.md> --root <project files> --build <build dir> --run` (`stamp` writes `build-check.json` next to `<Name>.sh`). Until a stamp names the build the window title reads `<name> UNCHECKED`; a file swapped by hand after the stamp keeps the title, `check --build` is red on it. [guard: test scripts/build-title.test.mjs]
 
 ## Get it onto yskills' laptop
 
