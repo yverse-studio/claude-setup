@@ -108,6 +108,7 @@ for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (exist
 // maxTurns can loop until the context is gone (benchmark 2026-10-18, complaints 3 and 7).
 const DESC_MAX = 200 // short enough that nothing is cut, whatever the listing budget is
 const TURNS_MAX = 100
+const SKILL_MAX_BYTES = 20000
 const descriptionOf = (file) => {
   const raw = frontmatter(join(root, file))?.description ?? ''
   try { return JSON.parse(raw) } catch { return raw.replace(/^['"]|['"]$/g, '') }
@@ -118,6 +119,9 @@ for (const n of dirs('.claude/skills')) {
   const d = descriptionOf(file)
   if (d.length > DESC_MAX) errors.push(`${file}: description is ${d.length} characters, the cap is ${DESC_MAX}; put the "Use when ..." trigger words first and cut the rest`)
   if (d && !/\bUse\b/.test(d)) errors.push(`${file}: description has no "Use when/for ..." sentence naming what makes it fire`)
+  // #879: a skill is loaded whole when invoked; detail beyond this goes into reference files the skill links.
+  const bytes = statSync(join(root, file)).size
+  if (bytes > SKILL_MAX_BYTES) errors.push(`${file}: ${bytes} bytes, the cap is ${SKILL_MAX_BYTES}; move detail into a refs/ file and link it`)
 }
 for (const f of mds('.claude/agents')) {
   const n = f.replace(/\.md$/, '')

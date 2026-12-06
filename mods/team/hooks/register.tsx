@@ -16,7 +16,7 @@ const KEPT_RUNS = 40
 
 // The nine roles HQ and the thread titles use. The session itself is the Project Manager.
 export const ROLES: { id: RoleId; name: string; agents: RegExp }[] = [
-  { id: 'pm', name: 'Project Manager', agents: /^planner$|^architect$|^plan$/i },
+  { id: 'pm', name: 'Project Manager', agents: /^architect$|^plan$/i },
   { id: 'researcher', name: 'Researcher', agents: /^$/ },
   { id: 'designer', name: 'Designer', agents: /design-critic|a11y/i },
   { id: 'programmer', name: 'Programmer', agents: /^$/ },
