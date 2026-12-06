@@ -200,7 +200,7 @@ test('#906 gate 2: the source is explicit: a dead fetch keeps the file even besi
 test('#906 gate 3: In work takes the latest start of an item and skips a false start that was not lifted', () => {
   const out = folder()
   const at = (s, hh, extra) => logStart({ session: `a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c${s}`, item: '#12', ...extra }, out, new Date(`2026-11-13T0${hh}:00:00Z`))
-  at('01', 6, { role: 'Planner' })
+  at('f1', 6, { role: 'Planner' }) // the later start has the smaller session id: file name order is not time order
   at('02', 8, { role: 'Programmer' })
   refreshIssues(() => ({ repo: 'o/r', issues: ISSUES }), out, NOW)
   assert.match(sec(readFileSync(join(out, 'ISSUES.md'), 'utf8'), 'In work'), /#12 .*Programmer, since 2026-11-13 08:00/, 'the latest start, not the oldest')
@@ -210,4 +210,9 @@ test('#906 gate 3: In work takes the latest start of an item and skips a false s
   const md = readFileSync(join(refused, 'ISSUES.md'), 'utf8')
   assert.equal(sec(md, 'In work'), '- none', 'a refused start did no work')
   assert.match(sec(md, 'Next'), /#12 /)
+})
+
+test('#906: planIssues without an origin returns an empty list, so refreshIssues reads PLAN.json', async () => {
+  const { planIssues } = await import('../global/rule-guard.mjs')
+  assert.deepEqual(planIssues(mkdtempSync(join(tmpdir(), 'noorigin-'))), { repo: '', issues: [] })
 })

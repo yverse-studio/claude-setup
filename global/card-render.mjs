@@ -49,7 +49,7 @@ export function compact(full) {
   const sizes = part('## Sizes', '## Roster').split('\n').filter((l) => /^\| [SML] \|/.test(l)).map((l) => { const c = cells(l); return `- ${c[1]}: ${clip(flat(c[2]), 62)}; threads: ${clip(flat(c[3]), 50)}` })
   const roster = part('## Roster', '## Kits').split('\n').filter((l) => l.startsWith('- ') && /thread/.test(l)).map((l) => { const [r, ...rest] = l.slice(2).split(': '); return `- ${r}: ${clip(flat(rest.join(": ")), 36)}` })
   const kits = part('## Kits').split('\n').filter((l) => l.startsWith('- ')).map((l) => (flat(l).match(/^- `?([\w-]+)/) ?? [])[1]).filter(Boolean)
-  // An empty Sizes, Roster or Kits section makes the chat guess (a test pins this).
+  // An empty Sizes, Roster or Kits section makes the chat guess (pinned).
   for (const [name, rows] of [['Sizes', sizes], ['Roster', roster], ['Kits', kits]]) if (!rows.length) throw new Error(`coordinator card: the ${name} section of docs/TEAMS.md has no row`)
   const who = flat((part('## Spawn rule', '## Sizes').match(/\*\*Who builds and who judges\*\*[^\n]*/) ?? [''])[0]).replace(/^\*\*Who builds and who judges\*\* \([^)]*\)\. /, '')
   if (!who) throw new Error('coordinator card: docs/TEAMS.md has no "Who builds and who judges" paragraph')
@@ -271,7 +271,7 @@ function planRows(out) {
   const n = p.items.filter((it) => !OVER.test(it.status)).length
   return { repo: 'PLAN.json', issues: p.items.map((it) => ({ number: it.id, title: it.title, state: OVER.test(it.status) ? 'closed' : 'open', status: it.status, deps: it.deps, waits: it.waits_on, owner: it.owner, updated: p.updated, milestone: { title: p.goal, open: n, closed: p.items.length - n } })) }
 }
-const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).sort().map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)) } catch { return [] } }
+const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at)) } catch { return [] } }
 // `fetchIssues()` gives { repo, issues } or null. Skipped under 60 s; a dead fetch keeps the file; an empty list rewrites only a same-repo file.
 export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date()) {
   try {
@@ -305,7 +305,7 @@ export function startOutcome(check = '', modelCheckText = '') {
   const why = lacks ? lacks.split(', ') : repair ? [repair[1].slice(0, 60)] : []
   return typed ? { outcome: 'typed', reasons: ['no valid Template line', ...why] } : { outcome: 'repaired', reasons: why }
 }
-// A real session id is a UUID; a hand-run hook, probe or test never reaches the log or its count (B3 #730).
+// A real session id is a UUID; a probe or test never reaches the log or its count (B3 #730).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isRealSession = (s) => typeof s === 'string' && UUID.test(s)
 const REAL_LOG = /^\d{4}-\d{2}-\d{2}-[0-9a-f]{32}\.json$/i
