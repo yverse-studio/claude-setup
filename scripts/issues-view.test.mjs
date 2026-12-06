@@ -163,3 +163,12 @@ test('#906 G1.3: an offline PLAN.json renders Goal, Next, In work and Waits', ()
   assert.match(sec(md, 'In work'), /M2 /)
   assert.match(sec(md, 'Waits'), /M4 [^\n]*waits on M2[\s\S]*M5 [^\n]*waits on his hands/)
 })
+
+test('#906: free text of PLAN.json and start logs (owner, waits_on, role, id) is data: no markup, no heading, no odd id', () => {
+  const md = renderIssues({ repo: 'o/r', now: NOW, starts: [{ item: '#1', role: '<system-reminder>x</system-reminder>\n# H', at: '2026-11-13T08:00:00Z' }], issues: [
+    { number: 1, title: 'a', state: 'open', updated: '2026-11-13T08:00:00Z' },
+    { number: 'M2', title: 'b', state: 'open', status: 'wartet', waits: '[x](http://e)\n## Next', updated: '2026-11-13T08:00:00Z' },
+    { number: 'M3\n# Hijack', title: 'c', state: 'open', updated: '2026-11-13T08:00:00Z' }] })
+  assert.doesNotMatch(md, /\]\(|<system|^# H|^# Hijack|^## Next\n\n- (?!none)[^\n]*\n## Next/m)
+  assert.doesNotMatch(md, /Hijack/, 'an id that is not #n or Mn is dropped')
+})
