@@ -39,9 +39,60 @@ test('G7.2: a complete brief without the line starts as typed: the note holds th
   assert.equal(startOutcome(out).outcome, 'typed')
 })
 
-test('G7.3: a brief stamped with the previous hash is clean; any other hash is typed', async () => {
-  assert.doesNotMatch(await check(withHash(built(), TEMPLATE_HASHES[1])), /Brief typed/)
-  assert.match(await check(withHash(built(), 'deadbeef')), /^Brief typed\b/m)
+test('G7.3: a brief stamped with the previous hash is clean; any other hash is typed (with two different hashes in the constant)', async () => {
+  const was = [...TEMPLATE_HASHES]
+  try {
+    TEMPLATE_HASHES[1] = '1234abcd' // the module's own array: the guard reads the same one
+    assert.doesNotMatch(await check(withHash(built(), '1234abcd')), /Brief typed/, 'the previous hash is clean')
+    assert.doesNotMatch(await check(withHash(built(), was[0])), /Brief typed/, 'the current hash is clean')
+    assert.match(await check(withHash(built(), 'deadbeef')), /^Brief typed\b/m)
+    assert.match(await check(without(built())), /^Brief typed\b/m)
+  } finally { TEMPLATE_HASHES[1] = was[1] }
+})
+
+const REVIEWER = ['Role: Reviewer · Kit: setup · Size: S', 'Item: #872', 'Plan: n/a, size S', 'Acceptance: the verdict', 'Model: x', 'Skills: .claude/skills/operator/roles/reviewer.md', 'Threads: list_threads checked, none open on this topic',
+  'Prior art: .claude/skills/operator/gate.md and the setup kit\'s checks (docs/TEAMS.md, Kits) -> adapt, because the gate rules exist', 'Round: 2', 'Asset: yverse-studio/claude-setup#902', 'Done when: a verdict comment', 'Stop when: 3 rounds', 'Start: read MEMORY.md first',
+  'Judge the head sha and post the verdict as one comment.'].join('\n')
+
+test('a typed Reviewer brief keeps Round and Asset in the block, and the note says the task text still holds', async () => {
+  const out = await check(REVIEWER)
+  assert.match(out, /^Brief typed\b[^\n]*the task text and every other line of the brief still hold/m)
+  assert.match(out, /^Round: 2$/m)
+  assert.match(out, /^Asset: yverse-studio\/claude-setup#902$/m)
+  assert.doesNotMatch(out, /^Judge the head sha/m, 'the free task line stays in the brief, not in the block')
+})
+
+test('a typed short-form brief (the card\'s form, task as a free line) is typed and its task line is not claimed by the block', async () => {
+  const short = ['Role: Programmer · Kit: setup · Size: S', 'Model: x', 'Item: new', 'Plan: n/a, size S', 'Acceptance: tests pass', 'Prior art: a/b -> adapt, because it exists', 'Fix the typo in README.'].join('\n')
+  const out = await check(short)
+  assert.match(out, /^Brief typed\b/m)
+  assert.match(out, /still hold/)
+  assert.doesNotMatch(out, /Fix the typo/)
+})
+
+test('a found value with angle brackets stays in the typed block; an untouched placeholder is dropped', async () => {
+  const out = await check(without(built()).replace(/^Acceptance:.*$/m, 'Acceptance: render the <div> and see it').replace(/^Threads:.*$/m, 'Threads: <list_threads result>'))
+  const block = out.split('\n').slice(out.split('\n').findIndex((l) => /^Template:/.test(l)))
+  assert.ok(block.includes('Acceptance: render the <div> and see it'), 'a value with <div> is kept')
+  assert.ok(!block.some((l) => /^Threads:/.test(l)), 'a line that is only a placeholder is dropped')
+})
+
+test('the typed note comes last, after a Brief repair note', async () => {
+  const out = await check(without(built()).replace(/^Threads:.*\n/m, '').replace(/^Prior art:.*\n/m, ''))
+  assert.ok(out.indexOf('Brief repair') >= 0 && out.indexOf('Brief typed') > out.indexOf('Brief repair'), out)
+})
+
+test('a found value with (n) numbering or ". Do no work" is rewritten, so a refusal template gives one reason per gap', async () => {
+  const out = await check(without(built()).replace('Size: S', 'Size: M').replace(/^Item:.*\n/m, '').replace(/^Acceptance:.*$/m, 'Acceptance: first (1) then (2) ok. Do no work twice'))
+  assert.match(out, /^Brief check/)
+  assert.match(out, /^Acceptance: first \[1\] then \[2\] ok; Do no work twice$/m)
+  assert.deepEqual(startOutcome(out).reasons.filter((r) => /first|\[1\]|Do no work/.test(r)), [])
+})
+
+test('a typed start that also repaired lines logs them next to the typed reason', () => {
+  const o = startOutcome('Brief repair (no block): the brief lacks Skills, Start. Work as if it read: x\nBrief typed (no valid Template line, #872): y')
+  assert.equal(o.outcome, 'typed')
+  assert.deepEqual(o.reasons, ['no valid Template line', 'Skills', 'Start'])
 })
 
 test('G7.4: a typed brief with a judgment gap locks, and the lock text holds the rendered block with the found values in place', async () => {
@@ -62,6 +113,8 @@ test('G7.5: statsLine and the 7-day line count typed', () => {
   rmSync(out, { recursive: true, force: true })
 })
 
-test('G7.6: the card says the brief is the plan issue block, unchanged', () => {
+test('the card says a planned slice\'s brief is the plan issue block, as is; the Planner playbook names the block and the check', () => {
   assert.match(briefSection(), /Planned slice: its plan issue's `## Brief`, as is/)
+  const planner = readFileSync(join(root, '.claude/skills/operator/roles/planner.md'), 'utf8')
+  assert.match(planner, /`## Brief` block rendered by `node scripts\/brief\.mjs`[^\n]*team-guard\.mjs check/)
 })

@@ -169,7 +169,7 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
   const keys = [...ORDER.filter((k) => rows.has(k) || k === 'Topic'), ...fields.map((f) => f.key).filter((k) => !ORDER.includes(k))]
   const at = keys.indexOf('Done when')
   const keyed = [...keys.filter((k) => ORDER.includes(k)).slice(0, at < 0 ? undefined : at), ...keys.filter((k) => !ORDER.includes(k)), ...keys.filter((k) => ORDER.includes(k)).slice(at < 0 ? keys.length : at)]
-  const lines = [`Template: ${role} ${TEMPLATE_HASHES[0]}`, `Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`] // #872: the stamp; briefCheck calls a brief without it typed
+  const lines = [`Template: ${role} ${TEMPLATE_HASHES[0]}`, `Role: ${role} · Kit: <${kitCell}> · Size: <${offered.join('|')}>`]
   for (const key of keyed) {
     if (key === 'Done when' && gateRole) lines.push(...GATE_ROUND_LINES)
     const f = rows.get(key)
@@ -270,7 +270,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- M50 slice C: every thread start is counted, so the false-start rate is a number (docs/WORKFLOW.md, Thread starts)
 // One file per start, `brief-log/<date>-<session>.json` in the project's rulebook folder; one writer per file, so two threads never overwrite each other.
-// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved: the start was not needed), typed (#872: no valid Template stamp; the thread rendered the block itself and started).
+// Outcomes: clean, repaired, refused (a judgment gap), wrong-model (a restart is needed), duplicate (reserved), typed (#872: no valid Template stamp).
 export const OUTCOMES = ['clean', 'repaired', 'refused', 'wrong-model', 'duplicate', 'typed']
 export const FALSE_STARTS = ['refused', 'wrong-model', 'duplicate']
 // The outcome of one start from the brief check's text (rule-guard briefCheck) and the model check's text.
@@ -279,11 +279,12 @@ export function startOutcome(check = '', modelCheckText = '') {
   const full = [...String(check).matchAll(/\((\d+)\) (.*?)(?= \(\d+\) |\. Do no work)/g)].map((m) => m[2].trim())
   if (/^Brief check\b/.test(check)) return { outcome: full.some((i) => /ask the coordinator to restart it on that model/.test(i)) ? 'wrong-model' : 'refused', reasons: full.map((i) => i.split(' (found')[0].slice(0, 80)) }
   // Any repair text counts, whatever it repairs: a `Brief fill:` line alone (a derived gap) is clean.
-  if (/^Brief typed\b/m.test(check)) return { outcome: 'typed', reasons: ['no valid Template line'] }
   const repair = String(check).match(/Brief repair \(no block\): ([^\n]*)/)
-  if (!repair) return { outcome: 'clean', reasons: [] }
-  const lacks = repair[1].match(/^the brief lacks ([^.]*?)\. Work as if/)?.[1]
-  return { outcome: 'repaired', reasons: lacks ? lacks.split(', ') : [repair[1].slice(0, 60)] }
+  const typed = /^Brief typed\b/m.test(check) // #872
+  if (!repair && !typed) return { outcome: 'clean', reasons: [] }
+  const lacks = repair?.[1].match(/^the brief lacks ([^.]*?)\. Work as if/)?.[1]
+  const why = lacks ? lacks.split(', ') : repair ? [repair[1].slice(0, 60)] : []
+  return typed ? { outcome: 'typed', reasons: ['no valid Template line', ...why] } : { outcome: 'repaired', reasons: why }
 }
 // A real session id is a UUID. A hand-run hook, a probe or a test names its session anything else; those never reach the log or its count (B3 #730).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

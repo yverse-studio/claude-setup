@@ -138,7 +138,7 @@
   ],
   "maxBytes": {
     "global/attempt-guard.mjs": 5120,
-    "global/card-render.mjs": 34816,
+    "global/card-render.mjs": 33792,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 56320,
@@ -146,7 +146,7 @@
     "global/rule-guard.mjs": 185344,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
-    "global/team-guard.mjs": 63488,
+    "global/team-guard.mjs": 62464,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 46080,
     ".claude/skills/operator/gate.md": 44032
