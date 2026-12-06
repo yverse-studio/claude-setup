@@ -297,13 +297,16 @@ const inputsSetup = () => {
   writeFileSync(join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md'), `Base: BT_female body.blend ${sha}\n`)
   writeFileSync(join(d, 'PLAN.md'), `${PLAN}\nPre-gate: PREGATE.md\n## Inputs\n| Input | Base it must sit on |\n|---|---|\n| lib/clothes/CL_top | BT_female |\n`)
   writeFileSync(join(d, 'ref.png'), 'r'); writeFileSync(join(d, 'side.png'), 's')
+  mkdirSync(join(d, 'plans'))
+  writeFileSync(join(d, 'plans', 'PLAN.md'), readFileSync(join(d, 'PLAN.md'), 'utf8'))
   writeFileSync(join(d, 'LOCK.md'), LOCK.replace('Inputs: none, a check strip of one pose only\n', 'Inputs: PLAN.md\n'))
+  writeFileSync(join(d, 'SUB-LOCK.md'), LOCK.replace('Inputs: none, a check strip of one pose only\n', 'Inputs: plans/PLAN.md\n'))
   return d
 }
 test('#910 G5.2: a lock without an Inputs: line is a problem; none needs a why; a named plan runs the inputs check', () => {
   assert.match(lockProblems(LOCK.replace(/^Inputs:.*\n/m, ''), { base: dir }).join('\n'), /no `Inputs:/)
   assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: none'), { base: dir }).join('\n'), /Inputs: none.*why/)
-  assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: <plan>'), { base: dir }).join('\n'), /Inputs:/)
+  assert.match(lockProblems(LOCK.replace(/^Inputs:.*$/m, 'Inputs: <plan>'), { base: dir }).join('\n'), /no `Inputs:/)
   assert.deepEqual(lockProblems(LOCK, { base: dir }), [])
   const d = inputsSetup()
   try {
@@ -317,7 +320,7 @@ test('#910 G5.2: the runner prints JOB BLOCKED naming the stale input before any
   const d = inputsSetup()
   try {
     writeFileSync(join(d, 'body.blend'), 'body v3')
-    const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'laptop-job.mjs'), '--no-gpu', '--no-progress', 'test of the refusal', '--plan', join(d, 'PLAN.md'), '--lock', join(d, 'LOCK.md'), '--root', d, '--', 'blender.exe', '-b'],
+    const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'laptop-job.mjs'), '--no-gpu', '--no-progress', 'test of the refusal', '--plan', join(d, 'PLAN.md'), '--lock', join(d, 'SUB-LOCK.md'), '--root', d, '--', 'blender.exe', '-b'],
       { encoding: 'utf8', env: { ...process.env, STUDIO_ROOT: d, LAPTOP_JOB_LOG: process.platform === 'win32' ? 'NUL' : '/dev/null', LAPTOP_JOB_LOCK_DIR: d } })
     assert.match(r.stdout, /^JOB BLOCKED .*CL_top.*BT_female/m, r.stdout + r.stderr)
   } finally { rmSync(d, { recursive: true, force: true }) }

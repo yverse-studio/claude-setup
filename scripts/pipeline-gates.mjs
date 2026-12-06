@@ -273,9 +273,9 @@ export function retiredCheck(decisionsFile, paths, rulesRoot) {
 // #910 yskills point 8: an asset's STATUS.md names its base (`Base: <id> <path> <sha12>`, path from the root); a plan for asset work has
 // `## Inputs` (`| Input | Base it must sit on |`). Red per input: not found, no Base: line, another base, a base file gone or changed since.
 export function inputRows(text) {
-  const m = /^##[ \t]+Inputs[ \t]*$/im.exec(text)
+  const m = /^##[ \t]+\**Inputs\**:?[ \t]*$/im.exec(text)
   if (!m) return null
-  return text.slice(m.index + m[0].length).split(/^#{1,6}[ \t]/m)[0].split('\n').filter((l) => /^\s*\|/.test(l))
+  return text.slice(m.index + m[0].length).split(/^#{1,2}[ \t]/m)[0].split('\n').filter((l) => /^\s*\|/.test(l))
     .map((l) => l.split('|').slice(1, -1).map((c) => c.trim().replace(/^`|`$/g, ''))).filter((c) => c[0] && !/^:?-+:?$/.test(c[0]) && !/^input$/i.test(c[0]))
 }
 export function inputsProblems(text, root) {
@@ -288,9 +288,9 @@ export function inputsProblems(text, root) {
     if (!existsSync(join(dir, 'STATUS.md'))) return [`${input}: not found (no STATUS.md at ${dir})`]
     const b = /^[ \t>*_-]*Base:[ \t*_]*(\S+)[ \t]+(.+?)[ \t]+([0-9a-f]{12})\b/im.exec(readFileSync(join(dir, 'STATUS.md'), 'utf8'))
     if (!b) return [`${input}: STATUS.md has no \`Base: <id> <path> <sha12>\` line`]
-    const [, id, path, said] = b, need = want.split(/\s+/)[0]
-    if (need && placeholder(need)) return [`${input}: the plan names no base`]
-    if (need && id !== need) return [`${input}: sits on ${id}, the plan needs ${need}`]
+    const [id, path, said] = [b[1], b[2].replace(/^`|`$/g, ''), b[3].toLowerCase()], need = want.split(/\s+/)[0].replace(/^[`*_]+|[`*_]+$/g, '')
+    if (!need || placeholder(want)) return [`${input}: the plan names no base`]
+    if (id !== need) return [`${input}: sits on ${id}, the plan needs ${need}`]
     if (!existsSync(at(path))) return [`${input}: base ${id} ${path} not found`]
     const now = statSync(at(path)).isDirectory() ? manifest(at(path)).id : sha256(at(path)).slice(0, 12)
     return now === said ? [] : [`${input}: base ${id} ${path} is now ${now}, STATUS.md says ${said} (stale: refit or rebuild on the new base first)`]

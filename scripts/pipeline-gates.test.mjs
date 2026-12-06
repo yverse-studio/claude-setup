@@ -947,3 +947,20 @@ test('#910 G5.1: a base folder is hashed with build-id manifest; the CLI prints 
     assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
   } finally { rmSync(d, { recursive: true, force: true }) }
 })
+test('#910 review: an empty base cell is red; dressed cells, upper-case hex, a backticked path and a ## Inputs: heading read as meant', () => {
+  const d = inputsRoot()
+  try {
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| |'), d).join('\n'), /CL_top: the plan names no base/)
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '|'), d).join('\n'), /the plan names no base/)
+    assert.match(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| <base id> |'), d).join('\n'), /the plan names no base/)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| **BT_female** |'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('| BT_female |', '| `BT_female` (v2) |'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('## Inputs', '## Inputs:'), d), [])
+    assert.deepEqual(inputsProblems(INPUTS_PLAN.replace('## Inputs\n', '## Inputs\n### note\n'), d), [])
+    const st = join(d, 'lib', 'clothes', 'CL_top', 'STATUS.md')
+    writeFileSync(st, `Base: BT_female lib/bases/body.blend ${sha12('body v2').toUpperCase()}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+    writeFileSync(st, `Base: BT_female \`lib/bases/body.blend\` ${sha12('body v2')}\n`)
+    assert.deepEqual(inputsProblems(INPUTS_PLAN, d), [])
+  } finally { rmSync(d, { recursive: true, force: true }) }
+})
