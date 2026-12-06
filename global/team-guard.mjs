@@ -66,7 +66,17 @@ function fetchAll(dir, files, url, seconds, parallel = false) {
 }
 // The pre-push hook rides the guard download: git skips a hook without the exec bit and says nothing (S10).
 const PREPUSH = 'git-hooks/pre-push'
-const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH ? `${RAW}global/${f}` : RAW + f)
+const SET = 'guards.json' // #922: hashes of one commit's guards; they install with it or not at all (raw URLs are cached apart for 300 s, so one download can mix commits)
+const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH || f === SET ? `${RAW}global/${f}` : RAW + f)
+export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/g, '')).digest('hex').slice(0, 12)
+export const guardSetManifest = (read) => Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(read(f))]))
+export function vetSet(fetched) {
+  const by = new Map(fetched.map((e) => [e.f, e]))
+  let want = {}
+  try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) } catch { /* no manifest */ }
+  const whole = GUARD_FILES.every((f) => by.get(f)?.got && setHash(text(by.get(f).tmp)) === want[f])
+  return fetched.map((e) => ((GUARD_FILES.includes(e.f) || e.f === SET) && !whole ? { ...e, got: false } : e))
+}
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
 const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
 export const roleFiles = (dir) => [...new Set([...text(join(dir, 'docs', 'TEAMS.md')).matchAll(ROLE_LINK)].map((m) => m[1]).filter((f) => !BOOT_FILES.includes(f))), GATE_FILE]
@@ -81,8 +91,8 @@ export function refresh(dir, only = null) {
   const guards = GUARD_FILES.filter((f) => !only || only.includes(f)) // a guard missing on disk is fetched too: an image pasted before a guard existed never had it (2026-11-12)
   const boot = only ? [] : get(BOOT_FILES, (f) => RAW + f, 2.5)
   if (boot.length) install(dir, boot) // TEAMS.md first: it names the playbooks of the last download
-  const fresh = get([...guards, ...(only ? [] : [PREPUSH])], guardUrl, 1.5)
-  install(dir, [...fresh, ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
+  const fresh = get([...guards, ...(only ? [] : [SET, PREPUSH])], guardUrl, 1.5)
+  install(dir, [...(only ? fresh : vetSet(fresh)), ...(only ? [] : get(roleFiles(dir), (f) => RAW + f, 1.5, true))])
 }
 function install(dir, fetched) {
   for (const { f, tmp, got, ok } of fetched) {
@@ -110,7 +120,10 @@ export function guardVersion(dir) {
   const hash = createHash('sha256')
   for (const f of have) hash.update(`${f}\0${text(join(dir, f))}`)
   const missing = GUARD_FILES.filter((f) => !have.includes(f))
-  return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
+  let set = {}
+  try { set = JSON.parse(text(join(dir, SET)) || '{}') } catch { /* unreadable manifest */ }
+  const off = Object.keys(set).length ? have.filter((f) => setHash(text(join(dir, f))) !== set[f]) : []
+  return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${off.length ? `, MIXED install: ${off.join(', ')} differ from guards.json: tell the coordinator` : ''}${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
 }
 
 export const modelFile = (session) => join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)

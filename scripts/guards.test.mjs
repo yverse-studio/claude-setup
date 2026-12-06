@@ -11,7 +11,10 @@ import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
-import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
+import { GUARD_FILES, TEMPLATE_HASHES, setHash } from '../global/team-guard.mjs'
+
+// #922: refresh installs the guards only with a guards.json whose hashes they match; the fake curl serves this manifest (contentFor: what it writes for each guard).
+const setManifest = (bin, contentFor) => writeFileSync(join(bin, 'manifest.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(contentFor(f))]))))
 const privateTmp = sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
@@ -623,7 +626,8 @@ test('team guard: refresh replaces an installed guard with main\'s ES module cop
   const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
   const old = process.env.PATH
   try {
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/*) printf '#!/usr/bin/env node\\nimport { join } from "node:path"\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*) printf '#!/usr/bin/env node\\nimport { join } from "node:path"\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    setManifest(bin, () => '#!/usr/bin/env node\nimport { join } from "node:path"\n// new\n')
     writeFileSync(join(dir, 'rule-guard.mjs'), '#!/usr/bin/env node\n// old\n')
     process.env.PATH = `${bin}:${old}`
     if (process.platform === 'win32') return
@@ -641,7 +645,8 @@ test('team guard: refresh fetches a guard file the image never installed', async
   const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
   const old = process.env.PATH
   try {
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/*) printf '#!/usr/bin/env node\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/*) printf '#!/usr/bin/env node\\n// new\\n' > "$out" ;; *CLAUDE.md) echo '# Working for yskills' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    setManifest(bin, () => '#!/usr/bin/env node\n// new\n')
     writeFileSync(join(dir, 'rule-guard.mjs'), '#!/usr/bin/env node\n// old\n')
     process.env.PATH = `${bin}:${old}`
     if (process.platform === 'win32') return
@@ -690,7 +695,8 @@ test('team guard: start refreshes first and prints what the refreshed copy print
     // The real hook runs the INSTALLED file, so the old copy is the guard itself, installed.
     cpSync(teamFile, join(dir, 'team-guard.mjs'))
     const runInstalled = (payload, env) => spawnSync(process.execPath, [join(dir, 'team-guard.mjs'), 'start'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000, env: { ...process.env, CLAUDE_CODE_CHILD_SESSION: '', ...env } })
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/team-guard.mjs) printf '#!/usr/bin/env node\\nimport "node:path"\\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\\n' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/guards.json) cp "$(dirname "$0")/manifest.json" "$out" ;; *global/team-guard.mjs) printf '#!/usr/bin/env node\\nimport "node:path"\\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\\n' > "$out" ;; *global/*.mjs) printf '#!/usr/bin/env node\\n// other\\n' > "$out" ;; *) echo doc > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    setManifest(bin, (f) => (f === 'team-guard.mjs' ? '#!/usr/bin/env node\nimport "node:path"\nprocess.stdout.write("fresh " + process.argv[2] + " " + (process.env.CLAUDE_SETUP_START_RERUN ?? "") + " " + process.env.CLAUDE_SETUP_BOOT_FETCH)\n' : '#!/usr/bin/env node\n// other\n'))
     const env = { CLAUDE_SETUP_HOME: home, PATH: `${bin}:${process.env.PATH}` }
     assert.equal(runInstalled({ cwd, session_id: 'r1' }, env).stdout, 'fresh start 1 off', 'the refreshed copy ran once, with the loop flag and no second fetch')
     cpSync(teamFile, join(dir, 'team-guard.mjs'))
