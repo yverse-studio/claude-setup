@@ -17,7 +17,7 @@ const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
 const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'
 const row = (id, status = 'active', said = 'characters stand in A-pose, they look floating') => `| ${id} | 2026-12-06 | "${said}" | https://claude.ai/code/x#cmsg_01ABC | all | cmd: node ok.mjs | none, a number check | none, nothing replaced | ${status} |`
 const list = (...rows) => ['## Rows', ORH, ...rows, '', '## Build scenes', '| Scene | Ref |', '|---|---|', ''].join('\n')
-const DOCS = '| Type | Doc | Laptop path |\n|---|---|---|\n| decisions | CH_Luna/DECISIONS.md | C:\\Studio\\CH_Luna\\DECISIONS.md |\n| body | CH_Luna/README.md | |\n'
+const DOCS = '| Type | Doc | Laptop path |\n|---|---|---|\n| decisions | CH_Luna/DECISIONS.md | CH_Luna/DECISIONS.md |\n| body | CH_Luna/README.md | |\n'
 const NOW = new Date('2026-12-06T22:00:00Z')
 const later = (s) => new Date(NOW.getTime() + s * 1000)
 
