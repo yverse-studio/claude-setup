@@ -1927,14 +1927,22 @@ function planRows(out) {
   return { repo: 'PLAN.json', issues: p.items.map((it) => ({ number: it.id, title: it.title, state: OVER.test(it.status) ? 'closed' : 'open', status: it.status, deps: it.deps, waits: it.waits_on, who: it.waits_owner, fb: it.fallback, since: it.waits_since, owner: it.owner, updated: p.updated, milestone: { title: p.goal, open: n, closed: p.items.length - n } })) }
 }
 const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at)) } catch { return [] } }
+// #937: the header keeps its render time and gains ` · fetch failed <time> UTC`; a good render writes a clean one. Only an existing view is marked.
+const FAILED = / · fetch failed .*$/
+function markStale(file, now) {
+  if (!existsSync(file)) return
+  const [head, ...rest] = readFileSync(file, 'utf8').split('\n')
+  if (head.startsWith('# Plan issues of ')) safeWrite(file, [`${head.replace(FAILED, '')} · fetch failed ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, ...rest].join('\n'), 'ISSUES.md')
+}
 // fetchIssues() -> { repo, issues } | null. Skipped under 60 s; an empty list rewrites only a same-repo file.
 export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date()) {
   try {
     if (!out) return null
     const file = join(out, 'ISSUES.md')
     if (existsSync(file) && now - statSync(file).mtime < 60_000) return null
-    let got = fetchIssues()
-    if (!got?.issues) return null // a dead fetch keeps the file
+    let got = null
+    try { got = fetchIssues() } catch { /* a throwing fetch is a dead one */ }
+    if (!got?.issues) { markStale(file, now); return null } // a dead fetch keeps the rows and says so in the header (#937)
     if (!got.issues.some((i) => i.state === 'open')) got = planRows(out) ?? got // no open plan issue: PLAN.json
     if (!got.issues.length && !(existsSync(file) && readFileSync(file, 'utf8').split('\n', 1)[0].startsWith(`# Plan issues of ${got.repo},`))) return null
     safeWrite(file, renderIssues({ ...got, now, starts: started(out, now) }), 'ISSUES.md')
@@ -2442,13 +2450,13 @@ function loadItem(ref, cwd, env) {
   return { ref, repo, error: `could not fetch ${repo}#${num}` }
 }
 // S2 (#543): the open and recent `plan` issues of the repo, for the coordinator's ISSUES.md. null when nothing could be fetched.
-export function planIssues(cwd) {
-  deadline = Date.now() + 1500
+export function planIssues(cwd, budget = 1500) { // the post hook never blocks and asks for 4000 (#937)
+  deadline = Date.now() + budget
   const repo = originRepo(cwd)
   if (!repo) return { repo: '', issues: [] }
   const get = (path) => {
     for (const [cmd, args] of [['gh', ['api', path]], ['curl', ['-fsS', '--max-time', '0.8', `https://api.github.com/${path}`]]]) {
-      const t = cmd === 'gh' ? left(1100) : left(800)
+      const t = cmd === 'gh' ? left(budget - 400) : left(800)
       if (t < 100) break
       try {
         const list = JSON.parse(execFileSync(cmd, args, { encoding: 'utf8', timeout: t, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] }))
@@ -4029,7 +4037,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (doSafety && session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
-        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
+        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd, 4000)) } catch { /* same */ } }
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.

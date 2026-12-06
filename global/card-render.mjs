@@ -272,14 +272,22 @@ function planRows(out) {
   return { repo: 'PLAN.json', issues: p.items.map((it) => ({ number: it.id, title: it.title, state: OVER.test(it.status) ? 'closed' : 'open', status: it.status, deps: it.deps, waits: it.waits_on, who: it.waits_owner, fb: it.fallback, since: it.waits_since, owner: it.owner, updated: p.updated, milestone: { title: p.goal, open: n, closed: p.items.length - n } })) }
 }
 const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at)) } catch { return [] } }
+// #937: the header keeps its render time and gains ` · fetch failed <time> UTC`; a good render writes a clean one. Only an existing view is marked.
+const FAILED = / · fetch failed .*$/
+function markStale(file, now) {
+  if (!existsSync(file)) return
+  const [head, ...rest] = readFileSync(file, 'utf8').split('\n')
+  if (head.startsWith('# Plan issues of ')) safeWrite(file, [`${head.replace(FAILED, '')} · fetch failed ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, ...rest].join('\n'), 'ISSUES.md')
+}
 // fetchIssues() -> { repo, issues } | null. Skipped under 60 s; an empty list rewrites only a same-repo file.
 export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date()) {
   try {
     if (!out) return null
     const file = join(out, 'ISSUES.md')
     if (existsSync(file) && now - statSync(file).mtime < 60_000) return null
-    let got = fetchIssues()
-    if (!got?.issues) return null // a dead fetch keeps the file
+    let got = null
+    try { got = fetchIssues() } catch { /* a throwing fetch is a dead one */ }
+    if (!got?.issues) { markStale(file, now); return null } // a dead fetch keeps the rows and says so in the header (#937)
     if (!got.issues.some((i) => i.state === 'open')) got = planRows(out) ?? got // no open plan issue: PLAN.json
     if (!got.issues.length && !(existsSync(file) && readFileSync(file, 'utf8').split('\n', 1)[0].startsWith(`# Plan issues of ${got.repo},`))) return null
     safeWrite(file, renderIssues({ ...got, now, starts: started(out, now) }), 'ISSUES.md')
