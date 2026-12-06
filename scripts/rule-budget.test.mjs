@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { measure, compare, capProblems } from './rule-budget.mjs'
+import { measure, compare, capProblems, byteProblems, BYTE_FILES } from './rule-budget.mjs'
 
 const guards = { 'test scripts/x.test.mjs': 1, 'hook global/h.mjs': 1, 'deny Bash(rm *)': 1 }
 const has = (kind, target) => `${kind} ${target}` in guards
@@ -92,4 +92,19 @@ test('the frozen baseline carries the topic-claim keys and --freeze keeps them',
   const base = JSON.parse(readFileSync(new URL('../config/rule-budget.json', import.meta.url), 'utf8'))
   assert.ok(base.topics && Array.isArray(base.topicAllow))
   assert.match(readFileSync(new URL('./rule-budget.mjs', import.meta.url), 'utf8'), /was\.topics[\s\S]*was\.topicAllow/)
+})
+
+// #877: guards and the big boot docs have a byte budget too (rule-guard grew 40 % in 14 days); CI fails above it.
+test('byteProblems: a file over its budget fails, at or under passes, an unbudgeted guard fails', () => {
+  const base = { maxBytes: { 'global/rule-guard.mjs': 1000, 'docs/TEAMS.md': 500 } }
+  assert.deepEqual(byteProblems({ 'global/rule-guard.mjs': 1000, 'docs/TEAMS.md': 10 }, base), [])
+  assert.match(byteProblems({ 'global/rule-guard.mjs': 1001, 'docs/TEAMS.md': 10 }, base).join('\n'), /global\/rule-guard\.mjs is 1001 bytes, budget 1000/)
+  assert.match(byteProblems({ 'global/new-guard.mjs': 5 }, base).join('\n'), /global\/new-guard\.mjs has no byte budget/)
+  assert.deepEqual(byteProblems({ 'docs/TEAMS.md': 9999 }, {}), [], 'no budget block, no check')
+})
+
+test('BYTE_FILES covers every guard script and TEAMS, MAP and gate.md; the frozen budget holds them all', () => {
+  const base = JSON.parse(readFileSync(new URL('../config/rule-budget.json', import.meta.url), 'utf8'))
+  for (const f of ['global/rule-guard.mjs', 'docs/TEAMS.md', 'docs/MAP.md', '.claude/skills/operator/gate.md']) assert.ok(BYTE_FILES().includes(f), f)
+  for (const f of BYTE_FILES()) assert.ok(base.maxBytes?.[f] >= readFileSync(new URL(`../${f}`, import.meta.url)).length, f)
 })
