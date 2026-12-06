@@ -118,3 +118,21 @@ test('the card says a planned slice\'s brief is the plan issue block, as is; the
   const planner = readFileSync(join(root, '.claude/skills/operator/roles/planner.md'), 'utf8')
   assert.match(planner, /`## Brief` block rendered by `node scripts\/brief\.mjs`[^\n]*team-guard\.mjs check/)
 })
+
+const bold = (b) => b.split('\n').map((l) => l.replace(/^([A-Z][\w -]*?):/, '**$1:**')).join('\n')
+
+test('a typed brief with bold keys: the note holds the real Role line and the found values', async () => {
+  const out = await check(bold(without(built())))
+  assert.match(out, /^Brief typed\b/m)
+  assert.match(out, /^Role: Programmer · Kit: setup · Size: S$/m)
+  assert.match(out, /^Item: new$/m)
+  assert.match(out, /^Acceptance: the test passes$/m)
+})
+
+test('a typed bold-key brief that locks: found values in place, the gap stays the placeholder', async () => {
+  const out = await check(bold(without(built()).replace('Size: S', 'Size: M').replace(/^Item:.*\n/m, '')))
+  assert.match(out, /^Brief check/)
+  assert.match(out, /^Role: Programmer · Kit: setup · Size: M$/m)
+  assert.match(out, /^Acceptance: the test passes$/m)
+  assert.match(out, /^Item: <issue #n, M<n> or new>$/m)
+})

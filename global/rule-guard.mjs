@@ -464,14 +464,16 @@ export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
 export const stripTags = (t) => t.replace(/\\[nt]/g, '\n').replace(/<\/?(wake|message|thread|project|project_claude_message|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g, '\n')
 
 // The template a refusal carries: the stamp, one line per applicable row of BRIEF_FIELDS. #872: `found` (a typed brief) fills the rows with its values and keeps its gate-round lines; `bare` drops untouched placeholders.
-const ROUND_LINE = /^[ \t>-]*(?:Round|Asset|Picture card|Topic):[^\n]*$/gim
+const MD = '[*_`]*' // markdown around a key: `**Item:** x`, `**Item**: x`
+const ROUND_LINE = new RegExp(`^[ \\t>-]*${MD}(?:Round|Asset|Picture card|Topic)${MD}:[^\\n]*$`, 'gim')
 export const templateFor = (guard, role, size = 'M', found = '', bare = false) => {
-  const own = found.match(/^[ \t>-]*(Role:[ \t]*[^\n]*Kit:[^\n]*Size:[^\n]*)$/im)?.[1].trim()
-  const plain = own ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
-  const clean = (l) => l.replace(/^[ \t>-]+/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work')
-  const mine = (f) => { const l = found.match(new RegExp(`^[ \\t>-]*${f.key.replace(/\W/g, '\\$&')}:[ \\t]*\\S[^\\n]*$`, 'im'))?.[0]; return l && !/^[^:]+:[ \t]*<[^>\n]*>$/.test(clean(l)) ? clean(l) : null }
+  const clean = (l) => l.replace(new RegExp(`^[ \\t>-]*${MD}([A-Za-z][\\w -]*?)${MD}:${MD}[ \\t]*`), '$1: ').replace(/\*\*$/, '').trim().replace(/\((\d+)\)/g, '[$1]').replace(/\. Do no work/g, '; Do no work')
+  const own = found.match(new RegExp(`^[ \\t>-]*${MD}Role${MD}:[^\\n]*Kit:[^\\n]*Size:[^\\n]*$`, 'im'))?.[0]
+  const stamp = own && clean(own).replace(/[*`]/g, '')
+  const plain = stamp ?? `Role: ${role} · Kit: <kit> · Size: ${size}`
+  const mine = (f) => { const l = found.match(new RegExp(`^[ \\t>-]*${MD}${f.key.replace(/\W/g, '\\$&')}${MD}:${MD}[ \\t]*[^\\s*_\`][^\\n]*$`, 'im'))?.[0]; return l && !/^[^:]+:[ \t]*<[^>\n]*>$/.test(clean(l)) ? clean(l) : null }
   const rows = guard.BRIEF_FIELDS.filter((f) => f.applies?.(plain) ?? true).map((f) => (found && mine(f)) || (bare ? null : f.tpl)).filter(Boolean)
-  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, own ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...(found ? (found.match(ROUND_LINE) ?? []).map(clean) : [])].join('\n')
+  return [`Template: ${role} ${guard.TEMPLATE_HASHES[0]}`, stamp ?? `Role: ${role} · Kit: <kit> · Size: <S|M|L>`, ...rows, ...(found ? (found.match(ROUND_LINE) ?? []).map(clean) : [])].join('\n')
 }
 // #702: the file a brief's `Target image:` line names, when it is on no place this machine reads (as given, under cwd, under the project files); null when it
 // is there, or the line names no file (n/a, a link). The thread gets a start note, no block: the laptop may hold the file (GameDev 2026-11-15, #697).
