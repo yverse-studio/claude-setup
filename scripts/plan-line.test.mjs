@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { PLAN_BUILDER_ROLES, TEMPLATE_HASHES, planAbsent } from '../global/team-guard.mjs'
-import { briefCheck } from '../global/rule-guard.mjs'
+import { briefCheck, stripTags } from '../global/rule-guard.mjs'
 import { CARD_MAX } from '../global/card-render.mjs'
 import { buildCard } from './coordinator-card.mjs'
 
@@ -91,4 +91,38 @@ test('planAbsent: injected lookups, at most 40 folders per root, a drive path an
   assert.equal(planAbsent('Plan: https://x.y/z.md', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: #12', '/c', () => false, () => [], []), null)
   assert.equal(planAbsent('Plan: `/abs/p_x.md`', '/c', () => false, () => [], []), '/abs/p_x.md', 'backticks go, the underscore stays')
+})
+
+// Gate round 1 of PR 931: the fixes, each of these rows failed before.
+test('fix 1: a drive path with `\\n` or `\\t` in it is one path (stripTags keeps it), a real escaped break after it still breaks', async () => {
+  assert.equal(stripTags('Plan: C:\\notes\\x.md\\nAcceptance: ok'), 'Plan: C:\\notes\\x.md\nAcceptance: ok') // path-lint: fixture
+  assert.equal(stripTags('a\\nb\\tc'), 'a\nb\nc')
+  const out = await check('C:\\notes\\tmp\\x.md') // path-lint: fixture
+  assert.ok(!locked(out) && /Plan check: the Plan line names a laptop path/.test(out), out)
+})
+
+test('fix 2: the laptop note comes only from a drive path at the start of the newest Plan line, not from https:// or an older line', async () => {
+  assert.doesNotMatch(await check('https://example.com/plan'), /laptop path/)
+  assert.doesNotMatch(await check('[card](https://example.com/p.md)'), /laptop path/)
+  const text = `<wake reason="spawn"><relay>Plan: docs/TEAMS.md\n${head('Programmer', 'M')}\nPlan: C:\\old\\x.md</relay></wake>` // path-lint: fixture
+  assert.doesNotMatch(await briefCheck(text, root, null), /laptop path/)
+})
+
+test('fix 3: a link reads its target, a drive path with a space is one path', async () => {
+  assert.ok(!locked(await check('[x-PLAN.md](https://example.com/x-PLAN.md)')))
+  assert.ok(!locked(await check('C:\\Users\\y\\My Projects\\plans\\x.md'))) // path-lint: fixture
+  assert.ok(!locked(await check('[plan](docs/TEAMS.md)')), 'a link to a file that exists')
+  assert.match(await check('[plan](docs/none/nope.md)'), GAP, 'a link to a file that is nowhere')
+})
+
+test('fix 4: all eight builder roles lock on Plan: later at M and L; size S, the Planner and a gate role start with a missing file', async () => {
+  for (const role of PLAN_BUILDER_ROLES) {
+    for (const size of ['M', 'L']) assert.match(await check('later', role, size), /Plan is there but not in the asked form/, `${role} ${size}`)
+    assert.doesNotMatch(await check('later', role, 'S'), /Plan is there|Plan names/, `${role} S`)
+  }
+  for (const role of ['Planner', 'Reviewer', 'Tester', 'Researcher']) for (const size of ['M', 'L']) {
+    const out = await check('docs/none/nope.md', role, size)
+    assert.doesNotMatch(out, /Plan names|Plan is there/, `${role} ${size}`)
+  }
+  assert.deepEqual(PLAN_BUILDER_ROLES, ['Programmer', 'Designer', 'Animator', 'Character TD', 'Story Writer', 'Game Designer', 'Content Designer', 'Sound Designer'])
 })

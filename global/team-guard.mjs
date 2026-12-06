@@ -342,15 +342,25 @@ const PLAN_REF = /\.(?:md|json)\b|(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|https?:
 const planLine = (plain) => plain.match(/^[ \t>-]*Plan:[ \t]*([^\n]*)/im)?.[1] ?? ''
 export const needsPlanRef = (plain) => PLAN_BUILDER_ROLES.some((r) => new RegExp(`^[ \\t>-]*Role:[ \\t]*${r}\\b`, 'im').test(plain)) && /\bSize:[ \t]*[ML]\b/i.test(plain)
 export const projectFileRoots = (env = process.env) => (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES ? [] : [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter(Boolean))
+// The newest Plan line's value, marks off; `[label](target)` reads its target. A drive path or a link is judged on the whole value first (spaces, labels).
+const planValue = (text) => { const v = planLine(String(text).replace(/[*`]/g, '')).trim(); return v.match(/^\[[^\]]*\]\(([^)\s]*)\)/)?.[1] ?? v }
+export const planDrive = (text) => /^[A-Za-z]:[\\/]/.test(planValue(text))
 export function planAbsent(brief, cwd, exists = existsSync, list = readdirSync, roots = projectFileRoots()) {
-  const path = planLine(String(brief).replace(/[*`]/g, '')).match(/[^\s<>()[\]"']*\.(?:md|json)\b/i)?.[0]
-  if (!path || /^\w+:\/\//.test(path) || /^[A-Za-z]:[\\/]/.test(path)) return null
+  const v = planValue(brief)
+  const path = /^\w+:\/\/|^[A-Za-z]:[\\/]/.test(v) ? null : v.match(/[^\s<>()[\]"']*\.(?:md|json)\b/i)?.[0]
+  if (!path || /^\w+:\/\//.test(path)) return null
   if (path.startsWith('/')) return exists(path) ? null : path
   const bases = [cwd, ...roots]
   const sub = (b) => { try { return list(b, { withFileTypes: true }).filter((d) => d.isDirectory?.()).slice(0, 40) } catch { return [] } }
   return bases.some((b) => exists(join(b, path)) || sub(b).some((d) => exists(join(b, d.name, path)))) ? null : path
 }
 export const planGap = (path, cwd) => `Plan names ${path}, which is not under ${cwd}, /mnt/project-files/ or one folder below them: the senior (Planner) writes the plan first. Copy the plan to /mnt/project-files/<project>/plans/ or name its issue or card.`
+// The one gap text of a plan that is nowhere, for the start hook and `team-guard.mjs check`; null when the line is ok, not asked for, or found.
+export const planProblem = (brief, cwd, ...rest) => {
+  const plain = String(brief).replace(/[*_`]/g, '')
+  const gone = needsPlanRef(plain) && BRIEF_FIELDS.find((f) => f.key === 'Plan').ok(plain) ? planAbsent(brief, cwd, ...rest) : null
+  return gone ? planGap(gone, cwd) : null
+}
 const sizeCls = (plain) => (small(plain) ? 'recoverable' : 'judgment')
 export const BRIEF_FIELDS = [
   { key: 'Item', name: 'Item: (#n of its issue, M<n> from PLAN.json, or new)', tpl: 'Item: <issue #n, M<n> or new>', ok: line(ITEM_REF), clean: (p) => /^[ \t>-]*Item:[ \t]*(?:issue )?(M\d+|new|(?:[\w.-]+\/[\w.-]+)?#\d+)[ \t]*$/m.test(p.replace(/^([ \t>-]*)item:/gim, '$1Item:')), cls: (p) => (itemFreeText(p) ? 'derived' : sizeCls(p)), fill: (p) => `Item: ${itemTok(p) ?? 'new'}` },
@@ -596,9 +606,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const { modelFor } = await import('./card-render.mjs')
       const id = modelFor(role, brief.match(/\bSize:[ \t]*([SML])\b/i)?.[1]?.toUpperCase() ?? 'M', teams)
       const found = briefProblems(brief, { model: model ?? id, title: title ?? `${role} · check`, teams, checklists: text(join(process.cwd(), CHECKLISTS)) || text(join(dir, CHECKLISTS)) || text(join(near, CHECKLISTS)) })
-      const plainB = brief.replace(/[*_`]/g, '')
-      const gone = needsPlanRef(plainB) && BRIEF_FIELDS.find((f) => f.key === 'Plan').ok(plainB) ? planAbsent(brief, process.cwd()) : null
-      if (gone) found.push(planGap(gone, process.cwd()))
+      const gap = planProblem(brief, process.cwd())
+      if (gap) found.push(gap)
       const named = brief.replace(/[*_`]/g, '').match(/^[ \t>-]*Role:[ \t]*([^·|\n]*?)[ \t]*(?:[·|]|$)/im)?.[1]
       if (named && named !== role) found.unshift(`the brief starts Role: ${named} but you named ${role}: one of them is wrong`)
       if (found.length) found.forEach((f, i) => console.log(`(${i + 1}) ${f}`))
