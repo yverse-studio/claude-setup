@@ -177,7 +177,7 @@ test('#871 G6.4: --cheap needs no pre-gate file', () => {
 })
 test('#871 G6.5: laptop-job takes --root and render-queue passes it on', async () => {
   const { parseArgs } = await import('./laptop-job.mjs')
-  assert.equal(parseArgs(['--root', 'C:\\pf', '--', 'x']).opt.root, 'C:\\pf')
+  assert.equal(parseArgs(['--root', 'pf-folder', '--', 'x']).opt.root, 'pf-folder')
   const { jobArgs } = await import('./render-queue.mjs')
   const a = jobArgs({ name: 'n', cmd: ['blender.exe', '-b'], plan: 'P.md', lock: 'L.md', root: 'R', expensive: true })
   assert.deepEqual(a.slice(a.indexOf('--plan'), a.indexOf('--')), ['--plan', 'P.md', '--lock', 'L.md', '--root', 'R', '--expensive'])
