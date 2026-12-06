@@ -1663,7 +1663,13 @@ async function logGuard(session, id, outcome) {
 // steps: [[id, () => block text | null]...], run in order, lazily; the first refusal wins. A form check past its cap passes and the chain goes on.
 export async function runChecks(steps, { session } = {}) {
   for (const [id, fn] of steps) {
-    const text = await fn()
+    let text
+    try { text = await fn() } catch (e) {
+      // #885: a check that crashes. A safety check fails closed (the call is refused); a form check is skipped, so a bug in a style rule never stops work.
+      if (GUARD_CHECKS[id] !== 'safety') { if (session) await logGuard(session, id, 'crash-pass'); continue }
+      if (session) await logGuard(session, id, 'crash-block')
+      return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
+    }
     if (!text) continue
     if (!session) return text
     if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
@@ -1744,12 +1750,14 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
         const transcript = () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
-        const startNote = agentId ? '' : await startFromTranscript(session, transcript, cwd) // a subagent's call must not spend the thread's once-mark
-        await stampFromTranscript(session, transcript, cwd)
+        // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
+        const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
+        const startNote = agentId ? '' : await soft(() => startFromTranscript(session, transcript, cwd)) // a subagent's call must not spend the thread's once-mark
+        await soft(() => stampFromTranscript(session, transcript, cwd))
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
         let rebriefNote = ''
-        if (session && existsSync(lockFile(session))) { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); if (last) rebriefNote = await relayRebrief(session, last, cwd, knownModel(session, t), t) }
+        if (session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
         if (tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd)) } catch { /* same */ } }
@@ -1779,11 +1787,12 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (!block && session && tool === 'Artifact' && input?.url && input.file_path) writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })
         if (block) { process.stderr.write([block, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
-          const note = [rebriefNote, startNote, jetztWarning(tool, input ?? {}, cwd)].filter(Boolean).join('\n')
+          const note = [rebriefNote, startNote, await soft(() => jetztWarning(tool, input ?? {}, cwd))].filter(Boolean).join('\n')
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }))
         }
-      } catch {
-        // A guard must never break a tool call.
+      } catch (e) {
+        // #885: prompt and stop stay soft (a guard must never break a prompt). The pre hook fails closed: a crash blocks the call, like the timeout does through onFailure.
+        if (mode === 'pre') { process.stderr.write(`rule-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
       }
     })
   }

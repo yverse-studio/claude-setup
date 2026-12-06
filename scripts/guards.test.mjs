@@ -2463,3 +2463,31 @@ test('rule-guard: a Skill call whose result is an error does not count as loaded
   assert.deepEqual(skillStatus(['ponytail', 'toolbox'], { root, home, cwd: home }).listed, { ponytail: 'setup-skills:ponytail' })
   rmSync(home, { recursive: true })
 })
+
+// #885: a guard that crashes or times out must not let the call through (hooks docs: a failed or timed-out PreToolUse hook does not block unless `onFailure: "block"`).
+test('fail closed: a crashing pre guard blocks, a crashing form check passes, a crashing safety check blocks', async () => {
+  const { runChecks } = await import('../global/rule-guard.mjs')
+  for (const f of ['global/rule-guard.mjs', 'global/team-guard.mjs']) {
+    const r = spawnSync(process.execPath, [join(root, f), 'pre'], { input: 'not json {', encoding: 'utf8', timeout: 5000 })
+    assert.equal(r.status, 2, `${f} pre: a crash (unreadable input) must block`)
+    assert.match(r.stderr, /crash|failed/i, `${f}: the refusal says why`)
+  }
+  const boom = () => { throw new Error('boom') }
+  assert.match(await runChecks([['neverpush', boom]]) ?? '', /neverpush.*(crash|failed)/i, 'a safety check that throws blocks')
+  assert.match(await runChecks([['gate', async () => { throw new Error('boom') }]]) ?? '', /gate.*(crash|failed)/i, 'also when async')
+  assert.equal(await runChecks([['kaomoji', boom], ['long-timeout', () => null]]), null, 'a form check that throws is skipped')
+  assert.match(await runChecks([['kaomoji', boom], ['gate', () => 'gate says no']]) ?? '', /gate says no/, 'the chain goes on after a form crash')
+})
+
+test('fail closed: every PreToolUse entry of the guards is registered with onFailure block', () => {
+  for (const f of ['install.mjs', 'cloud/setup.sh']) {
+    const src = readFileSync(join(root, f), 'utf8')
+    assert.match(src, /onFailure/, `${f}: no onFailure at all`)
+    for (const g of ['rule-guard', 'team-guard']) {
+      // the PreToolUse registrations of this guard: the line that adds the `pre` mode entry and its hook object builder
+      const builder = src.match(new RegExp(`const ${g === 'rule-guard' ? 'rule' : 'team'} = \\([^\\n]*`))?.[0] ?? ''
+      assert.match(builder, /onFailure/, `${f}: ${g} hook builder has no onFailure`)
+      assert.match(builder, /"?block"?/, `${f}: ${g} onFailure is not block`)
+    }
+  }
+})

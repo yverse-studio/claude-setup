@@ -614,8 +614,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const board = THREAD_START.test(tool) && transcript ? boardThreads(text(transcript)) : []
       const out = decide(tool, input, [join(cwd, '.claude', 'agents'), join(home, '.claude', 'agents')], unread, teams, checklists, board)
       if (out.block) { process.stderr.write(out.block); process.exitCode = 2 }
-    } catch {
-      // A guard must never break a tool call.
+    } catch (e) {
+      // #885: SessionStart stays soft. The pre hook (model tier, brief lines) fails closed: a crash blocks the call, like the timeout does through onFailure.
+      if (mode === 'pre') { process.stderr.write(`team-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
     }
   })
 }
