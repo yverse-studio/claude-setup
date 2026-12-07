@@ -236,17 +236,17 @@
   "maxBytes": {
     "global/attempt-guard.mjs": 5120,
     ".claude/skills/operator/roles/project-manager.md": 9216,
-    "global/card-render.mjs": 33866,
+    "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 57344,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 187392,
+    "global/rule-guard.mjs": 189440,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 69632,
     "docs/TEAMS.md": 34816,
-    "docs/MAP.md": 46080,
+    "docs/MAP.md": 47104,
     ".claude/skills/operator/gate.md": 40736
   }
 }

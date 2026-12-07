@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -1422,6 +1422,19 @@ export function ownerCorrectionMissing(tool, input = {}, briefText = '', env = p
   }
   return null
 }
+// #873 The decision card waits for SETTLED.md (card-render refreshSettled): a request_decision passes once this session Read the file and the
+// result held its current `rows <sha8>`. A re-render of the same lines keeps the hash, so one Read lasts; no file, no refusal.
+export function settledUnread(tool, transcript = '', env = process.env) {
+  if (tool !== 'mcp__hearthbot__request_decision' || (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES)) return null
+  const dir = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].find((d) => d && existsSync(d))
+  const file = dir && join(dir, 'claude-setup', 'SETTLED.md')
+  const head = file && existsSync(file) ? read(file).split('\n', 1)[0] : ''
+  const hash = head.match(/ · rows ([0-9a-f]{8})/)?.[1]
+  if (!hash || / · settled 0 · /.test(head)) return null // nothing settled: nothing to read first
+  const same = (p) => { try { return realpathSync(p) === realpathSync(file) } catch { return false } }
+  if (toolCalls(String(transcript)).some((c) => c.name === 'Read' && same(String(c.input?.file_path ?? '')) && !c.error && c.result.includes(`rows ${hash}`))) return null
+  return `rule-guard: Read ${file} before a decision card (card line Settled, project-manager.md Facts): its rows are settled and are not asked again. Read it now (current \`rows ${hash}\`), cite the row or the section it names instead of asking; ask only what no row answers.`
+}
 // The file side shared by the CLI and the hook: roots are tried in order for every doc and view, the docs list comes from roots[0] only.
 export function pregateCheck(file, stage, roots, { exists = existsSync, readText = read, size = (p) => { try { return statSync(p).isFile() ? statSync(p).size : 0 } catch { return 0 } } } = {}) {
   const text = exists(file) ? readText(file) : null
@@ -1886,7 +1899,7 @@ export const GUARD_CHECKS = {
   lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
   'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
   'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-  'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
+  'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
 }
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
@@ -2000,7 +2013,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (doSafety && session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
-        if (doForm && tool === 'mcp__hearthbot__post_message') { try { (await import(new URL('./card-render.mjs', import.meta.url))).refreshIssues(() => planIssues(cwd, 4000)) } catch { /* same */ } }
+        if (doForm && tool === 'mcp__hearthbot__post_message') { try { const cr = await import(new URL('./card-render.mjs', import.meta.url)); cr.refreshIssues(() => planIssues(cwd, 4000)); cr.refreshSettled() } catch { /* same */ } } // #873: SETTLED.md beside it
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
@@ -2026,6 +2039,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['guard-mirror', () => guardMirror(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
           ['grill', grill],
+          ['settled-read', () => settledUnread(tool, tool === 'mcp__hearthbot__request_decision' ? transcript() : '')],
         ]
         const safetySteps = allSteps.filter(([id]) => GUARD_CHECKS[id] !== 'form'), formSteps = allSteps.filter(([id]) => GUARD_CHECKS[id] === 'form')
         let block = null
