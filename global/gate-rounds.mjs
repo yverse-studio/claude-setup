@@ -519,10 +519,13 @@ function setWrite(s, cwd, home) {
     const where = [...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)).map((v) => reach(v, run, home)), run, ...words.map((w) => reach(w, run, home))]
     return !SAFE_GIT.has(sub) && where.some((w) => guardedPath(w))
   }
-  if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
+  // tar's mode: a dash cluster, or its first word without a dash (tar xzf, tar cfz); a source named index is no mode
+  const mode = (l, long) => s.args.some((a, i) => new RegExp(`^(${i ? '-' : '-?'}[a-zA-Z]*${l}[a-zA-Z]*|${long})$`).test(a))
+  if (a0 === 'tar' && mode('x', '--extract|--get')) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
   if (a0 === 'unzip') return guardedPath(at(flagVal(/^-d$/) ?? '.'))
   // tar -c writes its archive (-f)
-  if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*c[a-zA-Z]*|--create)$/.test(a))) { const f = flagVal(/^(-?[a-zA-Z]*f|--file)(=|$)/); return f !== null && guardedPath(at(f)) }
+  // its archive: the word after f's cluster, or the rest of a dash cluster after f (-cfz names z), fail closed on both
+  if (a0 === 'tar' && mode('c', '--create')) return s.args.some((a, i) => { const m = a.match(new RegExp(`^(${i ? '-' : '-?'})[a-zA-Z]*f([a-zA-Z]*)$|^--file(?:=(.*))?$`)); return !!m && [m[3] ?? s.args[i + 1], m[1] && m[2]].some((v) => v && guardedPath(at(v))) })
   const writes = WRITERS.has(a0) || a0 === 'scp' || (a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
   if (!writes) return false
   // a delete takes nothing over: in ~/.claude/claude-setup it is refused only on the set itself (the dir, a top-level .mjs/.sh/.json,
@@ -532,7 +535,7 @@ function setWrite(s, cwd, home) {
   const over = (p) => p === '/' || `${trim(home)}/.claude/`.startsWith(`${p}/`) || holds(p, home) || inTree(p)
   if (/^(rm|unlink|rmdir|remove-item|del|ri)$/.test(a0)) return plain.some((a) => {
     const g = a.search(/[*?[{]/), x = at(g < 0 ? a : a.slice(0, g).replace(/[^/]*$/, '') || '.')
-    if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
+    if (g >= 0 && (/(?:^|\/)\.\.(?:\/|$)/.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
   // every destination option counts, not just the first: --target-directory or -Destination by prefix, a short cluster's t with its
@@ -546,17 +549,18 @@ function setWrite(s, cwd, home) {
   if (tvals.some((v) => guardedPath(at(v)))) return true
   const target = tvals[0] ?? null
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
-  const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
-  const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
+  // a value letter is sed's e/f, perl's e/E, ending its cluster or with the script attached; an i before it takes the rest as a suffix
+  const VAL = a0 === 'sed' ? /^(?:-[a-hj-zA-Z]*[ef]|--expression|--file)(=?)/ : /^-[a-hj-zA-Z]*[eE]/, SCRIPT = { test: (x) => { const m = x.match(VAL); return !!m && m[0] === x } }
+  const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => VAL.test(x)) ? 0 : 1) : s.args
   if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return files.some((a) => guardedPath(at(a)))
   const dest = target ?? plain[plain.length - 1], srcs = target === null ? plain.slice(0, -1) : plain.filter((a) => a !== target)
-  const d = at(dest)
-  if (guardedPath(d) || srcs.some((x) => { const j = `${d}/${base(x.replace(/\/+$/, ''))}`; return guardedPath(j) || holds(trim(j), home) })) return true
+  const d = at(dest), remote = /^(scp|rsync)$/.test(a0) && /^[^/:]{2,}:/.test(dest) // user@host:path writes on another machine
+  if (!remote && (guardedPath(d) || srcs.some((x) => { const j = `${d}/${base(x.replace(/\/+$/, ''))}`; return guardedPath(j) || holds(trim(j), home) }))) return true
   // a move empties its source and a link points into its source: either one on a guarded path (or on ~, ~/.claude) is refused
   if ((/^(mv|move-item|ln)$/.test(a0) || (a0 === 'rsync' && s.args.includes('--remove-source-files'))) && srcs.some((x) => guardedPath(at(x)) || holds(at(x), home))) return true
   // a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
   // contents: x/., rsync's x/, cp -T
-  return holds(d, home) && (s.args.some((x) => /^(-[a-zA-Z]*T[a-zA-Z]*|--no-target-directory)$/.test(x)) || srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))))
+  return !remote && holds(d, home) && (s.args.some((x) => /^(-[a-zA-Z]*T[a-zA-Z]*|--no-target-directory)$/.test(x)) || srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))))
 }
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left

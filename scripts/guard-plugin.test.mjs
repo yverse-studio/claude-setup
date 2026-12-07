@@ -203,6 +203,9 @@ test('the hook refuses a hand-run mirror and every write to the plugin record', 
 // #946: a directory as destination, `.` after a cd, the plugin root and the rest of the plugins dir, reached as paths through the real hook.
 const ROOT_946 = '~/.claude/plugins/cache/claude-setup-mods/setup-guards/0.1.0'
 const REFUSE_946 = [
+  // gate round 2: tar's f not last in its cluster, a source named index, sed -e with -E beside it, a -i suffix that hides no script
+  'tar cfz ~/.claude/claude-setup/guards.json /tmp/a', 'tar -cf ~/.claude/claude-setup/guards.json index', 'sed -E -e s/a/b/ -i ~/.claude/claude-setup/guards.json',
+  "perl -pie 's/a/b/' ~/.claude/claude-setup/guards.json", "sed -ie 's/a/b/' ~/.claude/claude-setup/guards.json",
   'cp /tmp/x/rule-guard.mjs ~/.claude/claude-setup/', 'cp /tmp/x/rule-guard.mjs ~/.claude/claude-setup', 'cp -r /tmp/x/. ~/.claude/claude-setup/', 'cp -r /tmp/x/. "$HOME/.claude/claude-setup"',
   // security review of this PR's first commit: a move's source, a link into the set, git pointed at a guarded tree, a copy onto ~/.claude by name
   'mv ~/.claude/claude-setup /tmp/old', 'mv ~/.claude/plugins/cache /tmp/c', 'ln -s ~/.claude/claude-setup /tmp/l', 'rsync --remove-source-files ~/.claude/claude-setup/guards.json /tmp/',
@@ -224,6 +227,10 @@ const REFUSE_946 = [
   'bash -c "cd ~/.claude/claude-setup && cp /tmp/x/rule-guard.mjs ."', 'dd if=/tmp/x of=~/.claude/claude-setup/rule-guard.mjs',
 ]
 const PASS_946 = [
+  // gate round 2: a sed -E or perl -pe script naming a guarded path, a brace range in rm, a remote scp destination
+  'sed -i -E "s#~/.claude/claude-setup/docs#X#" docs/USING.md', 'sed -Ei "s#~/.claude/plugins/x#X#" docs/USING.md', 'perl -i -pe "s#~/.claude/plugins/x#Y#" docs/MAP.md',
+  "sed -E -i 's#foo#~/.claude/plugins/cache#' docs/USING.md", "perl -i -ne 'print unless m#~/.claude/plugins/cache#' docs/MAP.md", 'rm -f log{1..5}.txt', 'rm part-{01..10}.bin',
+  'scp -r dist user@host:~/.claude/claude-setup', 'tar -cf /tmp/a.tar index', 'tar czf /tmp/a.tgz index docs',
   'cp /tmp/x installed_plugins.json', 'echo {} > scripts/fixtures/installed_plugins.json', 'cp ~/.claude/claude-setup/rule-guard.mjs /tmp/', 'cp -r ~/.claude/plugins/cache /tmp/plugins-copy',
   'ls ~/.claude/claude-setup/', 'cd ~/.claude/claude-setup && cat guards.json', 'cd ~/.claude/claude-setup && cd /tmp && cp x .', 'cd ~/.claude/plugins/marketplaces/claude-setup-mods && git log -3',
   'cp -r src ~/work/', 'cp -r /tmp/x ~/', 'cp /tmp/agent.md ~/.claude/agents/', 'cp shot.png ~/.claude/claude-setup/gate/pr-1/shots/a.png', 'diff ~/.claude/claude-setup/guards.json global/guards.json',
