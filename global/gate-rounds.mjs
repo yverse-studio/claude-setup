@@ -492,7 +492,7 @@ const inTree = (x) => SETUP_TREE.test(x) || PLUGINS_TREE.test(x)
 const SET_FILES = /(?:^|\/)\.claude\/claude-setup(?:\/(?:[^/]+\.(?:mjs|sh|json)|(?:git-hooks|docs|\.claude)(?:\/[^]*)?))?$/
 export const guardedPath = (p) => { const x = trim(p); return inTree(x) || inTree(trim(real(x))) }
 // ~ and ~/.claude hold the guarded dirs: a copy or move onto them under a name the command does not show is a write into them
-const holds = (x, home) => [x, trim(real(x))].some((y) => [home, `${home}/.claude`].some((h) => y === trim(h) || y === trim(real(trim(h))))) // this home's (or a link to it), not a project's .claude
+const holds = (x, home) => { const h = trim(`${home}/.claude`); return [x, trim(real(x))].some((y) => [h, trim(real(h))].some((c) => y === '/' || `${c}/`.startsWith(`${y}/`))) } // ~/.claude or above
 export const reach = (w, cwd, home) => {
   const e = String(w).replace(/^-{0,2}[a-z][\w-]*=/i, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, home).replace(/\\/g, '/')
   return trim(/^(?:\/|[a-z]:\/)/i.test(e) ? e : `${String(cwd).replace(/\\/g, '/')}/${e}`)
@@ -533,7 +533,7 @@ function setWrite(s, cwd, home) {
     if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
-  const target = flagVal(a0 === 'rsync' ? /^--target-directory(=|$)/ : /^(-[a-zA-Z]*t|--target-directory)(=|$)/) // cp -rt <dir> too; rsync's -t is times
+  const target = flagVal(a0 === 'rsync' ? /^--target-directory(=|$)/ : /^(-[a-zA-Z]*t[a-zA-Z]*|--target-directory)(=|$)/) // cp -rt <dir> too; rsync's -t is times
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
   const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
   const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
@@ -544,8 +544,8 @@ function setWrite(s, cwd, home) {
   // a move empties its source and a link points into its source: either one on a guarded path (or on ~, ~/.claude) is refused
   if ((/^(mv|move-item|ln)$/.test(a0) || (a0 === 'rsync' && s.args.includes('--remove-source-files'))) && srcs.some((x) => guardedPath(at(x)) || holds(at(x), home))) return true
   // a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
-  // contents: x/. anywhere, a trailing / for rsync, cp -T (no target directory)
-  return holds(d, home) && (s.args.some((x) => /^(-[a-zA-Z]*T|--no-target-directory)$/.test(x)) || srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))))
+  // contents: x/., rsync's x/, cp -T
+  return holds(d, home) && (s.args.some((x) => /^(-[a-zA-Z]*T[a-zA-Z]*|--no-target-directory)$/.test(x)) || srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))))
 }
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left
