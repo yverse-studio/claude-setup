@@ -506,3 +506,28 @@ test('#743 gate round 1: the download rule left the card for the index, which ca
 test('#756: a TEAMS.md without the Who-builds paragraph stops the card', () => {
   assert.throws(() => buildCard({ teams: teams.replace(/\*\*Who builds and who judges\*\*[^\n]*/, ''), hash: 'x', date: 'd' }), /Who builds and who judges/)
 })
+
+test('#929: the #907 cut keeps its homes, pointers and wording', () => {
+  const read = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8')
+  const card = buildCard({ hash: 'x', date: 'd' })
+  const pre = card.split('## Thread brief')[0]
+  assert.match(card, /^You are the project chat\. Without Bash, this card is your rules\.$/m, 'card head: no MEMORY.md as rules')
+  assert.ok(pre.includes('ISSUES.md (the view)'), 'the Facts line names the view')
+  assert.match(pre, /state only from the view, as of the time stamp in its own header/, 'one reading of the stamp')
+  const pm = read('.claude/skills/operator/roles/project-manager.md')
+  assert.match(pm, /an owner step \(command, file, card\) is in the message or read at its link/, 'owner-step clause')
+  assert.match(pm, /the board wins: [^\n]*next brief or a size S thread/, 'session-start reconcile')
+  assert.match(pm, /`write_custom_view`, not an Artifact/, 'Custom view qualifier')
+  assert.match(pm, /Design gaps[^\n]*before he finds/, 'design gap chat line')
+  assert.match(read('.claude/skills/operator/templates/loop/routine.md'), /^7\. [^\n]*working thread with an item number/m, 'routine step 7')
+  assert.doesNotMatch(read('docs/research/2026-10-27-repeats.md'), /Text only/, 'no pointer to a deleted section')
+  const mem = read('.claude/skills/operator/templates/project-memory.md')
+  assert.doesNotMatch(mem, /^## Live$/m, 'memory is goal, products and a pointer')
+  assert.doesNotMatch(mem, /state only/, '"state" means the plan and ISSUES.md only')
+  const map = read('docs/MAP.md')
+  const state = map.split('\n').find((l) => l.startsWith('| State |'))
+  assert.match(state, /`ISSUES.md`[^|]*\| [^|]*post_message[^|]*\| [^|]*every reply/, 'State row: who writes and when it loads fit ISSUES.md')
+  assert.doesNotMatch(map, /state only/, 'MAP: "state" one meaning')
+  const homes = ruleRows(map)
+  assert.ok(homes.some((r) => /fewer than three builders/.test(r.rule) && /card-render/.test(r.home)), 'builders cap has a MAP home')
+})
