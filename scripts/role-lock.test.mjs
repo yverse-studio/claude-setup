@@ -205,8 +205,8 @@ test('a coordinator relay retracts or corrects a wrong Topic line of the spawn b
     const run = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: transcript, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' } })
     run('prompt', { prompt: spawn(brief) })
     const deliver = (prompt) => { appendFileSync(transcript, `${JSON.stringify({ type: 'user', isMeta: true, origin: PROJECTS, promptSource: 'system', message: { content: prompt } })}\n`); return run('prompt', { prompt }) }
-    const bash = () => run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status
-    return { deliver, bash }
+    const pre = () => run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } })
+    return { deliver, pre, bash: () => pre().status }
   }
   const reviewer = (topic) => `Role: Reviewer · Kit: setup · Size: S\n${topic}\nPrior art: .claude/skills/operator/gate.md and the kit's checks\n${BLOCKS}`
   const retract = started(reviewer('Topic: Plan gate'))
@@ -223,6 +223,10 @@ test('a coordinator relay retracts or corrects a wrong Topic line of the spawn b
   const still = started(reviewer('Topic: Plan gate'))
   still.deliver(relay('coordinator', 'Topic: Plan gate 2'))
   assert.equal(still.bash(), 2, 'a relay with another unlisted topic keeps the lock')
+  still.deliver(relay('coordinator', 'Topic: Plan gate 3'))
+  assert.doesNotMatch(still.pre().stderr, /Three relays/, 'two refused Topic relays ask for no card yet')
+  still.deliver(relay('coordinator', 'Topic: Plan gate 4'))
+  assert.match(still.pre().stderr, /Three relays did not lift the lock[\s\S]*request_decision/, 'a Topic-only relay is a brief correction: the third refused one asks for the card')
 })
 
 // M50 slice A, live fixtures of 2026-11-12. A relay that reaches a working thread is a queued_command attachment whose text starts with the

@@ -34,6 +34,11 @@ test('badTopic: an unknown Topic and a Topic on a non-Reviewer brief are refused
   for (const t of TOPICS) assert.equal(badTopic(REVIEWER(t), checklists), null, t)
   assert.equal(badTopic(REVIEWER(null), checklists), null)
   assert.equal(badTopic(REVIEWER('Cooking'), ''), null, 'no checklist file, nothing to compare')
+  // #917: `Topic: none` is no topic, on any role; `n/a` is not a retraction word
+  assert.equal(badTopic(REVIEWER('none'), checklists), null)
+  assert.equal(badTopic(REVIEWER('None').replace('Role: Reviewer', 'Role: Programmer'), checklists), null)
+  assert.match(badTopic(REVIEWER('n/a'), checklists) ?? '', /Topic: n\/a is no topic[\s\S]*Topic: none/)
+  assert.match(badTopic(REVIEWER('Garment').replace('Role: Reviewer', 'Role: Programmer'), checklists) ?? '', /Topic: none` retracts it/)
 })
 
 test('team-guard blocks a thread start with an unknown Topic and lets a known one through', () => {
@@ -48,6 +53,10 @@ test('the generator writes Topic and the checklist into a Reviewer brief, and re
   assert.match(out.brief, /Prior art:[^\n]*gate\.md[^\n]*checklists\.md/)
   assert.throws(() => buildBrief({ role: 'Reviewer', kit: 'game', size: 'M', item: 'M48', plan: 'gate.md', acceptance: 'v', threads: 'x', done: 'v', stop: 's', what: 'w', topic: 'Cooking', checklists }), BriefError)
   assert.throws(() => buildBrief({ role: 'Programmer', kit: 'setup', size: 'S', item: 'M48', plan: 'gate.md', acceptance: 'v', threads: 'x', done: 'v', stop: 's', priorArt: 'p', topic: 'Garment', checklists }), BriefError)
+  // #917 gate round 1: `--topic none` writes no Topic line and keeps the role's playbook on the Skills line
+  const none = buildBrief({ role: 'Programmer', kit: 'setup', size: 'S', item: 'M48', plan: 'gate.md', acceptance: 'v', threads: 'x', done: 'v', stop: 's', priorArt: 'scripts/brief.mjs checked -> adapt, because it exists', topic: 'none', checklists })
+  assert.doesNotMatch(none.brief, /^Topic:/m)
+  assert.doesNotMatch(none.brief, /^Skills:[^\n]*checklists\.md/m)
 })
 
 test('a Reviewer with a Topic gets that checklist plus Scored gates, not the code playbook', async () => {
@@ -59,6 +68,7 @@ test('a Reviewer with a Topic gets that checklist plus Scored gates, not the cod
   assert.doesNotMatch(pb.text, /^## Garment/m, 'only its own topic')
   assert.equal(await topicPlaybook(REVIEWER(null), root), null, 'no Topic: the normal Reviewer playbook')
   assert.equal(await topicPlaybook(REVIEWER('Cooking'), root), null, 'unknown Topic: no card from here (the guard blocks the start)')
+  assert.equal(await topicPlaybook(`Topic: none\n${REVIEWER('Garment')}`, root), null, 'a retracting `Topic: none` first: the normal Reviewer playbook (#917)')
 })
 
 // Gate round 1 (#467): outside the claude-setup repo the guard read '' because the checklist file was never in the boot copy, so badTopic returned null.
