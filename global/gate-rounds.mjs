@@ -348,7 +348,7 @@ function simple(c) {
     while (a.length && /^[A-Za-z_]\w*=/.test(a[0])) { env ||= SETUP_VAR.test(a[0]); sets.push(a.shift()) }
     const w = a.length ? base(a[0]) : ''
     if (KEYWORDS.has(w)) { a.shift(); continue }
-    if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); if (/^(-C|-D|--chdir)$/.test(f)) chdir = a[0]; else if (/^--chdir=/.test(f)) chdir = f.slice(8); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
+    if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); if (/^(-C|-D|--chdir)$/.test(f)) chdir = a[0]; else if (/^--chdir=/.test(f)) chdir = f.slice(8); else if (/^-[A-Za-z]*[CD]./.test(f)) chdir = f.slice(f.search(/[CD]/) + 1); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
     if (w === 'timeout' || w === 'nice') { // own flags (some take a value), timeout also its duration
       a.shift()
       while (a.length && a[0].startsWith('-')) { const v = /^-[ksn]$/.test(a[0]) || LONG_VALUE.has(a[0]) || a[0] === '--adjustment'; a.shift(); if (v) a.shift() }
@@ -523,6 +523,7 @@ function setWrite(s, cwd, home) {
   const over = (p) => p === '/' || `${trim(home)}/.claude/`.startsWith(`${p}/`) || holds(p, home) || inTree(p)
   if (/^(rm|unlink|rmdir|remove-item|del|ri)$/.test(a0)) return plain.some((a) => {
     const g = a.search(/[*?[{]/), x = at(g < 0 ? a : a.slice(0, g).replace(/[^/]*$/, '') || '.')
+    if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
   const target = flagVal(/^(-t|--target-directory)(=|$)/)
