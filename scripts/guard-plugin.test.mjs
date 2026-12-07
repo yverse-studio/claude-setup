@@ -209,6 +209,8 @@ const REFUSE_946 = [
   'git clone https://example.com/fork ~/.claude/plugins/marketplaces/x', 'GIT_DIR=~/.claude/plugins/marketplaces/claude-setup-mods/.git git reset --hard HEAD~1', 'git --work-tree=~/.claude/plugins/marketplaces/claude-setup-mods checkout evil -- .',
   'cp -r /tmp/.claude ~/', 'rm ~/.claude/claude-setup/rule-guard.mjs', 'rm -rf ~/.claude/claude-setup', 'rm -r ~/.claude/claude-setup/docs', 'rm ~/.claude/plugins/cache/claude-setup-mods/setup-guards/0.1.0/hooks/hooks.json',
   'cd ~/.claude/claude-setup && sed -i s/a/b/ global/rule-guard.mjs',
+  // second security review: globs and ancestors in a delete, NAME= after a wrapper, a value-taking git option before the verb
+  'rm -rf ~/.claude/claude-setup/*', 'rm ~/.claude/plugins/*/x', 'rm -rf ~/.claude', 'env GIT_DIR=~/.claude/plugins/marketplaces/claude-setup-mods/.git git reset --hard', 'git --namespace status -C ~/.claude/plugins/marketplaces/claude-setup-mods reset --hard',
   'cd ~/.claude/claude-setup && cp /tmp/x/rule-guard.mjs .', 'cd ~/.claude/claude-setup; cp /tmp/x/rule-guard.mjs ./', 'cd ~/.claude && cp -r /tmp/x claude-setup', 'cp -r /tmp/claude-setup ~/.claude/',
   'rsync -a /tmp/x/ ~/.claude/', 'cp -a /tmp/x/. ~/.claude', 'cp -t ~/.claude/claude-setup /tmp/x/rule-guard.mjs', 'install -D /tmp/x ~/.claude/claude-setup/guards.json',
   'echo x > ~/.claude/claude-setup/docs/TEAMS.md', 'tee ~/.claude/claude-setup/guards.json < /tmp/x', 'ln -sf /tmp/x ~/.claude/claude-setup/agents-sync.sh', 'mv /tmp/x ~/.claude/claude-setup/permissions-sync.sh',
