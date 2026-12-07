@@ -10,14 +10,16 @@
 //   pregate <PREGATE.md> --stage plan|gate --root <project files folder> [--root <dir>]   #689  a builder's file that quotes the recipe and the old errors it read
 //   rows <OWNER-REGRESSIONS.md> [--run --root <dir>]   #866  the owner regression list: its shape, and with --run every cmd: row executed from --root (120 s each)
 //   retired <decisions file> <doc or folder>... [--rules <claude-setup root>]   #713  wording a decision ended (Retired: "...") still in a plan, gate or handoff doc, or standing as a claude-setup rule
+//   inputs <PLAN.md> --root <dir>   #910  each `## Inputs` row's STATUS.md `Base: <id> <path> <sha12>` names the plan's base and its hash now
 //   cards <scene folder>       #630    one scene card path: a root copy or a v3/v4 conflict copy beside it is RED, every path named
 // Each prints OK or RED lines and exits 1 on any RED.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pregateCheck, ownerRows } from '../global/rule-guard.mjs'
 import { budgetFiles } from './rule-budget.mjs'
+import { manifest, sha256 } from './build-id.mjs'
 
 // A bold label (`**Adult use:** no`) closes its `**` after the colon: skip it, or the value reads "** no" (gate #483 r2, F1).
 const field = (text, label) => text.match(new RegExp(`^[ \\t>*-]*\\**${label}\\**:\\**[ \\t]*(.*)$`, 'im'))?.[1]?.trim() ?? null
@@ -268,6 +270,33 @@ export function retiredCheck(decisionsFile, paths, rulesRoot) {
   return { problems, ok: `retired: ${phrases.length} phrase(s), ${files.length} file(s); rules ${root}, ${rules.length} file(s)` }
 }
 
+// #910: STATUS.md `Base: <id> <path> <sha12>` against the plan's `## Inputs` (`| Input | Base it must sit on |`), one RED per input.
+export function inputRows(text) {
+  const m = /^##[ \t]+\**Inputs\**:?[ \t]*$/im.exec(text)
+  if (!m) return null
+  return text.slice(m.index + m[0].length).split(/^#{1,2}[ \t]/m)[0].split('\n').filter((l) => /^\s*\|/.test(l))
+    .map((l) => l.split('|').slice(1, -1).map((c) => c.trim().replace(/^`|`$/g, ''))).filter((c) => c[0] && !/^:?-+:?$/.test(c[0]) && !/^input$/i.test(c[0]))
+}
+export function inputsProblems(text, root) {
+  const rows = inputRows(text)
+  if (!rows) return ['no `## Inputs` table (`| Input | Base it must sit on |`)']
+  if (!rows.length) return ['## Inputs has no rows']
+  const at = (p) => (isAbsolute(p) ? p : join(root, p))
+  return rows.flatMap(([input, want = '']) => {
+    const dir = existsSync(at(input)) && statSync(at(input)).isFile() ? dirname(at(input)) : at(input)
+    if (!existsSync(join(dir, 'STATUS.md'))) return [`${input}: not found (no STATUS.md at ${dir})`]
+    const need = want.split(/\s+/)[0].replace(/^[`*_]+|[`*_]+$/g, '')
+    if (!need || placeholder(want)) return [`${input}: the plan names no base`]
+    const all = [...readFileSync(join(dir, 'STATUS.md'), 'utf8').matchAll(/^[ \t>*_-]*Base:[ \t*_]*(\S+)[ \t]+(.+?)[ \t]+([0-9a-f]{12})\b/gim)]
+    if (!all.length) return [`${input}: STATUS.md has no \`Base: <id> <path> <sha12>\` line`]
+    const b = all.find((x) => x[1] === need) ?? all[0], [id, path, said] = [b[1], b[2].replace(/^`|`$/g, ''), b[3].toLowerCase()]
+    if (id !== need) return [`${input}: sits on ${id}, the plan needs ${need}`]
+    if (!existsSync(at(path))) return [`${input}: base ${id} ${path} not found`]
+    const now = statSync(at(path)).isDirectory() ? manifest(at(path)).id : sha256(at(path)).slice(0, 12)
+    return now === said ? [] : [`${input}: base ${id} ${path} is now ${now}, STATUS.md says ${said} (stale: refit or rebuild on the new base first)`]
+  })
+}
+
 function main([cmd, ...args]) {
   const at = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
   const json = (f) => JSON.parse(readFileSync(f, 'utf8'))
@@ -286,6 +315,14 @@ function main([cmd, ...args]) {
       return intakeProblems(args[0], inventory)
     },
     cards: () => sceneCardProblems(args[0]),
+    inputs: () => {
+      const root = at('--root')[0], f = args[0]
+      if (!root) return ['--root <dir> is needed (input and base paths start there)']
+      if (!existsSync(f)) return [`${f}: no such file`]
+      const text = readFileSync(f, 'utf8'), out = inputsProblems(text, resolve(root))
+      if (!out.length) note = `: ${inputRows(text).length} input(s)`
+      return out
+    },
     pregate: () => {
       const stage = at('--stage')[0], roots = at('--root').map((r) => resolve(r))
       if (!['plan', 'gate'].includes(stage)) return ['--stage plan|gate is needed']
@@ -322,7 +359,7 @@ function main([cmd, ...args]) {
       return `${s.dir}: thumb.jpg is older than ${s.finals.join(', ')} (run with --fix)`
     }).filter(Boolean),
   }
-  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows|retired <file or dir> [--rules <root>] [--fix | --inventory <measure.json>] [--fix]'); return 2 }
+  if (!jobs[cmd] || !args.length) { console.error('usage: pipeline-gates.mjs sheet|fit|look|drivers|previews|intake|cards|pregate|rows|retired|inputs <file or dir> [--rules <root>] [--fix | --inventory <measure.json>] [--fix]'); return 2 }
   let note = ''
   const problems = jobs[cmd]()
   for (const p of problems) console.log(`RED ${p}`)
