@@ -90,6 +90,19 @@ function installedHooks() {
   } catch (e) { rmSync(home, { recursive: true, force: true }); throw e }
 }
 
+// #946: one hook list, two homes (install.mjs for the laptop, global/hooks/hooks.json for the cloud plugin): same event, matcher,
+// script, mode, timeout and fail-closed flag. Laptop only: live-hook.mjs (Studio frames). Cloud only: the two scripts the plugin runs from its root.
+test('install.mjs writes the same guard hooks as hooks.json', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const key = (e) => `${e.event}|${e.matcher ?? ''}|${e.command.replace(/^\w+ "[^"]*[\\/]([\w.-]+)"/, '$1')}|${e.timeout}|${e.onFailure ?? ''}`
+    const laptop = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, matcher: h.matcher, ...x }))))
+      .filter((e) => !/live-hook\.mjs/.test(e.command)).map(key).sort()
+    const cloud = pluginEntries().filter((e) => !/(plugins-refresh|permissions-sync)\.sh/.test(e.command)).map(key).sort()
+    assert.deepEqual(laptop, cloud)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
 test('installed hooks: narrow matchers, no double firing, fast, never blocking', () => {
   const { home, env, settings } = installedHooks()
   try {

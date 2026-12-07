@@ -430,7 +430,11 @@ function bashProblem(cmd, dir, ctx) {
   // Finding 1: the counter is run as `node <path>/gate-rounds.mjs <verb>` and nothing else. Any other command that names the file and is
   // not a plain read (a copy, node -e, an import, a symlink) is refused, so the proofs cannot be walked around by renaming the script.
   if (/gate-rounds\.mjs/.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); copying it, importing it or running it through node -e is refused, because the proofs live in this hook and in the CLI. To read the file use the Read or Grep tool.'
+  const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
+  let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
+    if (/^(cd|pushd)$/.test(s.a0)) { cwd = reach(s.args.find((a) => !a.startsWith('-')) ?? '~', cwd, home); continue }
+    if (setWrite(s, cwd, home)) return MIRROR_MSG
     if (/^(gh|curl|wget|http|https|xh|invoke-restmethod|invoke-webrequest|irm|iwr)$/i.test(s.a0)) { const r = ghProblem(s, ctx); if (r) return r }
     if (s.redirs.some((r) => !/\s/.test(r) && (named(r) || GUARD_FILE.test(r)))) return msg
     const script = s.a0 === 'node' ? s.args.find((a) => base(a) === 'gate-rounds.mjs') ?? s.args.find((a) => !a.startsWith('-')) : null
@@ -460,10 +464,8 @@ function bashProblem(cmd, dir, ctx) {
     const writes = WRITERS.has(s.a0.toLowerCase()) || (s.a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (s.a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (s.a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
     const toCp = /^(cp|copy-item|rsync)$/i.test(s.a0) && !s.args.some((x) => /^-[a-zA-Z]*t|^--t/.test(x)) // only the destination is written
     if (writes && (toCp ? s.args.slice(-1) : s.args).some(named)) return msg
-    // #880 (gate round 3, Director plan): the plugin record and the mirror by command position, like the ledger above.
-    const a0 = base(s.a0).toLowerCase(), dest = s.args.slice(-1)[0] ?? ''
-    if (s.redirs.some(isRecord) || (writes && (toCp ? [dest] : s.args).some(isRecord))) return MIRROR_MSG
-    if (/^(cp|rsync|mv|install|copy-item|move-item)$/.test(a0) && PLUGINS_DIR.test(lexicalWord(dest)) && s.args.slice(0, -1).some((a) => base(a) === 'installed_plugins.json')) return MIRROR_MSG
+    // #880 (gate round 3, Director plan): the mirror verb by command position, like the ledger above; the plugin record is setWrite's (#946).
+    const a0 = base(s.a0).toLowerCase()
     if (a0 === 'node') {
       const at = s.args.findIndex((a) => !a.startsWith('-'))
       if (at >= 0 && base(s.args[at]) === 'team-guard.mjs' && s.args[at + 1] === 'mirror' && !s.args.slice(0, at).some((a) => /^(-e|-p|--eval|--print)$/.test(a))) return MIRROR_MSG
@@ -473,9 +475,44 @@ function bashProblem(cmd, dir, ctx) {
   return null
 }
 // #880: installed_plugins.json names the root the guards are mirrored from; the mirror verb copies a guard set into ~/.claude/claude-setup.
-const isRecord = (w) => !/\s/.test(w) && /(?:^|[=/])installed_plugins\.json$/i.test(lexicalWord(w)) // any word of that name: a relative path after cd too
-const PLUGINS_DIR = /(?:^|[=/])\.claude\/plugins\/?$/
-const MIRROR_MSG = 'rule-guard: the plugin record (~/.claude/plugins/installed_plugins.json) and the installed guard set are written only by plugins-refresh.sh and cloud/setup.sh (team-guard.mjs mirror from the recorded setup-guards root), never by hand (#880); a guard change goes through a claude-setup PR.'
+const MIRROR_MSG = 'rule-guard: the installed guard set (~/.claude/claude-setup) and the plugins dir (~/.claude/plugins: the plugin record installed_plugins.json and every plugin root, setup-guards among them) are written only by plugins-refresh.sh and cloud/setup.sh (team-guard.mjs mirror from the recorded setup-guards root), never by hand (#880, #946); a guard change goes through a claude-setup PR.'
+
+// #946: a write is judged by the path it reaches, not by the words it names. ~ and $HOME expand to the home and a relative word is read
+// from the cwd (the hook's, moved by each cd before it in the same call), so a directory as destination, `.` after a cd and a bare file
+// name in the plugins dir all count. Guarded: everything in ~/.claude/claude-setup but gate/ (the ledger rules above own it), and the
+// whole ~/.claude/plugins (the record, the marketplaces and every plugin root the start mirrors from or runs hooks out of).
+const SETUP_TREE = /(?:^|\/)\.claude\/claude-setup(?:\/(?!gate(?:\/|$))[^]*)?$/
+const PLUGINS_TREE = /(?:^|\/)\.claude\/plugins(?:\/[^]*)?$/
+const trim = (p) => lexical(p).replace(/(?:\/\.)+$/, '').replace(/(.)\/+$/, '$1')
+export const guardedPath = (p) => { const x = trim(p); return SETUP_TREE.test(x) || PLUGINS_TREE.test(x) }
+export const reach = (w, cwd, home) => {
+  const e = String(w).replace(/^-{0,2}[a-z][\w-]*=/i, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, home).replace(/\\/g, '/')
+  return trim(/^(?:\/|[a-z]:\/)/i.test(e) ? e : `${String(cwd).replace(/\\/g, '/')}/${e}`)
+}
+const DEST_LAST = /^(cp|rsync|mv|install|ln|copy-item|move-item)$/
+const SAFE_GIT = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'grep'])
+// Whether a command writes into a guarded path, every target reached from cwd; a read or a test run writes none.
+function setWrite(s, cwd, home) {
+  const a0 = base(s.a0).toLowerCase(), at = (w) => reach(w, cwd, home)
+  const plain = s.args.filter((a) => !a.startsWith('-'))
+  const flagVal = (re) => { const i = s.args.findIndex((a) => re.test(a)); if (i < 0) return null; const m = s.args[i].match(/^--?[\w-]+=(.*)$/); return m ? m[1] : s.args[i + 1] ?? null }
+  if (s.redirs.some((r) => r !== '/dev/null' && !/^&?\d*$/.test(r) && guardedPath(at(r)))) return true
+  // a git checkout in the plugins dir (a marketplace) is written by any git verb but the reads
+  if (a0 === 'git') { const sub = s.args.find((a, i) => !a.startsWith('-') && s.args[i - 1] !== '-C'); return guardedPath(at(flagVal(/^-C$/) ?? '.')) && !SAFE_GIT.has(sub) }
+  if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
+  if (a0 === 'unzip') return guardedPath(at(flagVal(/^-d$/) ?? '.'))
+  const writes = WRITERS.has(a0) || (a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
+  if (!writes) return false
+  const target = flagVal(/^(-t|--target-directory)(=|$)/)
+  if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return s.args.some((a) => guardedPath(at(a)))
+  const dest = target ?? plain[plain.length - 1], srcs = target === null ? plain.slice(0, -1) : plain.filter((a) => a !== target)
+  const d = at(dest)
+  if (guardedPath(d) || srcs.some((x) => guardedPath(`${d}/${base(x.replace(/\/+$/, ''))}`))) return true
+  // a recursive copy of a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
+  const above = /(?:^|\/)\.claude$/.test(d) || d === trim(home)
+  const deep = a0 === 'rsync' || s.args.some((x) => /^-[a-zA-Z]*[rRa]|^--(recursive|archive)$/.test(x))
+  return above && deep && srcs.some((x) => /(?:^|\/)\.$|\/$/.test(x))
+}
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left
 // with no one to merge it. Nothing gets looser: a Researcher is now refused on every merge route, with or without a counted pass; every other role is unchanged.
@@ -509,6 +546,7 @@ export function gateStep(tool, input = {}, ctx = {}) {
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && TRANSCRIPT.test(lexical(target))) return 'gate ledger: a session transcript (~/.claude/projects/**/*.jsonl) is never written by hand: the origin proofs of the role lock, waive and approve read it (M53, plan section 7).'
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && ledgerFile(file, dir)) return 'gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; a verdict the hook missed is counted by its gate role with "gate-rounds.mjs record <name> --body-file <f>" (a PR: "gate-rounds.mjs post <owner/repo#n> --body-file <f>").'
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /\.claude[\\/]claude-setup[\\/](gate-rounds|task-ledger|card-render|rule-guard|team-guard)\.mjs$/.test(file)) return 'gate ledger: the installed guards are changed only through claude-setup (a PR), never in place.'
+  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && target && guardedPath(reach(target, ctx.cwd ?? process.cwd(), ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())))) return MIRROR_MSG
   if (tool === 'Bash' || tool === 'PowerShell') return bashProblem(String(input.command ?? ''), dir, ctx)
   if (tool === 'mcp__github__create_pull_request') {
     const text = `${input.title ?? ''}\n${input.body ?? ''}`
