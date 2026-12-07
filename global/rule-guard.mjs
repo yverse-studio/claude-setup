@@ -323,7 +323,7 @@ export async function topicPlaybook(brief, root) {
   let guard
   try { guard = await import(new URL('./team-guard.mjs', import.meta.url)) } catch { return null }
   const plain = brief.replace(/[*_`]/g, '')
-  const topic = plain.match(/^[ \t>-]*Topic:[ \t]*([^\n]*)/im)?.[1].trim()
+  const topic = guard.topicOf(plain)
   const checklists = read(join(root, guard.CHECKLISTS))
   if (!topic || !/^[ \t>-]*Role:[ \t]*Reviewer\b/im.test(plain) || guard.badTopic(plain, checklists)) return null
   const name = guard.topicNames(checklists).find((n) => n.toLowerCase() === topic.toLowerCase())
@@ -1642,7 +1642,7 @@ export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:
 // 2026-11-12: the lead-in line is added only when the harness shows it). M53: either form counts only on a row the projects server delivered
 // (`origin` = fromProjects of the counter): the text is who wrote it, the origin is who delivered it, so a thread's own scheduled prompt
 // (an isMeta row with the same text) is no relay.
-const BRIEF_LINE = /^[ \t>*_`-]*(BRIEF-FIX|Role|Kit|Gate|Prior art|Model|Skills|Done when|Stop when|Start|Threads|Item|Plan|Acceptance):/im // a relay that corrects the brief; other relays do not count toward the card
+const BRIEF_LINE = /^[ \t>*_`-]*(BRIEF-FIX|Role|Kit|Gate|Prior art|Model|Skills|Done when|Stop when|Start|Threads|Item|Plan|Acceptance|Topic):/im // a relay that corrects the brief; other relays do not count toward the card
 const BARE_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?<relay\b[^>]*\bfrom=\\?"coordinator"/
 // The coordinator often sends only the lines the start brief lacked (#479 part 2), so a relay is read together with the earlier relays and
 // the spawn brief: the newest lines win, the older ones fill the gaps.

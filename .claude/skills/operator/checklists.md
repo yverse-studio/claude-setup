@@ -2,7 +2,7 @@
 
 One fixed list per topic. A Reviewer brief names its topic on a `Topic:` line; that Reviewer is given its topic's list and the
 Scored gates section of `gate.md` as its whole job, not the code playbook (M48, plan 2026-11-12). The brief generator
-(`scripts/brief.mjs --topic <name>`) writes the line, team-guard refuses an unknown topic. A heading below is a topic name.
+(`scripts/brief.mjs --topic <name>`) writes the line, team-guard refuses an unknown topic; a coordinator relay line `Topic: none` retracts a wrong one (#917). A heading below is a topic name.
 
 How to read a list: the numbered rows are the rubric of the score rule (`gate.md`, Scored gates), worded the same in every
 round. Each row is judged as a pair, the new version beside the reference (the plan's MAIN reference, or the previous best)

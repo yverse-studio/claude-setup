@@ -482,13 +482,15 @@ export function badRole(text, teams) {
 // M48: a Reviewer brief may carry `Topic: <name>`; the names are the `## ` headings of the checklist file (the one source for this guard,
 // scripts/brief.mjs and rule-guard's topic card).
 export const topicNames = (checklists) => String(checklists).split('\n').filter((l) => /^## \S/.test(l)).map((l) => l.slice(3).trim())
+// #917: the first Topic line wins (a relay's lines come before the spawn brief's), and `Topic: none` retracts a wrong one: no topic.
+export const topicOf = (plain) => { const t = plain.match(/^[ \t>-]*Topic:[ \t]*([^\n]*)/im)?.[1].trim(); return t === undefined || /^none$/i.test(t) ? undefined : t }
 export function badTopic(text, checklists) {
   const plain = text.replace(/[*_`]/g, '')
-  const topic = plain.match(/^[ \t>-]*Topic:[ \t]*([^\n]*)/im)?.[1].trim()
+  const topic = topicOf(plain)
   const names = topicNames(checklists)
   if (topic === undefined || !names.length) return null
-  if (!/^[ \t>-]*Role:[ \t]*Reviewer\b/im.test(plain)) return `Topic: ${topic} belongs to a Reviewer brief only (${CHECKLISTS})`
-  return names.some((n) => n.toLowerCase() === topic.toLowerCase()) ? null : `Topic: ${topic} is no topic in ${CHECKLISTS}: pick one of ${names.join(', ')}`
+  if (!/^[ \t>-]*Role:[ \t]*Reviewer\b/im.test(plain)) return `Topic: ${topic} belongs to a Reviewer brief only (${CHECKLISTS}); a relay line \`Topic: none\` retracts it`
+  return names.some((n) => n.toLowerCase() === topic.toLowerCase()) ? null : `Topic: ${topic} is no topic in ${CHECKLISTS}: pick one of ${names.join(', ')}, or retract it with \`Topic: none\``
 }
 
 // Skill folders of claude-setup that get mistaken for kits.
