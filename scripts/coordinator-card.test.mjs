@@ -513,7 +513,7 @@ test('#929: the #907 cut keeps its homes, pointers and wording', () => {
   const pre = card.split('## Thread brief')[0]
   assert.match(card, /^You are the project chat\. Without Bash, this card is your rules\.$/m, 'card head: no MEMORY.md as rules')
   assert.ok(pre.includes('ISSUES.md (the view)'), 'the Facts line names the view')
-  assert.match(pre, /state only from the view, as of the time stamp in its own header/, 'one reading of the stamp')
+  assert.match(pre, /state only from the view, as of its own header's time stamp/, 'one reading of the stamp')
   const pm = read('.claude/skills/operator/roles/project-manager.md')
   assert.match(pm, /an owner step \(command, file, card\) is in the message or read at its link/, 'owner-step clause')
   assert.match(pm, /the board wins: [^\n]*next brief or a size S thread/, 'session-start reconcile')
