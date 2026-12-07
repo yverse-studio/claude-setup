@@ -205,7 +205,7 @@ const ROOT_946 = '~/.claude/plugins/cache/claude-setup-mods/setup-guards/0.1.0'
 const REFUSE_946 = [
   // gate round 2: tar's f not last in its cluster, a source named index, sed -e with -E beside it, a -i suffix that hides no script
   'tar cfz ~/.claude/claude-setup/guards.json /tmp/a', 'tar -cf ~/.claude/claude-setup/guards.json index', 'sed -E -e s/a/b/ -i ~/.claude/claude-setup/guards.json',
-  "perl -pie 's/a/b/' ~/.claude/claude-setup/guards.json", "sed -ie 's/a/b/' ~/.claude/claude-setup/guards.json",
+  "perl -pie 's/a/b/' ~/.claude/claude-setup/guards.json", 'rm -rf ~/x/{..,y}/.claude', "perl -i -pe 's/a/b/' -Ixe ~/.claude/claude-setup/guards.json", 'scp -r dist localhost:~/.claude/claude-setup', 'scp x me@127.0.0.1:.claude/plugins/', "sed -ie 's/a/b/' ~/.claude/claude-setup/guards.json",
   'cp /tmp/x/rule-guard.mjs ~/.claude/claude-setup/', 'cp /tmp/x/rule-guard.mjs ~/.claude/claude-setup', 'cp -r /tmp/x/. ~/.claude/claude-setup/', 'cp -r /tmp/x/. "$HOME/.claude/claude-setup"',
   // security review of this PR's first commit: a move's source, a link into the set, git pointed at a guarded tree, a copy onto ~/.claude by name
   'mv ~/.claude/claude-setup /tmp/old', 'mv ~/.claude/plugins/cache /tmp/c', 'ln -s ~/.claude/claude-setup /tmp/l', 'rsync --remove-source-files ~/.claude/claude-setup/guards.json /tmp/',
