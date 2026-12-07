@@ -11,7 +11,7 @@ import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
 import { resolveLink } from './link-target.mjs'
-import { GUARD_FILES, TEMPLATE_HASHES, setHash } from '../global/team-guard.mjs'
+import { GUARD_FILES, TEMPLATE_HASHES, guardSetManifest, setHash } from '../global/team-guard.mjs'
 
 // #922: refresh installs the guards only with a guards.json whose hashes they match; the fake curl serves this manifest (contentFor: what it writes for each guard).
 const setManifest = (bin, contentFor) => writeFileSync(join(bin, 'manifest.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(contentFor(f))]))))
@@ -89,6 +89,19 @@ function installedHooks() {
     return { home, env, settings }
   } catch (e) { rmSync(home, { recursive: true, force: true }); throw e }
 }
+
+// #946: one hook list, two homes (install.mjs for the laptop, global/hooks/hooks.json for the cloud plugin): same event, matcher,
+// script, mode, timeout and fail-closed flag. Laptop only: live-hook.mjs (Studio frames). Cloud only: the two scripts the plugin runs from its root.
+test('install.mjs writes the same guard hooks as hooks.json', () => {
+  const { home, settings } = installedHooks()
+  try {
+    const key = (e) => `${e.event}|${e.matcher ?? ''}|${e.command.replace(/^\w+ "[^"]*[\\/]([\w.-]+)"/, '$1')}|${e.timeout}|${e.onFailure ?? ''}`
+    const laptop = Object.entries(settings.hooks ?? {}).flatMap(([event, list]) => list.flatMap((h) => h.hooks.map((x) => ({ event, matcher: h.matcher, ...x }))))
+      .filter((e) => !/live-hook\.mjs/.test(e.command)).map(key).sort()
+    const cloud = pluginEntries().filter((e) => !/(plugins-refresh|permissions-sync)\.sh/.test(e.command)).map(key).sort()
+    assert.deepEqual(laptop, cloud)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
 
 test('installed hooks: narrow matchers, no double firing, fast, never blocking', () => {
   const { home, env, settings } = installedHooks()
@@ -629,9 +642,10 @@ function pluginRootWith(guard, extra = {}) {
   cpSync(join(root, 'global'), src, { recursive: true })
   if (guard) for (const f of GUARD_FILES) writeFileSync(join(src, f), guard(f))
   for (const [f, text] of Object.entries(extra)) writeFileSync(join(src, f), text)
-  writeFileSync(join(src, 'guards.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(readFileSync(join(src, f), 'utf8'))]))))
+  writeFileSync(join(src, 'guards.json'), JSON.stringify(guardSetManifest((f) => readFileSync(join(src, f), 'utf8'))))
   return src
 }
+const mainOf = (src) => readFileSync(join(src, 'guards.json'), 'utf8') // #946: the mirror checks against main's manifest; here the root's stands in
 
 // Routing test 2026-10-27: the self-update never replaced a guard, because `node --check` read the
 // `.new` download as CommonJS and failed on `import`; a cached cloud image then kept its old guards.
@@ -641,7 +655,7 @@ test('team guard: the mirror replaces an installed guard with the plugin\'s ES m
   const src = pluginRootWith(() => '#!/usr/bin/env node\nimport { join } from "node:path"\n// new\n')
   try {
     writeFileSync(join(dir, 'rule-guard.mjs'), '#!/usr/bin/env node\n// old\n')
-    assert.equal(mirror(dir, src), true)
+    assert.equal(mirror(dir, src, mainOf(src)), true)
     assert.match(readFileSync(join(dir, 'rule-guard.mjs'), 'utf8'), /\/\/ new/)
     assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.new')), [], 'no copy is left behind')
   } finally { for (const d of [dir, src]) rmSync(d, { recursive: true, force: true }) }
@@ -729,10 +743,10 @@ test('team guard: the mirror installs the pre-push hook executable, and a broken
   const cut = pluginRootWith(null, { 'git-hooks/pre-push': 'echo ha' })
   try {
     const hook = join(dir, 'git-hooks', 'pre-push')
-    mirror(dir, good)
+    mirror(dir, good, mainOf(good))
     assert.ok((statSync(hook).mode & 0o111) !== 0, 'executable')
     assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh\necho new/)
-    mirror(dir, cut)
+    mirror(dir, cut, mainOf(cut))
     assert.match(readFileSync(hook, 'utf8'), /^#!\/bin\/sh\necho new/, 'a copy without the shebang keeps the installed hook')
   } finally { for (const d of [dir, good, cut]) rmSync(d, { recursive: true, force: true }) }
 })

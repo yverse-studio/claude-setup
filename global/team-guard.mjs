@@ -67,14 +67,21 @@ const PREPUSH = 'git-hooks/pre-push'
 const SET = 'guards.json' // #922: hashes of one commit's guards; they install with it or not at all
 const guardUrl = (f) => (GUARD_FILES.includes(f) || f === PREPUSH || f === SET ? `${RAW}global/${f}` : RAW + f)
 export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/g, '')).digest('hex').slice(0, 12)
-export const guardSetManifest = (read) => Object.fromEntries(GUARD_FILES.map((f) => [f, setHash(read(f))]))
-export function vetSet(fetched) {
+// #946 (PR 945 security review, MEDIUM): the plugin's hooks.json and the scripts it runs straight from the plugin root are hashed with the
+// set too, and so are the other mirrored files, so a mirror checks every file a hook runs.
+export const RUN_FROM_ROOT = ['hooks/hooks.json', 'plugins-refresh.sh', 'permissions-sync.sh']
+const SET_EXTRA = [PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs', ...RUN_FROM_ROOT]
+export const guardSetManifest = (read) => Object.fromEntries([...GUARD_FILES, ...SET_EXTRA].map((f) => [f, setHash(read(f))]))
+// need: files beside the guards that must match the manifest too, or nothing of the set installs (the mirror's; the download needs none).
+export function vetSet(fetched, need = []) {
   const by = new Map(fetched.map((e) => [e.f, e]))
   let want = {}
   try { if (by.get(SET)?.got) want = JSON.parse(text(by.get(SET).tmp)) ?? {} } catch { /* no manifest */ }
   // every guard passes its own checks here too, before any of them is renamed: one that fails after the others moved would leave a mixed set
   const whole = GUARD_FILES.every((f) => { const t = by.get(f)?.got && text(by.get(f).tmp); return t && setHash(t) === want[f] && t.startsWith('#!/usr/bin/env node') && parses(by.get(f).tmp) })
-  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : e))
+    && need.every((f) => by.get(f)?.got && setHash(text(by.get(f).tmp)) === want[f])
+  // a needed file is matched here but still passes install's own check (pre-push shebang, .mjs parse)
+  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : need.includes(e.f) && !whole ? { ...e, got: false } : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
 const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
@@ -101,12 +108,27 @@ export function pluginRoot(dir) {
 }
 // #880: plugins-refresh.sh and cloud/setup.sh copy these from the plugin root; the guards go in as one set (vetSet).
 export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
-export function mirror(dir, root) {
+// #946 (PR 945 security review, HIGH): the plugin root sits in ~/.claude/plugins, so its own guards.json proves nothing. The set is checked
+// against main's guards.json, which no session writes; main not reachable or the plugin not at main's set: nothing changes. The URL is
+// fixed (no variable a settings.json env could point elsewhere); the tests pass the manifest or put a stub curl first in PATH.
+export const mainSet = (dir) => {
+  mkdirSync(dir, { recursive: true })
+  const [e] = fetchAll(dir, [SET], guardUrl, 3)
+  const t = e?.got ? text(e.tmp) : ''
+  rmSync(e?.tmp ?? '', { force: true })
+  return t
+}
+export function mirror(dir, root, want = mainSet(dir)) {
+  mkdirSync(dir, { recursive: true })
   const tmp = (f) => join(dir, f.replace(/(\.\w+)?$/, `.${process.pid}.new$1`))
-  const vetted = vetSet(MIRROR_FILES.map((f) => {
+  const copies = MIRROR_FILES.filter((f) => f !== SET).map((f) => {
     try { mkdirSync(dirname(tmp(f)), { recursive: true }); copyFileSync(join(root, f), tmp(f)); return { f, tmp: tmp(f), got: statSync(tmp(f)).size > 0, ok: true } } catch { rmSync(tmp(f), { force: true }); return { f, tmp: tmp(f), got: false } }
-  }))
-  install(dir, vetted)
+  })
+  if (want) writeFileSync(tmp(SET), want)
+  // the files the hooks run from the root are read in place: hashed with the set, never installed
+  const inPlace = RUN_FROM_ROOT.map((f) => ({ f, tmp: join(root, f), got: existsSync(join(root, f)), inPlace: true }))
+  const vetted = vetSet([...copies, { f: SET, tmp: tmp(SET), got: Boolean(want), ok: true }, ...inPlace], [...SET_EXTRA])
+  install(dir, vetted.filter((e) => !e.inPlace))
   return vetted.filter((e) => GUARD_FILES.includes(e.f)).every((e) => e.vetted)
 }
 function install(dir, fetched) {
@@ -638,7 +660,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
   if (mode === 'mirror') {
     // only from setup-guards' recorded root: any other dir could swap the installed set, the gate counter included
     const root = pluginRoot(dir), ok = root && resolve(process.argv[3] ?? '') === resolve(root) && mirror(dir, root)
-    if (!ok) console.log(`claude-setup: guards not mirrored from ${process.argv[3]} (setup-guards root: ${root || 'none'}); ${dir} unchanged`)
+    if (!ok) console.log(`claude-setup: guards not mirrored from ${process.argv[3]} (setup-guards root: ${root || 'none'}; the set must match main's guards.json, which must be reachable); ${dir} unchanged`)
     process.exit(ok ? 0 : 1)
   }
   if (mode && !['start', 'pre', 'check'].includes(mode)) { console.error(`team-guard: unknown mode "${mode}" (modes: start, pre, check, mirror); an old installed copy knows no \`check\`, it refreshes at the next session start`); process.exit(2) }

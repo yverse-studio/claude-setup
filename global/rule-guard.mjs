@@ -914,8 +914,7 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
 }
 // #880: the plugin record is written only by plugins-refresh.sh and cloud/setup.sh. Write and Edit here; the shell forms (redirect, writer, cp into the
 // plugins dir, curl -o, a node run of the mirror verb) by command position in the ledger check's tokenizer (bashProblem).
-export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /(^|[\\/])installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim())
-  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
+export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /(^|[\\/])\.claude[\\/]plugins[\\/]installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim())  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')
@@ -1810,7 +1809,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '') {
+export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1820,7 +1819,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
@@ -2023,7 +2022,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath)],
+          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd)],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
@@ -2051,7 +2050,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
           const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
-          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath)
+          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd)
         }
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
