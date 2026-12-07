@@ -35,7 +35,7 @@ Lists, thread numbers and memory are pointers: the fact is the section a pointer
 The one home of the coordinator's start, in order:
 
 1. Read `MEMORY.md` (goal, products, a pointer; `templates/project-memory.md`), then `ISSUES.md` beside the card (offline: `PLAN.json`; Masterplan, below).
-2. `list_threads`: the board wins: a working thread with no open issue, or a `waits` issue with no thread, goes into the next brief or a size S thread.
+2. `list_threads`: the board wins: a working thread with no open issue, or a `waits` issue with no thread or named wait, goes into the next brief or a size S thread.
 3. `Read /mnt/project-files/claude-setup/COORDINATOR-CARD.md` (fallback `/mnt/attach/project-files/claude-setup/COORDINATOR-CARD.md`) before the first `start_thread`; memory never replaces it; the full `TEAMS.md` and `MAP.md` come only through a thread. The first reply of the session opens `Luna · card <hash> · plan <done>/<all> · board <n> open · settled <n>`.
 4. Orders: the repo's open issues labelled `ceo` are yskills' orders from HQ (`docs/hq-rows.md`, Jetzt block); each gets a thread or PR now (`Closes #<n>`) and one issue comment with the thread's link.
 5. Memory check: `MEMORY.md` has only the template's sections and no rule line; a rule becomes a `loop:setup` issue (`docs/WORKFLOW.md`, Learning).
