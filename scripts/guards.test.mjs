@@ -2757,6 +2757,46 @@ test('fail closed: the brief lock is set on every retry, whatever the transcript
   }
 })
 
+// #891 (O1): a cancelled prompt hook and a first call the pre hook does not match (Read, Glob, Grep): the brief check still runs at the first matched call.
+// A thread with a successful matched call (it already worked, say in a new container) keeps going.
+test('#891: a first successful Read after a cancelled prompt hook does not skip the brief check; an earlier matched call does', () => {
+  const row = (type, content) => `${JSON.stringify({ type, message: { role: type, content } })}\n`
+  const call = (n, name, input) => row('assistant', [{ type: 'tool_use', id: `c${n}`, name, input }]) + row('user', [{ type: 'tool_result', tool_use_id: `c${n}`, content: 'ok' }])
+  const brief = row('user', '<wake reason="spawn"><relay>\nRole: Nonsense · Kit: setup · Size: S</relay></wake>')
+  for (const [name, rows, locked] of [['read', call(1, 'Read', { file_path: '/x' }) + call(2, 'Glob', { pattern: '*' }) + call(3, 'Grep', { pattern: 'x' }), true], ['worked', call(1, 'Bash', { command: 'ls' }), false]]) {
+    const session = `o1-${name}-${process.pid}-${Date.now()}`, id = session.replace(/\W/g, '')
+    const dir = mkdtempSync(join(tmpdir(), 'o1-')), transcript = join(dir, 't.jsonl')
+    const f = (kind) => join(tmpdir(), `claude-setup-${kind}-${id}`)
+    writeFileSync(transcript, brief + rows)
+    try {
+      const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre-safety'], {
+        input: JSON.stringify({ session_id: session, cwd: root, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', timeout: 5000,
+      })
+      assert.equal(existsSync(f('badbrief')), locked, `${name}: lock ${locked ? 'set' : 'not set'} (status ${r.status}: ${r.stderr})`)
+      assert.equal(r.status, locked ? 2 : 0, `${name}: ${r.stderr}`)
+    } finally { for (const k of ['badbrief', 'card', 'start', 'role', 'startpending']) rmSync(f(k), { recursive: true, force: true }); rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }); rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('#891: the tools startFromTranscript counts as work are the ones the pre hook matches (install.mjs, hooks.json)', async () => {
+  const { PRE_MATCHER } = await import('../global/rule-guard.mjs')
+  assert.equal(readFileSync(join(root, 'install.mjs'), 'utf8').match(/RULE_PRE = '([^']*)'/)?.[1], PRE_MATCHER)
+  const hooks = JSON.parse(readFileSync(join(root, 'global/hooks/hooks.json'), 'utf8')).hooks.PreToolUse.filter((h) => h.hooks.some((x) => /rule-guard\.mjs" pre-safety$/.test(x.command)))
+  assert.deepEqual(hooks.map((h) => h.matcher), [PRE_MATCHER])
+})
+
+// #891 (O2): a team-guard that cannot be imported is no pass: briefCheck throws, so the safety half blocks the call.
+test('#891: a broken team-guard makes the brief check throw instead of passing the brief', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'o2-'))
+  try {
+    cpSync(join(root, 'global/rule-guard.mjs'), join(dir, 'rule-guard.mjs'))
+    writeFileSync(join(dir, 'team-guard.mjs'), "throw new Error('broken team-guard')\n")
+    const { briefCheck } = await import(pathToFileURL(join(dir, 'rule-guard.mjs')).href)
+    await assert.rejects(briefCheck('<wake reason="spawn">Role: Nonsense · Kit: setup · Size: S</wake>', root), /team-guard\.mjs could not be loaded/)
+    assert.equal(await briefCheck('a plain prompt, no spawn', root), '', 'a prompt that is no spawn never needs team-guard')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 // #911 (plan #905, slice 6): every Roster role has a row in the Decides table of docs/TEAMS.md (Who checks): what it decides alone and what it never does.
 test('#911: every Roster role has a Decides row; roleOf keeps it in its own field and leaves row as the Roster says', async () => {
   const { rosterNames } = await import('../global/team-guard.mjs')

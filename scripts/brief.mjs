@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GATE_LINE, TEMPLATE_HASHES, badRole, badTeam, badTopic, decide, kitNames, needsLevelRole, needsSheetRole, rosterNames } from '../global/team-guard.mjs'
+import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GATE_LINE, TEMPLATE_HASHES, badRole, badTeam, badTopic, decide, topicOf, kitNames, needsLevelRole, needsSheetRole, rosterNames } from '../global/team-guard.mjs'
 import { GATE_ROLES, roleOf } from '../global/rule-guard.mjs'
 import { briefFileName, modelCell, modelFor as renderModelFor, renderBrief, roleLines as renderRoleLines, stub, tierOf } from '../global/card-render.mjs'
 
@@ -29,6 +29,7 @@ export function buildBrief({ role, kit, size, item, plan, acceptance, threads, p
   if (!['S', 'M', 'L'].includes(size)) throw new BriefError(`Size: ${size} is none of S, M, L`)
   const refused = badRole(stub(role, kit, size), teams) ?? badTeam(stub(role, kit, size), teams)
   if (refused) throw new BriefError(refused)
+  if (topic !== undefined) topic = topicOf(`Topic: ${topic}`) // #917: `--topic none` means no topic, as in a relay
   const badTopicWhy = topic !== undefined && badTopic(`Role: ${role}\nTopic: ${topic}`, checklists)
   if (badTopicWhy) throw new BriefError(badTopicWhy)
   const info = roleOf(stub(role, kit, size), teams)

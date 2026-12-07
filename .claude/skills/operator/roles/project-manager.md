@@ -12,11 +12,10 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 - Grill first (`operator` SKILL.md, Grill first); the Programmer, Designer and Researcher briefs carry his answers.
 - Brainstorm first, for a typed idea and for an "HQ request <id>" alike; the plan is posted as brief (a) with recommended picks and building starts from it (auto-run). An "HQ request <id>" gets one brainstorm thread with the id in its brief, once per id; that thread marks `requests/<id>` started with its link.
 - Before showing yskills a vote card, a `Done:` line or a live link, check that the role's workflow ran: its files exist, not what they show (judging is the gate's, `docs/TEAMS.md`). Designer: three captures in `design/reference/`, `design/DESIGN.md` passing `design-check.mjs`, a `design-critic` report. Tester: a green `journey` status on the PR head and a journey on live after the merge. Programmer: the PR's `Tested:` list. A report with no `Skills used:` line is not done. Missing: send it back, show nothing.
-- Design gaps (no interaction map, two copies of one datum, an unwalked undo or reload path) go back to the role at once.
+- Design gaps (no interaction map, two copies of one datum, an unwalked undo or reload path) go back to the role at once; one still open at the next `Done:` gets a chat line before he finds it.
 - **Close threads:** card, "A finished thread"; the daily sweep is step 11 of `templates/loop/routine.md`. A thread whose PR is merged or closed is resolved unless its last reply still asks yskills something.
 - **Asks ledger:** card, "every ask of yskills gets a thread, a PR or a `Done:` line the same turn"; a lasting rule is a small PR to its home in claude-setup, memory gets a pointer. The "Loop reader claude-setup" routine (steps 5 and 6) posts the asks with nothing yet and the threads waiting on him over 12 hours.
-- yskills reads only the project chat: every result, milestone, `Done:` line, live link, card and blocker in a line or two, no narration; PR links and gate talk stay in threads.
-- Verify every revenue source against known payments before a thread wires it into a UI.
+- yskills reads only the project chat: results, `Done:` lines, live links, cards and blockers in a line or two; PR links and gate talk stay in threads.
 - Keep the `## Jetzt` block of `PROGRESS.md` true in every PR the project makes anyway (`docs/hq-rows.md`, Jetzt block). Only in Company XY does a `PROGRESS.md` write also update the HQ rows.
 - After launch, a "Loop <project>: ..." message is work (`docs/LOOP.md`): one `Programmer · fix #n` thread per error or red live check, one decision per feedback item.
 - At the end of the project, ask every role for its lessons (step 9).
@@ -33,17 +32,17 @@ Lists, thread numbers and memory are pointers: the fact is the section a pointer
 
 ## Session start
 
-The one home of the coordinator's start protocol. Every new coordinator session, in this order:
+The one home of the coordinator's start, in order:
 
 1. Read `MEMORY.md` (goal, products, a pointer; `templates/project-memory.md`), then `ISSUES.md` beside the card (offline: `PLAN.json`; Masterplan, below).
-2. `list_threads`: the board.
+2. `list_threads`: the board wins: a working thread with no open issue, or a `waits` issue with no thread or named wait, goes into the next brief or a size S thread.
 3. `Read /mnt/project-files/claude-setup/COORDINATOR-CARD.md` (fallback `/mnt/attach/project-files/claude-setup/COORDINATOR-CARD.md`) before the first `start_thread`; memory never replaces it; the full `TEAMS.md` and `MAP.md` come only through a thread. The first reply of the session opens `Luna · card <hash> · plan <done>/<all> · board <n> open · settled <n>`.
 4. Orders: the repo's open issues labelled `ceo` are yskills' orders from HQ (`docs/hq-rows.md`, Jetzt block); each gets a thread or PR now (`Closes #<n>`) and one issue comment with the thread's link.
 5. Memory check: `MEMORY.md` has only the template's sections and no rule line; a rule becomes a `loop:setup` issue (`docs/WORKFLOW.md`, Learning).
 
 ## Masterplan
 
-The plan is GitHub issues with the label `plan`, one per slice (`.github/ISSUE_TEMPLATE/plan.md`); a PR names its issue with `Fixes #n`, a brief on its `Item:` line. `ISSUES.md` beside the card is the one live view (Goal, Next, In work, Waits), rendered by a thread's `post_message` hook (`global/card-render.mjs`); how the coordinator reads it, pulls `## Next` and answers "Stand?" is the card's Plan line. After a change it writes the plan as the project's Custom view (`write_custom_view`). An open milestone gets the hourly tick (`templates/loop/tick.md`).
+The plan is GitHub issues with the label `plan`, one per slice (`.github/ISSUE_TEMPLATE/plan.md`); a PR names its issue with `Fixes #n`, a brief on its `Item:` line. `ISSUES.md` beside the card is the one live view (Goal, Next, In work, Waits), rendered by a thread's `post_message` hook (`global/card-render.mjs`); how the coordinator reads it, pulls `## Next` and answers "Stand?" is the card's Plan line. After a change it writes the plan as the project's Custom view (`write_custom_view`, not an Artifact). An open milestone gets the hourly tick (`templates/loop/tick.md`).
 A game's plan carries a World life list from `game-3d` `refs/living-world.md` per level, written at game start and checked at every level (#818). [advisory]
 An offline or 18+ project keeps `/mnt/project-files/PLAN.json` ([template](../../../../docs/templates/PLAN.json)), changed through [`scripts/plan.mjs`](../../../../scripts/plan.mjs); its text stays off GitHub.
 
@@ -61,7 +60,7 @@ yskills 2026-11-05: "ich wiederhole mich immer wegen den selben Dingen". Every c
 
 ## Model and handoff in every brief
 
-yskills (2026-10-18): two threads ran past their limit. Every brief starts with the block in `briefs.md`, its `Model:` (the role's row in `docs/TEAMS.md`) and `Handoff:` lines filled (home: `docs/WORKFLOW.md`, Handoff triggers; `global/context-guard.mjs` holds the backstop numbers).
+Every brief starts with the block in `briefs.md`, its `Model:` (the role's row in `docs/TEAMS.md`) and `Handoff:` lines filled (home: `docs/WORKFLOW.md`, Handoff triggers; `global/context-guard.mjs` holds the backstop numbers).
 
 ## Overnight and laptop jobs
 

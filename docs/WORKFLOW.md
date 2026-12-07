@@ -77,7 +77,7 @@ Every checked thread start writes one file `brief-log/<date>-<session>.json` in 
 Own a mistake in one line, then fix it.
 
 Every correction, every failed gate round with a catchable cause and every test project ends as
-a rule, skill line, test or check in this repo. Every ask of yskills becomes an open thread or a line in its home the same turn (`roles/project-manager.md`, Asks ledger). A skill idea is a PR via `new-skill`, never a `propose_skills` card; friction with this setup is a `loop:setup` issue. Memory holds state only [guard: hook global/rule-guard.mjs]; a rule lives in one file, the others link it [guard: test scripts/check.mjs]. Every PR body has a `Lessons:` line. [guard: test scripts/pr-lessons-check.test.mjs] That is the memory: committed, reviewed, loaded
+a rule, skill line, test or check in this repo. Every ask of yskills becomes an open thread or a line in its home the same turn (`roles/project-manager.md`, Asks ledger). A skill idea is a PR via `new-skill`, never a `propose_skills` card; friction with this setup is a `loop:setup` issue. Memory holds no rules [guard: hook global/rule-guard.mjs]; a rule lives in one file, the others link it [guard: test scripts/check.mjs]. Every PR body has a `Lessons:` line. [guard: test scripts/pr-lessons-check.test.mjs] That is the memory: committed, reviewed, loaded
 by every thread. No memory plugin or Obsidian: ECC hooks from the PC install don't run in cloud threads (only the `setup-guards` plugin's hooks, like the context guard), and the repo already
 does the job.
 
@@ -93,7 +93,7 @@ lesson line that a check now covers, or whose guarded thing is gone.
 
 A thread that cannot open a PR itself (cloud, GitHub App disconnected) writes the lesson as a block into the lessons inbox instead ([template](../.claude/skills/operator/templates/lessons-inbox.md): format, `Seen:` rule, Monday patch). `Seen: 3x` or confirmed by yskills is promoted to a rule line in its home via PR; `1x` stays in the inbox.
 
-**Memory check, two speeds.** Every coordinator start, cheap: `MEMORY.md` has only the four sections of
+**Memory check, two speeds.** Every coordinator start, cheap: `MEMORY.md` has only the three sections of
 [the template](../.claude/skills/operator/templates/project-memory.md) and no line that is a rule; a rule
 found there becomes a `loop:setup` issue; it also flags a topic memory file over 1.5 KB (`scripts/memory-size.mjs`), and the full check archives the files of finished plans. Monthly, or when you say "memory check": full. Every fact
 file and auto-memory note is moved into its home ([`docs/MAP.md`, Start here](MAP.md#start-here)) or

@@ -194,6 +194,41 @@ test('a coordinator relay that supplies only the missing brief lines lifts the l
   assert.equal(bash(d), 0, 'the relay restates the Role line and wins over the spawn brief')
 })
 
+// #917 (plan gate of #905, the Reviewer thread started twice): a wrong optional `Topic:` line of the spawn brief locked the thread and no relay lifted it.
+// A relay line `Topic: none` retracts it, a relay with the right topic replaces it; required lines stay as they are.
+test('a coordinator relay retracts or corrects a wrong Topic line of the spawn brief', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-topic-'))
+  const started = (brief) => {
+    const id = `rolelock${process.pid}x${++n}`
+    const transcript = join(dir, `${id}.jsonl`)
+    writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: spawn(brief) } })}\n`)
+    const run = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: transcript, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' } })
+    run('prompt', { prompt: spawn(brief) })
+    const deliver = (prompt) => { appendFileSync(transcript, `${JSON.stringify({ type: 'user', isMeta: true, origin: PROJECTS, promptSource: 'system', message: { content: prompt } })}\n`); return run('prompt', { prompt }) }
+    const pre = () => run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } })
+    return { deliver, pre, bash: () => pre().status }
+  }
+  const reviewer = (topic) => `Role: Reviewer · Kit: setup · Size: S\n${topic}\nPrior art: .claude/skills/operator/gate.md and the kit's checks\n${BLOCKS}`
+  const retract = started(reviewer('Topic: Plan gate'))
+  assert.equal(retract.bash(), 2, 'a Topic the checklist file does not list locks the thread')
+  retract.deliver(relay('coordinator', 'Topic: none'))
+  assert.equal(retract.bash(), 0, 'a relay `Topic: none` retracts the wrong line and lifts the lock')
+  const fix = started(reviewer('Topic: Plan gate'))
+  fix.deliver(relay('coordinator', 'Topic: Garment'))
+  assert.equal(fix.bash(), 0, 'a relay with a listed topic replaces the wrong one')
+  const builder = started(`Role: Programmer · Kit: setup · Size: S\nTopic: Garment\nPrior art: obra/superpowers checked -> adapt, because ours reads hearthbot tools\n${BLOCKS}`)
+  assert.equal(builder.bash(), 2, 'a Topic on a non-Reviewer brief locks the thread')
+  builder.deliver(relay('coordinator', 'BRIEF-FIX: Topic: none'))
+  assert.equal(builder.bash(), 0, 'a relay `Topic: none` retracts it there too')
+  const still = started(reviewer('Topic: Plan gate'))
+  still.deliver(relay('coordinator', 'Topic: Plan gate 2'))
+  assert.equal(still.bash(), 2, 'a relay with another unlisted topic keeps the lock')
+  still.deliver(relay('coordinator', 'Topic: Plan gate 3'))
+  assert.doesNotMatch(still.pre().stderr, /Three relays/, 'two refused Topic relays ask for no card yet')
+  still.deliver(relay('coordinator', 'Topic: Plan gate 4'))
+  assert.match(still.pre().stderr, /Three relays did not lift the lock[\s\S]*request_decision/, 'a Topic-only relay is a brief correction: the third refused one asks for the card')
+})
+
 // M50 slice A, live fixtures of 2026-11-12. A relay that reaches a working thread is a queued_command attachment whose text starts with the
 // bare `<relay from="coordinator"` (no harness lead-in), so #485's anchored pattern never matched it and the lock stayed. Also: a thread that
 // and the third refused relay asks for one card.
