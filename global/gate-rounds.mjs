@@ -510,9 +510,12 @@ function setWrite(s, cwd, home) {
   if (a0 === 'git') {
     const sub = s.args.find((a, i) => !a.startsWith('-') && !/^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path|--super-prefix|--list-cmds|--attr-source)$/.test(s.args[i - 1] ?? ''))
     // only the places git writes: never a message or a config value (git commit -m '... ~/.claude/claude-setup' passes)
-    const dests = /^(clone|init|worktree|submodule)$/.test(sub) ? s.args.slice(s.args.indexOf(sub) + 1).filter((a) => !a.startsWith('-')) : []
-    const where = [flagVal(/^-C$/) ?? '.', flagVal(/^--git-dir(=|$)/), flagVal(/^--work-tree(=|$)/), ...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)), ...dests].filter((w) => w !== null)
-    return !SAFE_GIT.has(sub) && where.some((w) => guardedPath(at(w)))
+    const TEXT = /^(-m|--message|-F|--file|-c|--author|--date|-S|--trailer|--template)$/
+    let run = cwd // each -C from the one before it, as git reads them
+    s.args.forEach((a, i) => { if (s.args[i - 1] === '-C') run = reach(a, run, home) })
+    const words = s.args.filter((a, i) => !TEXT.test(s.args[i - 1] ?? '') && !/^--(message|author|date|trailer)=/.test(a) && (!a.startsWith('-') || a.includes('=')))
+    const where = [...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)).map((v) => reach(v, run, home)), run, ...words.map((w) => reach(w, run, home))]
+    return !SAFE_GIT.has(sub) && where.some((w) => guardedPath(w))
   }
   if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
   if (a0 === 'unzip') return guardedPath(at(flagVal(/^-d$/) ?? '.'))
@@ -530,8 +533,8 @@ function setWrite(s, cwd, home) {
   })
   const target = flagVal(/^(-t|--target-directory)(=|$)/)
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
-  const SCRIPT = /^(-e|-E|--expression|-f|--file)$/
-  const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--expression=/.test(x)) ? 0 : 1) : s.args
+  const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
+  const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
   if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return files.some((a) => guardedPath(at(a)))
   const dest = target ?? plain[plain.length - 1], srcs = target === null ? plain.slice(0, -1) : plain.filter((a) => a !== target)
   const d = at(dest)
