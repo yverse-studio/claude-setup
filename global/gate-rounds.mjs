@@ -503,7 +503,9 @@ const SAFE_GIT = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-file
 function setWrite(s, cwd, home) {
   const a0 = base(s.a0).toLowerCase(), at = (w) => reach(w, cwd, home)
   const plain = s.args.filter((a) => !a.startsWith('-'))
-  const flagVal = (re) => { const i = s.args.findIndex((a) => re.test(a)); if (i < 0) return null; const m = s.args[i].match(/^--?[\w-]+=(.*)$/); return m ? m[1] : s.args[i + 1] ?? null }
+  const flagVal = (re) => { const i = s.args.findIndex((a) => re.test(a)); if (i < 0) return null; const m = s.args[i].match(/^--?[\w-]+[=:](.*)$/); return m ? m[1] : s.args[i + 1] ?? null }
+  // a long option by any prefix (GNU --target-dir, PowerShell -Dest), the value after = or :
+  const opt = (name, dash = '--') => ({ test: (a) => { const k = a.split(/[=:]/)[0].toLowerCase(); return k.length > dash.length + 1 && `${dash}${name}`.startsWith(k) } })
   if (s.redirs.some((r) => r !== '/dev/null' && !/^&?\d*$/.test(r) && guardedPath(at(r)))) return true
   // a git checkout in the plugins dir (a marketplace) is written by any git verb but the reads: run there (cwd, -C, GIT_DIR, --git-dir,
   // --work-tree) or naming a guarded path (clone's destination)
@@ -533,7 +535,7 @@ function setWrite(s, cwd, home) {
     if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
-  const target = flagVal(/^(cp|mv|ln|install)$/.test(a0) ? /^(-[a-z]*t[a-z]*|--target-directory)(=|$)/ : /-item$/.test(a0) ? /^-Destination$/i : /^--target-directory(=|$)/) // cp -rt too
+  const target = /-item$/.test(a0) ? flagVal(opt('destination', '-')) : flagVal(opt('target-directory')) ?? (/^(cp|mv|ln|install)$/.test(a0) ? flagVal(/^-[a-zA-Z]*t[a-zA-Z]*$/) : null)
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
   const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
   const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
