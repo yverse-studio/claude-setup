@@ -533,7 +533,7 @@ function setWrite(s, cwd, home) {
     if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
-  const target = flagVal(a0 === 'rsync' ? /^--target-directory(=|$)/ : /^(-[a-zA-Z]*t[a-zA-Z]*|--target-directory)(=|$)/) // cp -rt <dir> too; rsync's -t is times
+  const target = flagVal(/^(cp|mv|ln|install)$/.test(a0) ? /^(-[a-z]*t[a-z]*|--target-directory)(=|$)/ : /-item$/.test(a0) ? /^-Destination$/i : /^--target-directory(=|$)/) // cp -rt too
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
   const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
   const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
