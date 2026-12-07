@@ -503,7 +503,7 @@ export function targetAbsent(brief, cwd, exists = existsSync) {
 export async function briefCheck(prompt, cwd, model = null, any = false) {
   if (!any && !/<(wake|relay)\b[^>]*reason=\\?"spawn/.test(prompt)) return ''
   let guard
-  try { guard = await import(new URL('./team-guard.mjs', import.meta.url)) } catch { return '' }
+  try { guard = await import(new URL('./team-guard.mjs', import.meta.url)) } catch (e) { throw new Error(`team-guard.mjs could not be loaded: ${String(e?.message ?? e).slice(0, 99)}`) } // #891: fail closed
   const teams = read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))
   const brief = normStamp(stripTags(prompt))
   const plain = brief.replace(/[*_`]/g, '')
@@ -1715,8 +1715,9 @@ async function stampFromTranscript(session, transcript, cwd) {
   const role = roleOf(withoutOlderStamps(sources.map(stripTags)).join('\n'), read(join(setupRoot(cwd), 'docs', 'TEAMS.md')))
   if (role) writeFileSync(stamp, role.name)
 }
-// #608: the prompt hook has a 5 s limit; when it was cancelled before it printed, only the transcript holds the spawn. Until the start mark exists (written
-// once the card was printed, here or by the prompt hook) a thread with no lock and no finished tool call gets its brief check and role card at its first call.
+// #608: a prompt hook cancelled at its 5 s limit leaves the spawn only in the transcript: until the start mark exists, a thread with no lock
+// and no finished matched call gets its brief check and role card at its first matched call.
+export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
 const startMark = (session) => join(tmpdir(), `claude-setup-start-${String(session).replace(/\W/g, '')}`)
 async function startFromTranscript(session, transcript, cwd) {
   const again = join(tmpdir(), `claude-setup-card-${String(session).replace(/\W/g, '')}`)
@@ -1728,7 +1729,7 @@ async function startFromTranscript(session, transcript, cwd) {
   // Director plan, PR 887 round 4: the transcript cannot tell "already worked" from "was refused, then read a file", so a pending mark decides: it is written before the check
   // and removed after the lock is set; a crash or a killed hook leaves it, and the retry checks the brief again. A thread that already worked (new container, no temp files) keeps going.
   const pending = join(tmpdir(), `claude-setup-startpending-${String(session).replace(/\W/g, '')}`)
-  const fresh = !existsSync(startMark(session)) && (existsSync(pending) || !toolCalls(t).some((c) => c.result && !c.error))
+  const fresh = !existsSync(startMark(session)) && (existsSync(pending) || !toolCalls(t).some((c) => c.result && !c.error && RegExp(`^(?:${PRE_MATCHER})$`).test(c.name))) // #891: a Read never ran this
   if (fresh) writeFileSync(pending, '') // not guarded: an unwritable mark blocks the call
   // #885 (gate round 1): the brief lock is a safety check, so a crash in briefCheck or updateLock reaches the outer catch (the call is blocked). The once-marks come after
   // it, so a retry checks the brief again. Only the role card is a note: its crash is swallowed and the stamp restored.
