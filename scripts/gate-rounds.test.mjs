@@ -387,7 +387,7 @@ const MUST_BLOCK_LEDGER = [
 ]
 const MUST_PASS = [
   `git commit -m "$(cat <<'EOF'\nfix: gate (round counter\n\nmore\nEOF\n)"`, `git commit -m "$(cat <<'EOF'\nfix: gate counts rounds\n\n1) the counter\n2) the \`gh pr merge\` door\nIt's done\nEOF\n)"`, 'echo x >&2', 'ls nope >&/dev/null', 'gh api repos/{owner}/{repo}/pulls/1', 'curl -s https://api.github.com/repos/o/r/pulls/7', 'curl -s https://api.github.com/repos/o/r/commits/main', 'gh issue comment 7 --body "see pulls/7/merge"', 'gh api repos/o/r/mergesx', 'irm https://api.github.com/repos/o/r/pulls/7',
-  'cp shot.png /mnt/project-files/', 'cd ~/.claude/claude-setup && sed -i s/a/b/ global/rule-guard.mjs', 'rm -rf ~/.claude/claude-setup/tmp', 'rm -r /mnt/project-files/tmp',
+  'cp shot.png /mnt/project-files/', 'rm -rf ~/.claude/claude-setup/tmp', 'rm -r /mnt/project-files/tmp',
   'gh api repos/o/r/commits/$(git rev-parse HEAD)/status', 'cd <D> && ls', 'cd /mnt/project-files/gate && cat a.json', 'rm src/gate/config.json', 'touch app/gate/index.json', 'rm gate/old.json',
   'echo x >> /mnt/project-files/gateway-notes.md', 'rm /mnt/project-files/gate-old.json', 'cp a /mnt/project-files/gate.md', 'rsync -a <D>/ /tmp/backup/', 'find <D> -name "*.json"', 'git diff --stat',
   'find <D> -name "*.json"', 'test -f <D>/o_r_7.json && echo yes', '[[ -f <D>/o_r_7.json ]] && echo yes', 'du -sh /mnt/project-files/gate', 'sort <D>/o_r_7.json | head -3', `awk '{print $1}' <D>/o_r_7.json`,

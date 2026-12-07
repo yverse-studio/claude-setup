@@ -55,7 +55,7 @@ test('guard set: the version line names an install that differs from its manifes
   const dir = tmpDir()
   try {
     for (const f of GUARD_FILES) writeFileSync(join(dir, f), body(f, 'v2'))
-    writeFileSync(join(dir, 'guards.json'), JSON.stringify(team.guardSetManifest((f) => readFileSync(join(dir, f), 'utf8'))))
+    writeFileSync(join(dir, 'guards.json'), JSON.stringify(Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(readFileSync(join(dir, f), 'utf8'))]))))
     assert.match(team.guardVersion(dir), /installed\)\.$/, 'a set that matches its manifest is plain')
     writeFileSync(join(dir, 'team-guard.mjs'), body('team-guard.mjs', 'v1'))
     assert.match(team.guardVersion(dir), /MIXED install: team-guard\.mjs/, 'the changed file is named')
@@ -85,9 +85,11 @@ test('rule guard: a team-guard that predates the set check beside this rule-guar
 // that fails its own check keeps every installed guard in place.
 function pluginRoot(serve, manifest) {
   const src = tmpDir()
-  for (const f of ['git-hooks/pre-push', 'agents-sync.sh', 'skill-overrides.mjs']) { mkdirSync(dirname(join(src, f)), { recursive: true }); cpSync(join(root, 'global', f), join(src, f)) }
+  const extra = ['git-hooks/pre-push', 'agents-sync.sh', 'skill-overrides.mjs', ...team.RUN_FROM_ROOT]
+  for (const f of extra) { mkdirSync(dirname(join(src, f)), { recursive: true }); cpSync(join(root, 'global', f), join(src, f)) }
   for (const f of GUARD_FILES) writeFileSync(join(src, f), serve(f))
-  writeFileSync(join(src, 'guards.json'), JSON.stringify(manifest ?? Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(serve(f))]))))
+  const extras = Object.fromEntries(extra.map((f) => [f, team.setHash(readFileSync(join(src, f), 'utf8'))]))
+  writeFileSync(join(src, 'guards.json'), JSON.stringify({ ...(manifest ?? Object.fromEntries(GUARD_FILES.map((f) => [f, team.setHash(serve(f))]))), ...extras }))
   return src
 }
 function mirrorWith(serve, installed = 'old', manifest) {
@@ -95,7 +97,7 @@ function mirrorWith(serve, installed = 'old', manifest) {
   const src = pluginRoot(serve, manifest)
   try {
     for (const f of GUARD_FILES) writeFileSync(join(dir, f), body(f, installed))
-    team.mirror(dir, src)
+    team.mirror(dir, src, readFileSync(join(src, 'guards.json'), 'utf8')) // #946: the root's manifest stands in for main's
     return { files: Object.fromEntries(GUARD_FILES.map((f) => [f, readFileSync(join(dir, f), 'utf8')])), manifest: existsSync(join(dir, 'guards.json')) }
   } finally { for (const d of [dir, src]) rmSync(d, { recursive: true, force: true }) }
 }
@@ -139,7 +141,7 @@ test('guard set: each guard is node --checked once per mirror, so the renames fo
     writeFileSync(join(bin, 'count.cjs'), `if (process.execArgv.includes('--check')) require('node:fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(1).join(' ') + '\\n')\n`)
     for (const f of GUARD_FILES) writeFileSync(join(dir, f), body(f, 'old'))
     process.env.NODE_OPTIONS = `--require ${join(bin, 'count.cjs')}`
-    assert.equal(team.mirror(dir, src), true)
+    assert.equal(team.mirror(dir, src, readFileSync(join(src, 'guards.json'), 'utf8')), true)
     assert.ok(GUARD_FILES.every((f) => readFileSync(join(dir, f), 'utf8') === body(f, 'new')), 'all seven install')
     const checked = readFileSync(log, 'utf8').trim().split('\n')
     // skill-overrides.mjs is no guard: install checks it after the guard renames, outside their window

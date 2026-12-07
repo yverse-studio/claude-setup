@@ -69,13 +69,15 @@ test('cloud/setup.sh lists exactly the doubled names; the sync rewrites a drifte
 // that brings skill-overrides.mjs happens, unless a fake arm made that install fail first.
 const claudeStub = (home, fake = '') => `#!/bin/sh\ncase "$*" in\n${fake}\n*"install setup-guards"*) printf '%s' '${JSON.stringify({ plugins: { 'setup-guards@claude-setup-mods': [{ installPath: join(root, 'global') }] } })}' > "${join(home, '.claude', 'plugins', 'installed_plugins.json')}";;\nesac\nexit 0\n`
 
+// a stub curl that serves only main's global/guards.json, from this checkout
+const SERVE_SET = `#!/bin/sh\nout=''; hit=''\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; else case "$1" in https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/guards.json) hit=1;; esac; shift; fi\ndone\n[ -n "$hit" ] && cp "${join(root, 'global/guards.json')}" "$out" || exit 22\n`
 // The whole setup script on a temp HOME with a fake `claude` and `curl` (no network, nothing installed).
 function setup(failMarketplace, failDomains = false) {
   const home = tmp(), bin = join(home, 'bin')
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   put(home, JSON.stringify({ skillOverrides: { mine: 'on' } }))
   writeFileSync(join(bin, 'claude'), claudeStub(home, `${failMarketplace ? '*"marketplace add yverse-studio"*) exit 1;;' : ''}\n${failDomains ? '*"install setup-domains"*) exit 1;;' : ''}`))
-  writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 1\n')
+  writeFileSync(join(bin, 'curl'), SERVE_SET) // #946: the mirror reads main's guards.json; nothing else is served
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'curl'), 0o755)
   const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
   return { home, r }

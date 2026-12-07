@@ -8,7 +8,7 @@
 // Fail closed: a gate-shaped call whose check throws is refused. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, normalize, posix } from 'node:path'
 import * as rules from './rule-guard.mjs' // ownerRows, ownerRowProblems (#867); a namespace, so an older rule-guard without them only skips the rows check
@@ -342,8 +342,9 @@ const WRAP_VALUE = { sudo: 'ugCDRThprtU', env: 'uCS' } // one-letter options of 
 const SETUP_VAR = /^(?:CLAUDE_SETUP_[A-Z_]+|HOME|USERPROFILE)=/ // HOME moves the CLI's default ledger dir just like the CLAUDE_SETUP_* ones
 function simple(c) {
   let a = [...c.argv], env = false
+  const sets = [] // NAME=value prefixes (#946: GIT_DIR and GIT_WORK_TREE point git at another tree)
   for (;;) {
-    while (a.length && /^[A-Za-z_]\w*=/.test(a[0])) { env ||= SETUP_VAR.test(a[0]); a.shift() }
+    while (a.length && /^[A-Za-z_]\w*=/.test(a[0])) { env ||= SETUP_VAR.test(a[0]); sets.push(a.shift()) }
     const w = a.length ? base(a[0]) : ''
     if (KEYWORDS.has(w)) { a.shift(); continue }
     if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); const f = a.shift(); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
@@ -356,7 +357,7 @@ function simple(c) {
     break
   }
   if (a.length && ['export', 'declare', 'typeset'].includes(base(a[0]))) env ||= a.some((x) => SETUP_VAR.test(x))
-  return { a0: a.length ? base(a[0]) : '', args: a.slice(1), redirs: c.redirs, env, body: c.body ?? c.ref?.body }
+  return { a0: a.length ? base(a[0]) : '', args: a.slice(1), redirs: c.redirs, env, sets, body: c.body ?? c.ref?.body }
 }
 // Every simple command of the text, also what sits in $( ), backticks and bash -c '...'.
 export function simpleCommands(text, depth = 0) {
@@ -433,7 +434,7 @@ function bashProblem(cmd, dir, ctx) {
   const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
   let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
-    if (/^(cd|pushd)$/.test(s.a0)) { cwd = reach(s.args.find((a) => !a.startsWith('-')) ?? '~', cwd, home); continue }
+    if (/^(cd|pushd)$/.test(s.a0)) cwd = reach(s.args.find((a) => !a.startsWith('-')) ?? '~', cwd, home) // its own redirect is still checked below
     if (setWrite(s, cwd, home)) return MIRROR_MSG
     if (/^(gh|curl|wget|http|https|xh|invoke-restmethod|invoke-webrequest|irm|iwr)$/i.test(s.a0)) { const r = ghProblem(s, ctx); if (r) return r }
     if (s.redirs.some((r) => !/\s/.test(r) && (named(r) || GUARD_FILE.test(r)))) return msg
@@ -484,7 +485,13 @@ const MIRROR_MSG = 'rule-guard: the installed guard set (~/.claude/claude-setup)
 const SETUP_TREE = /(?:^|\/)\.claude\/claude-setup(?:\/(?!gate(?:\/|$))[^]*)?$/
 const PLUGINS_TREE = /(?:^|\/)\.claude\/plugins(?:\/[^]*)?$/
 const trim = (p) => lexical(p).replace(/(?:\/\.)+$/, '').replace(/(.)\/+$/, '$1')
-export const guardedPath = (p) => { const x = trim(p); return SETUP_TREE.test(x) || PLUGINS_TREE.test(x) }
+// a symlink on the way (/tmp/l -> ~/.claude/claude-setup) counts: the longest part of the path that exists is read through realpath
+const real = (x) => { for (let d = x, rest = ''; d && d !== '/' && d !== '.'; rest = `/${posix.basename(d)}${rest}`, d = posix.dirname(d)) { try { if (existsSync(d)) return realpathSync(d).replace(/\\/g, '/') + rest } catch { return x } } return x }
+const inTree = (x) => SETUP_TREE.test(x) || PLUGINS_TREE.test(x)
+const SET_FILES = /(?:^|\/)\.claude\/claude-setup(?:\/(?:[^/]+\.(?:mjs|sh|json)|(?:git-hooks|docs|\.claude)(?:\/[^]*)?))?$/
+export const guardedPath = (p) => { const x = trim(p); return inTree(x) || inTree(trim(real(x))) }
+// ~ and ~/.claude hold the guarded dirs: a copy or move onto them under a name the command does not show is a write into them
+const holds = (x, home) => /(?:^|\/)\.claude$/.test(x) || x === trim(home)
 export const reach = (w, cwd, home) => {
   const e = String(w).replace(/^-{0,2}[a-z][\w-]*=/i, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, home).replace(/\\/g, '/')
   return trim(/^(?:\/|[a-z]:\/)/i.test(e) ? e : `${String(cwd).replace(/\\/g, '/')}/${e}`)
@@ -497,21 +504,29 @@ function setWrite(s, cwd, home) {
   const plain = s.args.filter((a) => !a.startsWith('-'))
   const flagVal = (re) => { const i = s.args.findIndex((a) => re.test(a)); if (i < 0) return null; const m = s.args[i].match(/^--?[\w-]+=(.*)$/); return m ? m[1] : s.args[i + 1] ?? null }
   if (s.redirs.some((r) => r !== '/dev/null' && !/^&?\d*$/.test(r) && guardedPath(at(r)))) return true
-  // a git checkout in the plugins dir (a marketplace) is written by any git verb but the reads
-  if (a0 === 'git') { const sub = s.args.find((a, i) => !a.startsWith('-') && s.args[i - 1] !== '-C'); return guardedPath(at(flagVal(/^-C$/) ?? '.')) && !SAFE_GIT.has(sub) }
+  // a git checkout in the plugins dir (a marketplace) is written by any git verb but the reads: run there (cwd, -C, GIT_DIR, --git-dir,
+  // --work-tree) or naming a guarded path (clone's destination)
+  if (a0 === 'git') {
+    const sub = s.args.find((a, i) => !a.startsWith('-') && !/^(-C|-c|--git-dir|--work-tree)$/.test(s.args[i - 1] ?? ''))
+    const where = [flagVal(/^-C$/) ?? '.', ...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)), ...s.args]
+    return !SAFE_GIT.has(sub) && where.some((w) => guardedPath(at(w)))
+  }
   if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
   if (a0 === 'unzip') return guardedPath(at(flagVal(/^-d$/) ?? '.'))
   const writes = WRITERS.has(a0) || (a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
   if (!writes) return false
+  // a delete takes nothing over: in ~/.claude/claude-setup it is refused only on the set itself (the dir, a top-level .mjs/.sh/.json,
+  // git-hooks/, docs/, .claude/), a scratch folder there stays free; in ~/.claude/plugins a missing hooks.json would turn the guards off
+  if (/^(rm|unlink|rmdir|remove-item|del|ri)$/.test(a0)) return plain.some((a) => { const x = at(a); return [x, trim(real(x))].some((y) => PLUGINS_TREE.test(y) || SET_FILES.test(y)) })
   const target = flagVal(/^(-t|--target-directory)(=|$)/)
   if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return s.args.some((a) => guardedPath(at(a)))
   const dest = target ?? plain[plain.length - 1], srcs = target === null ? plain.slice(0, -1) : plain.filter((a) => a !== target)
   const d = at(dest)
-  if (guardedPath(d) || srcs.some((x) => guardedPath(`${d}/${base(x.replace(/\/+$/, ''))}`))) return true
-  // a recursive copy of a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
-  const above = /(?:^|\/)\.claude$/.test(d) || d === trim(home)
-  const deep = a0 === 'rsync' || s.args.some((x) => /^-[a-zA-Z]*[rRa]|^--(recursive|archive)$/.test(x))
-  return above && deep && srcs.some((x) => /(?:^|\/)\.$|\/$/.test(x))
+  if (guardedPath(d) || srcs.some((x) => { const j = `${d}/${base(x.replace(/\/+$/, ''))}`; return guardedPath(j) || holds(trim(j), home) })) return true
+  // a move empties its source and a link points into its source: either one on a guarded path (or on ~, ~/.claude) is refused
+  if ((/^(mv|move-item|ln)$/.test(a0) || (a0 === 'rsync' && s.args.includes('--remove-source-files'))) && srcs.some((x) => guardedPath(at(x)) || holds(at(x), home))) return true
+  // a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
+  return holds(d, home) && srcs.some((x) => /(?:^|\/)\.$|\/$/.test(x))
 }
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left

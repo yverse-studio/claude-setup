@@ -80,7 +80,8 @@ export function vetSet(fetched, need = []) {
   // every guard passes its own checks here too, before any of them is renamed: one that fails after the others moved would leave a mixed set
   const whole = GUARD_FILES.every((f) => { const t = by.get(f)?.got && text(by.get(f).tmp); return t && setHash(t) === want[f] && t.startsWith('#!/usr/bin/env node') && parses(by.get(f).tmp) })
     && need.every((f) => by.get(f)?.got && setHash(text(by.get(f).tmp)) === want[f])
-  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET || need.includes(e.f) ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : e))
+  // a needed file is matched here but still passes install's own check (pre-push shebang, .mjs parse)
+  return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : need.includes(e.f) && !whole ? { ...e, got: false } : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
 const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
@@ -109,9 +110,10 @@ export function pluginRoot(dir) {
 export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
 // #946 (PR 945 security review, HIGH): the plugin root sits in ~/.claude/plugins, so its own guards.json proves nothing. The set is checked
 // against main's guards.json, which no session writes; main not reachable or the plugin not at main's set: nothing changes. The URL is
-// set only by the tests (a file:// manifest); the hook refuses a hand-run mirror, so a session cannot pass its own.
+// fixed (no variable a settings.json env could point elsewhere); the tests pass the manifest or put a stub curl first in PATH.
 export const mainSet = (dir) => {
-  const [e] = fetchAll(dir, [SET], () => process.env.CLAUDE_SETUP_GUARD_SET_URL || `${RAW}global/${SET}`, 3)
+  mkdirSync(dir, { recursive: true })
+  const [e] = fetchAll(dir, [SET], guardUrl, 3)
   const t = e?.got ? text(e.tmp) : ''
   rmSync(e?.tmp ?? '', { force: true })
   return t
