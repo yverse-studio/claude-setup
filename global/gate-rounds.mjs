@@ -492,12 +492,12 @@ const inTree = (x) => SETUP_TREE.test(x) || PLUGINS_TREE.test(x)
 const SET_FILES = /(?:^|\/)\.claude\/claude-setup(?:\/(?:[^/]+\.(?:mjs|sh|json)|(?:git-hooks|docs|\.claude)(?:\/[^]*)?))?$/
 export const guardedPath = (p) => { const x = trim(p); return inTree(x) || inTree(trim(real(x))) }
 // ~ and ~/.claude hold the guarded dirs: a copy or move onto them under a name the command does not show is a write into them
-const holds = (x, home) => /(?:^|\/)\.claude$/.test(x) || x === trim(home)
+const holds = (x, home) => x === trim(home) || x === trim(`${home}/.claude`) // this home's only: a project's own .claude folder is free
 export const reach = (w, cwd, home) => {
   const e = String(w).replace(/^-{0,2}[a-z][\w-]*=/i, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, home).replace(/\\/g, '/')
   return trim(/^(?:\/|[a-z]:\/)/i.test(e) ? e : `${String(cwd).replace(/\\/g, '/')}/${e}`)
 }
-const DEST_LAST = /^(cp|rsync|mv|install|ln|copy-item|move-item)$/
+const DEST_LAST = /^(cp|rsync|mv|install|ln|copy-item|move-item|scp)$/
 const SAFE_GIT = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'grep'])
 // Whether a command writes into a guarded path, every target reached from cwd; a read or a test run writes none.
 function setWrite(s, cwd, home) {
@@ -519,7 +519,9 @@ function setWrite(s, cwd, home) {
   }
   if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
   if (a0 === 'unzip') return guardedPath(at(flagVal(/^-d$/) ?? '.'))
-  const writes = WRITERS.has(a0) || (a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
+  // tar -c writes its archive (-f)
+  if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*c[a-zA-Z]*|--create)$/.test(a))) { const f = flagVal(/^(-?[a-zA-Z]*f|--file)(=|$)/); return f !== null && guardedPath(at(f)) }
+  const writes = WRITERS.has(a0) || a0 === 'scp' || (a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
   if (!writes) return false
   // a delete takes nothing over: in ~/.claude/claude-setup it is refused only on the set itself (the dir, a top-level .mjs/.sh/.json,
   // git-hooks/, docs/, .claude/), a scratch folder there stays free; in ~/.claude/plugins a missing hooks.json would turn the guards off
@@ -531,7 +533,7 @@ function setWrite(s, cwd, home) {
     if (g >= 0 && (/\.\./.test(a.slice(g)) || [at(a)].some((y) => over(y) || SET_FILES.test(y)))) return true // the whole word too: x/*/../.claude
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
-  const target = flagVal(/^(-t|--target-directory)(=|$)/)
+  const target = flagVal(a0 === 'rsync' ? /^--target-directory(=|$)/ : /^(-[a-zA-Z]*t|--target-directory)(=|$)/) // cp -rt <dir> too; rsync's -t is times
   // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
   const SCRIPT = a0 === 'sed' ? /^(-e|--expression|-f|--file)$/ : /^(-e|-E)$/
   const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--(expression|file)=/.test(x) || /^-[A-Za-z]*[eEf]/.test(x)) ? 0 : 1) : s.args
@@ -542,7 +544,7 @@ function setWrite(s, cwd, home) {
   // a move empties its source and a link points into its source: either one on a guarded path (or on ~, ~/.claude) is refused
   if ((/^(mv|move-item|ln)$/.test(a0) || (a0 === 'rsync' && s.args.includes('--remove-source-files'))) && srcs.some((x) => guardedPath(at(x)) || holds(at(x), home))) return true
   // a folder's contents into ~ or ~/.claude lands in the guarded dirs under names the command never shows
-  return holds(d, home) && srcs.some((x) => /(?:^|\/)\.$|\/$/.test(x))
+  return holds(d, home) && srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))) // a trailing / means contents for rsync only
 }
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left
