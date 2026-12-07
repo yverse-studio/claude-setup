@@ -9,17 +9,12 @@ Example: Ship Butzis-Spiel on Google Play by 2026-11-30; no live-money step with
 
 Pointer only: the issues labelled `plan`, read through `ISSUES.md` beside the coordinator card (`roles/project-manager.md`, Masterplan).
 
-## Live
-
-Live projects and their links, one line each.
-Example: Company XY, https://company-xy.yverse.workers.dev, live since 2026-10-12.
-
 ## Products
 
-This project's repos and where each one's lessons file is.
-Example: yverse-studio/company-xy, lessons in `docs/LESSONS.md`.
+This project's repos, their live links and where each one's lessons file is.
+Example: yverse-studio/company-xy, https://company-xy.yverse.workers.dev (live since 2026-10-12), lessons in `docs/LESSONS.md`.
 
 ---
-Under 3 KB, state only. The coordinator rewrites it at milestones. A rule found here becomes a
+Under 3 KB, no rules. The coordinator rewrites it at milestones. A rule found here becomes a
 `loop:setup` issue (`docs/MAP.md`, Start here).
-A topic memory file holds state only and stays at about 1.5 KB (`node scripts/memory-size.mjs <memory dir>` lists the long ones); the file of a finished plan is archived (moved out of recall) by the memory check.
+A topic memory file holds no rules and stays at about 1.5 KB (`node scripts/memory-size.mjs <memory dir>` lists the long ones); the file of a finished plan is archived (moved out of recall) by the memory check.
