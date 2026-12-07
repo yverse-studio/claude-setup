@@ -914,8 +914,7 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
 }
 // #880: the plugin record is written only by plugins-refresh.sh and cloud/setup.sh. Write and Edit here; the shell forms (redirect, writer, cp into the
 // plugins dir, curl -o, a node run of the mirror verb) by command position in the ledger check's tokenizer (bashProblem).
-export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /(^|[\\/])\.claude[\\/]plugins[\\/]installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim()) // #946: the record only; the rest of ~/.claude/plugins and a relative path are gateStep's
-  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
+export const guardMirror = (tool, input = {}) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /(^|[\\/])\.claude[\\/]plugins[\\/]installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim())  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')
@@ -1810,7 +1809,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd = process.cwd()) {
+export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {

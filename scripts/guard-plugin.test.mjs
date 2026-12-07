@@ -212,7 +212,7 @@ const REFUSE_946 = [
   // second security review: globs and ancestors in a delete, NAME= after a wrapper, a value-taking git option before the verb
   'rm -rf ~/.claude/claude-setup/*', 'rm ~/.claude/plugins/*/x', 'rm -rf ~/.claude', 'env GIT_DIR=~/.claude/plugins/marketplaces/claude-setup-mods/.git git reset --hard', 'git --namespace status -C ~/.claude/plugins/marketplaces/claude-setup-mods reset --hard',
   // third review: a glob that reaches into the tree from above, an ancestor of home, a wrapper's chdir
-  'rm -rf ~/.claude/cl*', 'rm -rf ~/.cl*/plugins', 'rm -rf /root', 'rm -rf /', 'env -C ~/.claude/claude-setup cp /tmp/x/rule-guard.mjs .', 'env --chdir=~/.claude/plugins cp /tmp/x installed_plugins.json', 'rm -rf /tmp/*/../../root/.claude/claude-setup', 'env -C/root/.claude/claude-setup cp /tmp/x/rule-guard.mjs .',
+  'rm -rf ~/.claude/cl*', 'rm -rf ~/.cl*/plugins', 'rm -rf /root', 'rm -rf /', 'env -C ~/.claude/claude-setup cp /tmp/x/rule-guard.mjs .', 'env --chdir=~/.claude/plugins cp /tmp/x installed_plugins.json', 'rm -rf /tmp/*/../../root/.claude/claude-setup', 'env -C/root/.claude/claude-setup cp /tmp/x/rule-guard.mjs .', 'sudo -D ~/.claude/claude-setup cp /tmp/x .', 'sed -i s/a/b/ ~/.claude/claude-setup/docs/TEAMS.md', 'sed -i -e s/a/b/ ~/.claude/claude-setup/guards.json', 'git -C /tmp clone https://example.com/x ~/.claude/plugins/marketplaces/y',
   'cd ~/.claude/claude-setup && cp /tmp/x/rule-guard.mjs .', 'cd ~/.claude/claude-setup; cp /tmp/x/rule-guard.mjs ./', 'cd ~/.claude && cp -r /tmp/x claude-setup', 'cp -r /tmp/claude-setup ~/.claude/',
   'rsync -a /tmp/x/ ~/.claude/', 'cp -a /tmp/x/. ~/.claude', 'cp -t ~/.claude/claude-setup /tmp/x/rule-guard.mjs', 'install -D /tmp/x ~/.claude/claude-setup/guards.json',
   'echo x > ~/.claude/claude-setup/docs/TEAMS.md', 'tee ~/.claude/claude-setup/guards.json < /tmp/x', 'ln -sf /tmp/x ~/.claude/claude-setup/agents-sync.sh', 'mv /tmp/x ~/.claude/claude-setup/permissions-sync.sh',
@@ -226,6 +226,8 @@ const PASS_946 = [
   'ls ~/.claude/claude-setup/', 'cd ~/.claude/claude-setup && cat guards.json', 'cd ~/.claude/claude-setup && cd /tmp && cp x .', 'cd ~/.claude/plugins/marketplaces/claude-setup-mods && git log -3',
   'cp -r src ~/work/', 'cp -r /tmp/x ~/', 'cp /tmp/agent.md ~/.claude/agents/', 'cp shot.png ~/.claude/claude-setup/gate/pr-1/shots/a.png', 'diff ~/.claude/claude-setup/guards.json global/guards.json',
   'tar -tf /tmp/x.tar -C ~/.claude/claude-setup', 'echo ok > /dev/null 2>&1', 'rm -rf ~/.claude/claude-setup/tmp', 'git clone https://example.com/x /tmp/x', 'mv /tmp/a /tmp/b', 'ln -s /tmp/a /tmp/b',
+  // gate pre-round notes: a commit message or a sed script that names the set is text, not a place
+  "git commit -m 'fix: guard ~/.claude/claude-setup/rule-guard.mjs'", "sed -i 's|/old|~/.claude/claude-setup/docs|' docs/USING.md", "perl -pi -e 's|a|~/.claude/plugins|' docs/USING.md", 'env -u FOO -C /tmp cp x .',
 ]
 test('#946: the hook refuses every write that reaches the installed set or the plugins dir, by path', () => {
   for (const command of REFUSE_946) { const r = preSafety('Bash', { command }); assert.equal(r.status, 2, command); assert.match(r.stderr, /~\/\.claude\/plugins|guard/, command) }

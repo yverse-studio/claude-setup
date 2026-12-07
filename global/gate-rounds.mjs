@@ -348,7 +348,7 @@ function simple(c) {
     while (a.length && /^[A-Za-z_]\w*=/.test(a[0])) { env ||= SETUP_VAR.test(a[0]); sets.push(a.shift()) }
     const w = a.length ? base(a[0]) : ''
     if (KEYWORDS.has(w)) { a.shift(); continue }
-    if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); if (/^(-C|-D|--chdir)$/.test(f)) chdir = a[0]; else if (/^--chdir=/.test(f)) chdir = f.slice(8); else if (/^-[A-Za-z]*[CD]./.test(f)) chdir = f.slice(f.search(/[CD]/) + 1); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
+    if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); const k = /^-[A-Za-z]/.test(f) ? [...f.slice(1)].findIndex((ch) => (WRAP_VALUE[w] ?? '').includes(ch)) + 1 : 0; if (k > 0 && f[k] === ({ env: 'C', sudo: 'D' })[w]) chdir = f.slice(k + 1) || a[0]; else if (f === '--chdir') chdir = a[0]; else if (f.startsWith('--chdir=')) chdir = f.slice(8); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
     if (w === 'timeout' || w === 'nice') { // own flags (some take a value), timeout also its duration
       a.shift()
       while (a.length && a[0].startsWith('-')) { const v = /^-[ksn]$/.test(a[0]) || LONG_VALUE.has(a[0]) || a[0] === '--adjustment'; a.shift(); if (v) a.shift() }
@@ -509,7 +509,9 @@ function setWrite(s, cwd, home) {
   // --work-tree) or naming a guarded path (clone's destination)
   if (a0 === 'git') {
     const sub = s.args.find((a, i) => !a.startsWith('-') && !/^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path|--super-prefix|--list-cmds|--attr-source)$/.test(s.args[i - 1] ?? ''))
-    const where = [flagVal(/^-C$/) ?? '.', ...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)), ...s.args]
+    // only the places git writes: never a message or a config value (git commit -m '... ~/.claude/claude-setup' passes)
+    const dests = /^(clone|init|worktree|submodule)$/.test(sub) ? s.args.slice(s.args.indexOf(sub) + 1).filter((a) => !a.startsWith('-')) : []
+    const where = [flagVal(/^-C$/) ?? '.', flagVal(/^--git-dir(=|$)/), flagVal(/^--work-tree(=|$)/), ...(s.sets ?? []).filter((v) => /^GIT_(DIR|WORK_TREE)=/.test(v)), ...dests].filter((w) => w !== null)
     return !SAFE_GIT.has(sub) && where.some((w) => guardedPath(at(w)))
   }
   if (a0 === 'tar' && s.args.some((a) => /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/.test(a))) return guardedPath(at(flagVal(/^(-C|--directory)(=|$)/) ?? '.'))
@@ -527,7 +529,10 @@ function setWrite(s, cwd, home) {
     return [x, trim(real(x))].some((y) => (g >= 0 ? over(y) : over(y) && !SETUP_TREE.test(y)) || PLUGINS_TREE.test(y) || SET_FILES.test(y))
   })
   const target = flagVal(/^(-t|--target-directory)(=|$)/)
-  if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return s.args.some((a) => guardedPath(at(a)))
+  // sed and perl: the files, not the script (the first plain word, or the value of -e/-E/--expression/-f)
+  const SCRIPT = /^(-e|-E|--expression|-f|--file)$/
+  const files = /^(sed|perl)$/.test(a0) ? s.args.filter((x, i) => !x.startsWith('-') && !SCRIPT.test(s.args[i - 1] ?? '')).slice(s.args.some((x) => SCRIPT.test(x) || /^--expression=/.test(x)) ? 0 : 1) : s.args
+  if (!DEST_LAST.test(a0) || (target === null && plain.length < 2)) return files.some((a) => guardedPath(at(a)))
   const dest = target ?? plain[plain.length - 1], srcs = target === null ? plain.slice(0, -1) : plain.filter((a) => a !== target)
   const d = at(dest)
   if (guardedPath(d) || srcs.some((x) => { const j = `${d}/${base(x.replace(/\/+$/, ''))}`; return guardedPath(j) || holds(trim(j), home) })) return true
