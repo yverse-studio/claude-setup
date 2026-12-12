@@ -33,3 +33,18 @@ test('the skillOverrides machinery is gone', () => {
   for (const f of ['global/skill-overrides.mjs', 'scripts/doubled-skills.mjs', 'scripts/skill-overrides.test.mjs']) assert.ok(!existsSync(join(root, f)), `${f} is deleted`)
   for (const f of ['cloud/setup.sh', 'global/team-guard.mjs', 'global/guards.json', 'scripts/check.mjs', 'scripts/guard-set.mjs']) assert.doesNotMatch(readFileSync(join(root, f), 'utf8'), /skill-overrides\.mjs|doubled-skills/, f)
 })
+
+test('every Roster playbook link resolves in both guards, also the roles that live in a plugin skill (gate round 1, finding 1)', async () => {
+  const { roleOf } = await import('../global/rule-guard.mjs')
+  const { roleFiles } = await import('../global/team-guard.mjs')
+  const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
+  const rows = teams.split('\n').filter((l) => /^\| [A-Z][\w ]* \(\[`[\w.-]+\.md`\]\(\.\.\//.test(l))
+  assert.ok(rows.length > 30, 'the Roster rows with a playbook link')
+  for (const r of rows) {
+    const name = r.slice(2, r.indexOf(' ('))
+    const path = roleOf(`Role: ${name} · Kit: video`, teams)?.path
+    assert.ok(path && existsSync(join(root, path)), `${name}: playbook ${path}`)
+  }
+  const files = roleFiles(root)
+  for (const f of ['mods/setup-domains/skills/video-studio/roles/producer.md', 'mods/setup-domains/skills/social-team/roles/lead.md']) assert.ok(files.includes(f), f)
+})

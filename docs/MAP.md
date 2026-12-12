@@ -74,8 +74,8 @@ A project thread's first call is 103,070 tokens (measured 2026-11-22, `audit/202
 | Roadmap for yskills | `docs/WORKFLOW.md` | The roadmap in plain words, the token budget, learning and memory check (models: `docs/TEAMS.md`) |
 | Asset intake (a download becomes a library asset: licence, quarantine, fit on all bases, preview per base, catalog; owner Character TD) | `mods/setup-domains/skills/asset-intake/SKILL.md` (`steps.md` per type) | `scripts/pipeline-gates.mjs` (`intake`), `docs/laptop-folders.md` (inbox, `inbox/_quarantine/`), `operator/roles/character-td.md` |
 | Garment fit rules (sleeves to the pose, `FIT_SW`, 4-view criteria) and texture recolour (hue on an ID mask) | `mods/setup-domains/skills/garment-fit/SKILL.md`, `mods/setup-domains/skills/texture-recolour/SKILL.md` | `docs/clothing-pipeline.md`, `scripts/blender/clearance.py` |
-| Other own skills | `.claude/skills/<name>/` | `new-skill`, `legal`, `sell`, `market`, `store`, `store-publish`, `publish`, `scaffold`, `onboard-project`, `ship-check`, `ui-review`, `toolbox`, `game-3d`, `game-ux`, `game-study`, `roblox`, `studio`, `blender-body`, `storyteller`, `watch`, `media-editing`, `video-studio`, `social-team`, `twin`, `asset-intake`, `garment-fit`, `texture-recolour` |
-| Vendored skills, agents, rules | `.claude/skills`, `.claude/agents`, `.claude/rules/ecc` | ECC subset (`config/ecc.json`, refreshed by `scripts/sync-ecc.mjs`), impeccable, web-interface-guidelines, ponytail, claude-video (`THIRD_PARTY.md`); never hand-edited |
+| Other own skills (one home each, #881) | `mods/setup-skills/skills/<name>/`, `mods/setup-domains/skills/<name>/`; `.claude/skills/scaffold/` | core: `new-skill`, `legal`, `sell`, `market`, `publish`, `onboard-project`, `ship-check`, `ui-review`, `toolbox`, `watch`; domains: `store`, `store-publish`, `game-3d`, `game-ux`, `game-study`, `roblox`, `studio`, `blender-body`, `storyteller`, `media-editing`, `video-studio`, `social-team`, `twin`, `asset-intake`, `garment-fit`, `texture-recolour`; repo only: `scaffold` |
+| Vendored skills, agents, rules | `.claude/skills`, `.claude/agents`, `.claude/rules/ecc`; `mods/setup-skills/skills` | ECC subset (`config/ecc.json`, refreshed by `scripts/sync-ecc.mjs`) in `.claude/skills`; impeccable, web-interface-guidelines, ponytail in the setup-skills plugin; claude-video (`THIRD_PARTY.md`); never hand-edited |
 | Own agents | `.claude/agents/` | `design-critic`, `evaluator`, `legal-reviewer`, `red-team` |
 | Skills: where they load, how a new one starts | `mods/setup-skills/skills/new-skill/` | Project threads load only plugin skills: `mods/setup-skills` (core) and `mods/setup-domains` (games, video, social, stores); a skill idea is a PR, never a `propose_skills` card |
 | PC install | `install.mjs`, `global/`, `config/plugins.json`, `mods/` (team; setup-skills and setup-domains are meant for cloud threads), `.claude-plugin/marketplace.json` | Copies this repo into `~/.claude`, settings, status line, context guard, plugins, the team mod |
@@ -115,7 +115,7 @@ A project thread's first call is 103,070 tokens (measured 2026-11-22, `audit/202
 ## Expertise by domain
 
 What Claude already knows, fetched only when a job needs it. A skill named here lives at
-`.claude/skills/<name>/SKILL.md` in claude-setup: when it is not in your skill list (claude-setup
+`mods/setup-skills/skills/<name>/SKILL.md` or `mods/setup-domains/skills/<name>/SKILL.md` in claude-setup: when it is not in your skill list (claude-setup
 added as a second repo, or a plain chat), read that file by path, then the files it links.
 
 | Domain | Read first | Then, when needed |

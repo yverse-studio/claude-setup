@@ -254,8 +254,8 @@ export function roleOf(prompt, teams) {
   const named = (r) => r.slice(2, r.indexOf(' (')).toLowerCase()
   const row = rows.filter((r) => line.toLowerCase().startsWith(named(r))).sort((x, y) => named(y).length - named(x).length)[0]
   if (!row) return { name: line.split(/[·|,]/)[0].trim(), path: null, row: null }
-  // Only a playbook path of the shape every Roster link has: nothing outside .claude/skills/<skill>/roles/.
-  const link = row.match(/\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
+  // Only a playbook path of the shape every Roster link has: nothing outside <skill home>/<skill>/roles/ (#881).
+  const link = row.match(/\]\(\.\.\/((?:\.claude|mods\/setup-(?:skills|domains))\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
   const cells = row.split('|').map((c) => c.trim())
   const name = cells[1].slice(0, cells[1].indexOf(' ('))
   const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table; its own field, never appended to row (modelCell and wrongModel read row to its end)
@@ -1058,7 +1058,7 @@ export function skillStatus(names, { root, home = process.env.CLAUDE_SETUP_HOME 
   const found = (n) => bases.some((b) => existsSync(join(b, 'skills', n, 'SKILL.md')) || existsSync(join(b, 'agents', `${n}.md`)) || existsSync(join(b, n, 'skills', n, 'SKILL.md')))
   const fallback = (n) => [...SKILL_HOMES.map((h) => `${h}/${n}/SKILL.md`), `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
   const loaded = names.filter(found)
-  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`); the bare name can be switched off for the project copy.
+  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`).
   const listed = Object.fromEntries(names.map((n) => [n, entries.find(([, p]) => p && existsSync(join(p, 'skills', n, 'SKILL.md')))?.[0]]).filter(([, k]) => k).map(([n, k]) => [n, `${k}:${n}`]))
   return { loaded, listed, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
 }

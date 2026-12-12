@@ -148,14 +148,16 @@ function runTakeBack({ settings, owned, env = {} } = {}) {
   if (settings) writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(settings))
   const ownedFile = join(home, '.claude', 'claude-setup', 'skill-overrides.json')
   if (owned) writeFileSync(ownedFile, JSON.stringify(owned))
+  const oldScript = join(home, '.claude', 'claude-setup', 'skill-overrides.mjs')
+  writeFileSync(oldScript, '// retired\n')
   const entries = Object.fromEntries(['setup-skills', 'setup-domains'].map((p) => [`${p}@claude-setup-mods`, [{ installPath: join(home, 'p', p), gitCommitSha: MAIN }]]))
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: entries }))
   const r = spawnSync('bash', [script], { cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
   const f = join(home, '.claude', 'settings.json')
   const s = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined
-  const left = existsSync(ownedFile)
+  const left = existsSync(ownedFile), oldLeft = existsSync(oldScript)
   rmSync(dir, { recursive: true, force: true })
-  return { status: r.status, stdout: r.stdout, s, left }
+  return { status: r.status, stdout: r.stdout, s, left, oldLeft }
 }
 
 test('plugins-refresh: the old overrides are taken back once, online or offline; a name a person set stays (#881)', () => {
@@ -164,6 +166,7 @@ test('plugins-refresh: the old overrides are taken back once, online or offline;
     assert.equal(r.status, 0)
     assert.deepEqual(r.s, { env: { A: '1' }, skillOverrides: { mine: 'off', other: 'name-only' } }, JSON.stringify(env))
     assert.equal(r.left, false, 'the owned list goes')
+    assert.equal(r.oldLeft, false, 'the retired script goes')
   }
   const all = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'] })
   assert.deepEqual(all.s, {}, 'an empty map goes with its last entry')

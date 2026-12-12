@@ -84,7 +84,7 @@ export function vetSet(fetched, need = []) {
   return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : need.includes(e.f) && !whole ? { ...e, got: false } : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
-const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
+const ROLE_LINK = /\]\(\.\.\/((?:\.claude|mods\/setup-(?:skills|domains))\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
 export const roleFiles = (dir) => [...new Set([...text(join(dir, 'docs', 'TEAMS.md')).matchAll(ROLE_LINK)].map((m) => m[1]).filter((f) => !BOOT_FILES.includes(f))), GATE_FILE]
 // One shared budget for the three downloads (the SessionStart hook is killed at 5 s; 2.5 + 1.5 + 1.5 s of max times plus curl's 0.5 s grace each was 6.5 s): each gets what is left
 // minus its own grace, at most its cap, and a download that has under 0.3 s left is skipped (the next start tries again).

@@ -25,6 +25,7 @@ console.log(p || "")
 ' "$FILE" 2>/dev/null)"
   [ -n "$guards" ] && [ -f "$guards/team-guard.mjs" ] && node "$guards/team-guard.mjs" mirror "$guards"
   [ -f "$HOME/.claude/claude-setup/agents-sync.sh" ] && bash "$HOME/.claude/claude-setup/agents-sync.sh"
+  rm -f "$HOME/.claude/claude-setup/skill-overrides.mjs" # the retired script an older mirror left
   [ -f "$HOME/.claude/claude-setup/skill-overrides.json" ] || return 0
   node -e '
 const fs = require("fs"), path = require("path"), home = require("os").homedir()

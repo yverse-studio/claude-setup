@@ -86,8 +86,9 @@ else {
 // ---------------------------------------------------------------- 3. plugins
 step('Plugins')
 const pluginState = {}
-if (SKIP_PLUGINS) log('  skipped (--skip-plugins)')
-else if (!hasClaude) warn('skipped plugins: no claude CLI')
+// #881: the own skills come only from the setup-skills and setup-domains plugins, so no plugins means none of them.
+if (SKIP_PLUGINS) warn('skipped plugins (--skip-plugins): no own skills (setup-skills, setup-domains) on this machine')
+else if (!hasClaude) warn('skipped plugins: no claude CLI, so no own skills (setup-skills, setup-domains) on this machine')
 else {
   for (const m of plugins.marketplaces) {
     const r = run('claude', ['plugin', 'marketplace', 'add', m.source], { allowFail: true, quiet: true })
