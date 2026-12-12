@@ -70,7 +70,7 @@ export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/
 // #946 (PR 945 security review, MEDIUM): the plugin's hooks.json and the scripts it runs straight from the plugin root are hashed with the
 // set too, and so are the other mirrored files, so a mirror checks every file a hook runs.
 export const RUN_FROM_ROOT = ['hooks/hooks.json', 'plugins-refresh.sh', 'permissions-sync.sh']
-const SET_EXTRA = [PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs', ...RUN_FROM_ROOT]
+const SET_EXTRA = [PREPUSH, 'agents-sync.sh', ...RUN_FROM_ROOT]
 export const guardSetManifest = (read) => Object.fromEntries([...GUARD_FILES, ...SET_EXTRA].map((f) => [f, setHash(read(f))]))
 // need: files beside the guards that must match the manifest too, or nothing of the set installs (the mirror's; the download needs none).
 export function vetSet(fetched, need = []) {
@@ -107,7 +107,7 @@ export function pluginRoot(dir) {
   try { return JSON.parse(text(join(dirname(dir), 'plugins', 'installed_plugins.json'))).plugins['setup-guards@claude-setup-mods'].map((e) => e.installPath).filter(Boolean).pop() ?? '' } catch { return '' }
 }
 // #880: plugins-refresh.sh and cloud/setup.sh copy these from the plugin root; the guards go in as one set (vetSet).
-export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
+export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh']
 // #946 (PR 945 security review, HIGH): the plugin root sits in ~/.claude/plugins, so its own guards.json proves nothing. The set is checked
 // against main's guards.json, which no session writes; main not reachable or the plugin not at main's set: nothing changes. The URL is
 // fixed (no variable a settings.json env could point elsewhere); the tests pass the manifest or put a stub curl first in PATH.

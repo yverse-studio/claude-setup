@@ -12,13 +12,13 @@ reason to defend. The owner rejected earlier work because it "looks very AI".
 You will be given screenshot paths. First look for the project's design direction:
 `design/DESIGN.md`, `DESIGN.md`, `docs/design*`, and any reference images under `design/`.
 Then read yskills' taste file, the `ui-review` skill's `TASTE.md`
-(`~/.claude/skills/ui-review/TASTE.md`, or `.claude/skills/ui-review/TASTE.md` in
+(`skills/ui-review/TASTE.md` of the setup-skills plugin, or `mods/setup-skills/skills/ui-review/TASTE.md` in
 yverse-studio/claude-setup), and treat its Rejected list as blocking. A project without its own
 `TASTE.md` (a new game) is judged by `design/DESIGN.md` plus that file; reference images live in
 `design/reference/`. Then look at every screenshot.
 
 Grade against the reference captures in `design/reference/` and the slop list
-(`.claude/skills/ui-review/SLOP.md` in claude-setup, or `~/.claude/skills/ui-review/SLOP.md`),
+(`mods/setup-skills/skills/ui-review/SLOP.md` in claude-setup, or `skills/ui-review/SLOP.md` of the setup-skills plugin),
 never against the project's own words: a DESIGN.md that allows a slop pattern does not clear it.
 Look at the references before the build. No captures in `design/reference/` is itself blocking.
 

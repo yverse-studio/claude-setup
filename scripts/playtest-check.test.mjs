@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { AREAS, checkReport, failRows, isPlayFile } from '../.claude/skills/publish/templates/new-game/scripts/playtest-check.mjs'
+import { AREAS, checkReport, failRows, isPlayFile } from '../mods/setup-skills/skills/publish/templates/new-game/scripts/playtest-check.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const script = join(root, '.claude/skills/publish/templates/new-game/scripts/playtest-check.mjs')
+const script = join(root, 'mods/setup-skills/skills/publish/templates/new-game/scripts/playtest-check.mjs')
 const template = readFileSync(join(root, '.claude/skills/operator/templates/playtest-report.md'), 'utf8')
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' })
 const put = (cwd, rel, text = 'x\n') => { mkdirSync(dirname(join(cwd, rel)), { recursive: true }); writeFileSync(join(cwd, rel), text) }
@@ -174,7 +174,7 @@ test('Controls and World life are rows and come first (play before look, gate.md
 })
 
 test('the controls baseline names report rows that exist in AREAS', () => {
-  const md = readFileSync(join(root, '.claude/skills/game-ux/refs/controls-baseline.md'), 'utf8')
+  const md = readFileSync(join(root, 'mods/setup-domains/skills/game-ux/refs/controls-baseline.md'), 'utf8')
   const rows = [...new Set([...md.matchAll(/ (?:into|in the) (?:the )?`([^`]+)`/g)].map((m) => m[1]))]
   assert.deepEqual(rows.sort(), ['Controls', 'Touch 390', 'World life'])
   for (const row of rows) assert.ok(AREAS.includes(row), `${row} is not a report row`)

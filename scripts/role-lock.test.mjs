@@ -608,7 +608,7 @@ test('#615: the role file names the skills to load; the first reply is refused u
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox, because this is a one-line lookup (◕‿◕)` }).status, 0, 'a skip with its reason passes')
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox (◕‿◕)` }).status, 2, 'a skip without a reason does not')
   const c = start()
-  appendFileSync(sessionTranscripts.get(c.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/x/.claude/skills/toolbox/SKILL.md' } }] } })}\n`)
+  appendFileSync(sessionTranscripts.get(c.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/x/mods/setup-skills/skills/toolbox/SKILL.md' } }] } })}\n`)
   assert.equal(tool(c.id, POST, { text: `${c.line}\nhi (◕‿◕)` }).status, 0, 'a Read of its SKILL.md counts where a skill cannot load')
 })
 

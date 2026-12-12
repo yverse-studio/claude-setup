@@ -46,19 +46,25 @@ test('a text file that is no path to anything stays itself, so the caller report
   assert.equal(resolveLink(join(d, 'mods/skills/gone')), join(d, 'mods/skills/gone'))
 })
 
-test('check.mjs passes on a copy whose mods skill links are text files (core.symlinks=false), and fails on a broken one', (t) => {
+test('check.mjs refuses a mods skill that is a link, as a text file (core.symlinks=false) or a symlink: a skill has one home (#881)', (t) => {
   const repo = join(fileURLToPath(import.meta.url), '..', '..')
   const d = mkdtempSync(join(tmpdir(), 'link-check-'))
   t.after(() => rmSync(d, { recursive: true, force: true }))
   cpSync(repo, d, { recursive: true, verbatimSymlinks: true, filter: (s) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(s) })
   const dir = join(d, 'mods/setup-domains/skills')
-  const names = readdirSync(dir)
-  for (const n of names) { const at = join(dir, n); const target = lstatSync(at).isSymbolicLink() ? readlinkSync(at) : readFileSync(at, 'utf8').trim(); rmSync(at); writeFileSync(at, target) }
+  const [name] = readdirSync(dir)
   const run = () => spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' })
   const ok = run()
   assert.equal(ok.status, 0, ok.stdout + ok.stderr)
-  writeFileSync(join(dir, names[0]), '../../../.claude/skills/no-such-skill')
-  const bad = run()
-  assert.equal(bad.status, 1)
-  assert.match(bad.stdout + bad.stderr, new RegExp(`${names[0]}: SKILL.md does not resolve`))
+  cpSync(join(dir, name), join(d, '.claude/skills', name), { recursive: true })
+  rmSync(join(dir, name), { recursive: true })
+  writeFileSync(join(dir, name), `../../../.claude/skills/${name}`)
+  const text = run()
+  assert.equal(text.status, 1)
+  assert.match(text.stdout + text.stderr, new RegExp(`${name}: a link; the skill's one home is this folder`))
+  rmSync(join(dir, name))
+  try { symlinkSync(`../../../.claude/skills/${name}`, join(dir, name)) } catch { return }
+  const link = run()
+  assert.equal(link.status, 1)
+  assert.match(link.stdout + link.stderr, new RegExp(`${name}: a link; the skill's one home is this folder`))
 })

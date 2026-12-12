@@ -43,7 +43,7 @@ then writes lessons and state back through a PR, never into chat memory. Shared 
 ## Company XY (Ren'Py game), priority one
 
 - Repo `yverse-studio/companyxy-spiel` (private): `game/` source, `story/<char>/` chapters, `story/briefs/`. Playable build on the laptop: `projects/games/companyxy/build/`.
-- Read first: `docs/game-pipeline.md` (all paths, Blender steps, lessons), `docs/renpy.md`, `.claude/skills/blender-body/SKILL.md`, the storyteller guide (`09-story-plan.md` in project files).
+- Read first: `docs/game-pipeline.md` (all paths, Blender steps, lessons), `docs/renpy.md`, `mods/setup-domains/skills/blender-body/SKILL.md`, the storyteller guide (`09-story-plan.md` in project files).
 - Assets: `lib/` and `projects/games/companyxy/` under `STUDIO_ROOT` (not in git); `START.md` in the root is the home of every laptop path (names: `config/paths.json`).
 - Rule from the repo: explicit slot names and scene contents stay out of git; they live in the laptop README and the private `nacht-kapitel1.rpy` only.
 - Realistic split: Luna 2 can write and edit Ren'Py script and story text, wire existing art into `slots.rpy`, and run `renpy` lint. It cannot reliably drive Blender, rigging, retargeting or render checks; those need Claude or yskills looking at the images. Never let it commit art it has not shown to yskills.

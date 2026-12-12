@@ -202,7 +202,7 @@ in the library. A new story game copies this layout.
 
 ## Scene clips, player and sound
 
-Clip slots, tempo stages, the player, the hide-the-man option and the sound layers live in the `storyteller` skill: [`08-scene-clips-and-sound.md`](../.claude/skills/storyteller/references/08-scene-clips-and-sound.md). Scene gate, camera and motion rules: [`two-figure-scenes.md`](two-figure-scenes.md).
+Clip slots, tempo stages, the player, the hide-the-man option and the sound layers live in the `storyteller` skill: [`08-scene-clips-and-sound.md`](../mods/setup-domains/skills/storyteller/references/08-scene-clips-and-sound.md). Scene gate, camera and motion rules: [`two-figure-scenes.md`](two-figure-scenes.md).
 
 ## Lessons (each one cost a round)
 

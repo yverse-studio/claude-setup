@@ -255,11 +255,11 @@ test('a game level brief names research, plan and design up to its own step, or 
 test('GameDev 2026-11-15, #689: the Character TD role files and the gate text carry the pre-gate rules and stay generic', async () => {
   const role = readFileSync(join(root, '.claude/skills/operator/roles/character-td.md'), 'utf8')
   for (const rule of [/proven list/, /Self-loop/, /4\.8 or more/, /front, back, left, right/, /Pre-gate file/, /^## Co-founder$/m]) assert.match(role, rule, `character-td.md: ${rule}`)
-  for (const f of ['global/team-guard.mjs', 'docs/templates/thread-brief.md', '.claude/skills/operator/roles/character-td.md', '.claude/skills/garment-fit/SKILL.md', 'docs/clothing-pipeline.md', '.claude/skills/operator/gate.md']) {
+  for (const f of ['global/team-guard.mjs', 'docs/templates/thread-brief.md', '.claude/skills/operator/roles/character-td.md', 'mods/setup-domains/skills/garment-fit/SKILL.md', 'docs/clothing-pipeline.md', '.claude/skills/operator/gate.md']) {
     const t = readFileSync(join(root, f), 'utf8')
     assert.doesNotMatch(t.split('\n').filter((l) => /Pre-gate|proven route|proven list/i.test(l)).join('\n'), /PROVEN\.md|outfit\.py|bikini|Yumeka/i, `${f}: the rule stays generic, product paths live in the project's CLAUDE.md`)
   }
-  assert.match(readFileSync(join(root, '.claude/skills/garment-fit/SKILL.md'), 'utf8'), /Self-loop[\s\S]*4\.8/)
+  assert.match(readFileSync(join(root, 'mods/setup-domains/skills/garment-fit/SKILL.md'), 'utf8'), /Self-loop[\s\S]*4\.8/)
   const dir = join(root, '.claude/skills/operator')
   const gate = readFileSync(join(dir, 'gate.md'), 'utf8')
   assert.match(gate, /Before a builder asks for a gate[\s\S]*\*\*Recipe\.\*\*[\s\S]*\*\*Pitfalls\.\*\*[\s\S]*\*\*Before the build gate\.\*\*/)

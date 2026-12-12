@@ -8,7 +8,7 @@
 //   1. backs up ~/.claude/CLAUDE.md and ~/.claude/settings.json
 //   2. installs the ECC hook runtime (npx ecc-universal, pinned in config/ecc.json)
 //   3. installs plugins from config/plugins.json with the claude CLI
-//   4. copies .claude/skills, agents and rules into ~/.claude (curated ECC subset + our own)
+//   4. copies .claude/skills, agents and rules into ~/.claude (curated ECC subset, operator, scaffold; own skills come from the plugins, #881)
 //   5. writes CLAUDE.md into the managed block of ~/.claude/CLAUDE.md
 //   6. merges global/settings.json into ~/.claude/settings.json
 //   7. reports useful command-line tools that are missing (gh, ffmpeg, docker...)

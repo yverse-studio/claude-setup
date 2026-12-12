@@ -739,8 +739,8 @@ test('G3.3 retired: a phrase that stands in a rule of claude-setup is RED; an em
   try {
     const phrase = (f, re) => readFileSync(join(REPO, f), 'utf8').match(re)[0]
     const adult = phrase('docs/character-workflow.md', /Adult rule: every figure is an adult woman \(18\+, age stated\)/)
-    const skill = phrase('.claude/skills/storyteller/SKILL.md', /^[A-Za-z][^\n"*_`]{30,60}$/m)
-    for (const [p, where] of [[adult, 'docs/character-workflow.md:'], [skill, '.claude/skills/storyteller/SKILL.md:']]) {
+    const skill = phrase('mods/setup-domains/skills/storyteller/SKILL.md', /^[A-Za-z][^\n"*_`]{30,60}$/m)
+    for (const [p, where] of [[adult, 'docs/character-workflow.md:'], [skill, 'mods/setup-domains/skills/storyteller/SKILL.md:']]) {
       writeFileSync(join(dir, 'D.md'), `- 2026-11-20 x. Retired: "${p}"\n`)
       const r = retiredCli(join(dir, 'D.md'), dir, '--rules', REPO)
       assert.equal(r.status, 1)
