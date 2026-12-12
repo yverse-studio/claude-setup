@@ -30,7 +30,8 @@ console.log(p || "")
   node -e '
 const fs = require("fs"), path = require("path"), home = require("os").homedir()
 const owned = path.join(home, ".claude", "claude-setup", "skill-overrides.json"), file = path.join(home, ".claude", "settings.json")
-const names = JSON.parse(fs.readFileSync(owned, "utf8")), s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
+let names = null; try { names = JSON.parse(fs.readFileSync(owned, "utf8")) } catch {} // a list that does not parse is dropped below
+const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 const o = s?.skillOverrides
 if (Array.isArray(names) && o && typeof o === "object") {
   for (const n of names) if (o[n] === "off") delete o[n]
