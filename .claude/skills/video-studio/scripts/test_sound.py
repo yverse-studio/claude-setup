@@ -234,7 +234,7 @@ class Library(unittest.TestCase):
 REAL_LIBRARY = Path(os.environ.get("VIDEO_STUDIO_WITH_LIBRARY", "/nonexistent"))  # a video-studio folder with the sound library
 
 
-@unittest.skipUnless((REAL_LIBRARY / "sound" / "manifest.json").is_file(), "real library copy not set (VIDEO_STUDIO_WITH_LIBRARY)")
+@unittest.skipUnless(next((REAL_LIBRARY / "sound").glob("sfx/*/*.wav"), None), "audio library not unpacked (VIDEO_STUDIO_WITH_LIBRARY)")
 class RealLibrary(unittest.TestCase):
     def test_cues_resolve_through_the_real_manifest(self):
         with mock.patch.object(sys, "path", [str(REAL_LIBRARY / "scripts")] + sys.path):

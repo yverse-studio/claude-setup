@@ -2,7 +2,7 @@
 
 Usage:
   python sound_library.py add <library> <curation.json>   import, convert, measure, tag
-  python sound_library.py check <library>                  exit 0 only when every entry is clean
+  python sound_library.py check <library> [--manifest-only]  exit 0 only when every entry is clean (manifest-only: no audio files needed, what CI runs)
   from sound_library import pick                           pick(library, category, preset, last) for `mix`
 
 <library> holds manifest.json, sfx/<category>/, music/<mood>/ and licences/<source>/.
@@ -84,11 +84,11 @@ def entry_problems(entry, library, check_files=True):
     return found
 
 
-def problems(library):
-    """Every reason the library is not clean; empty means clean."""
+def problems(library, check_files=True):
+    """Every reason the library is not clean; empty means clean. check_files=False checks the manifest alone (the audio lives outside the repo)."""
     found, seen = [], set()
     for entry in load(library)["entries"]:
-        found += entry_problems(entry, library)
+        found += entry_problems(entry, library, check_files)
         name = entry.get("id") if isinstance(entry, dict) else None
         if name in seen:
             found.append(f"{name}: duplicate id")
@@ -185,8 +185,8 @@ def add(library, curation):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == "check":
-        found = problems(argv[2])
+    if len(argv) in (3, 4) and argv[1] == "check" and argv[3:] in ([], ["--manifest-only"]):
+        found = problems(argv[2], check_files=not argv[3:])
         for line in found:
             print(line)
         print(f"{len(load(argv[2])['entries'])} entries, {len(found)} problems")
