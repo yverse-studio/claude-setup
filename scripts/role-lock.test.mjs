@@ -2,7 +2,7 @@
 // and a role does not write the files another role owns. Run: node --test scripts/role-lock.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -570,6 +570,32 @@ test('#503 replay: a spawn brief inside the session-context row of a thread whos
   writeFileSync(transcript, `${JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text }] } })}\n${JSON.stringify({ type: 'attachment', attachment: { type: 'hook_cancelled', hookEvent: 'UserPromptSubmit' } })}\n`)
   assert.equal(tool(id, 'Bash', { command: 'ls' }).status, 0)
   assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8'), 'Reviewer')
+})
+
+test('#960 diagnostic: the first hook call of a session writes whether its transcript file exists to the shared guard-log, once', () => {
+  const pf = mkdtempSync(join(tmpdir(), 'rl-pf-'))
+  const id = '0a4f1f17-95ad-5612-93da-5dc5da89f31a'.replace(/./g, (c, i) => (c === '-' ? c : '0123456789abcdef'[(i + n++) % 16]))
+  const run = (transcript_path) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_PROJECT_FILES: pf } })
+  run(`/nonexistent/projects/-x/${id}.jsonl`)
+  run(`/nonexistent/projects/-x/${id}.jsonl`)
+  const file = join(pf, 'claude-setup', 'guard-log', readdirSync(join(pf, 'claude-setup', 'guard-log')).find((f) => f.endsWith('.jsonl')))
+  const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.id === 'transcript')
+  assert.equal(rows.length, 1, 'once per session')
+  assert.equal(rows[0].outcome, 'missing')
+  assert.match(rows[0].path, /<id>\.jsonl$/, 'the session id is cut out of the path')
+})
+
+test('#960 diagnostic: the prompt path writes no row, and only the base name is logged', () => {
+  const pf = mkdtempSync(join(tmpdir(), 'rl-pf2-'))
+  const id = '1b5e2a07-4c3d-5e6f-8a9b-0c1d2e3f4a5b'
+  const run = (mode, extra, transcript_path) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path, ...extra }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_PROJECT_FILES: pf } })
+  const logDir = join(pf, 'claude-setup', 'guard-log')
+  run('prompt', { prompt: 'hello' }, '/nonexistent/projects/-x/x.jsonl')
+  assert.equal(existsSync(logDir), false, 'the prompt path writes nothing to the project folder')
+  run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }, '/nonexistent/projects/-x/x.jsonl')
+  const row = readFileSync(join(logDir, readdirSync(logDir)[0]), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => r.id === 'transcript')
+  assert.equal(row.path, 'x.jsonl', 'only the base name is logged')
+  assert.equal(row.dir, false)
 })
 
 // #615 (yskills 2026-11-15, "Ja, hart erzwingen"): the skills a thread must load come from its role file (`Load:`, `By kit:`), never from the brief's `Skills:` line; the first reply is refused until each was loaded or skipped with a reason.
