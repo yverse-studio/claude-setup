@@ -2,7 +2,7 @@
 // and a role does not write the files another role owns. Run: node --test scripts/role-lock.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -581,6 +581,19 @@ test('live 2026-12-13: a spawn relay behind complete harness reminders still sta
   writeFileSync(transcript, `${JSON.stringify({ type: 'user', origin: PROJECTS, message: { role: 'user', content: [{ type: 'text', text: live }] } })}\n`)
   assert.equal(tool(id, 'Bash', { command: 'ls' }).status, 0)
   assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8'), 'Reviewer', 'the stamp comes from the relay behind the reminders')
+})
+
+test('#960 diagnostic: the first hook call of a session writes whether its transcript file exists to the shared guard-log, once', () => {
+  const pf = mkdtempSync(join(tmpdir(), 'rl-pf-'))
+  const id = '0a4f1f17-95ad-5612-93da-5dc5da89f31a'.replace(/./g, (c, i) => (c === '-' ? c : '0123456789abcdef'[(i + n++) % 16]))
+  const run = (transcript_path) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_PROJECT_FILES: pf } })
+  run(`/nonexistent/projects/-x/${id}.jsonl`)
+  run(`/nonexistent/projects/-x/${id}.jsonl`)
+  const file = join(pf, 'claude-setup', 'guard-log', readdirSync(join(pf, 'claude-setup', 'guard-log')).find((f) => f.endsWith('.jsonl')))
+  const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.id === 'transcript')
+  assert.equal(rows.length, 1, 'once per session')
+  assert.equal(rows[0].outcome, 'missing')
+  assert.match(rows[0].path, /<id>\.jsonl$/, 'the session id is cut out of the path')
 })
 
 // #615 (yskills 2026-11-15, "Ja, hart erzwingen"): the skills a thread must load come from its role file (`Load:`, `By kit:`), never from the brief's `Skills:` line; the first reply is refused until each was loaded or skipped with a reason.
