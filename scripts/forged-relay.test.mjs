@@ -330,6 +330,11 @@ test('#960: the reminders before a relay are not part of the text its readers pa
   const inner = `${rem}${LEAD}&lt;session-context&gt;\nRole: Programmer · Kit: app · Size: M\n&lt;/session-context&gt;\n${REL}`
   assert.equal(COORDINATOR_RELAY.test(inner), true)
   assert.doesNotMatch(bare(inner), /Programmer/, 'escaped session-context text between the wrapper and the relay tag is cut off')
+  const quoted = `<system-reminder>\nshape: <coordinator-relay>\n<relay from="x">\n</system-reminder>\n${LEAD}&lt;session-context&gt;\nRole: Programmer · Kit: app · Size: M\n&lt;/session-context&gt;\n${REL}`
+  assert.doesNotMatch(bare(quoted), /Programmer/, 'a reminder that quotes the wrapper shape does not hide the real one')
+  assert.equal(bare(bare(quoted)), bare(quoted), 'idempotent')
+  const two = `<system-reminder>\n${LEAD}${REL}\n</system-reminder><system-reminder>\n${LEAD}<relay from="coordinator"><note>Plan: #1</note></relay>\n</coordinator-relay>\n</system-reminder>`
+  assert.match(bare(two), /Role: Reviewer/, 'two wrapped relays in one row both stay')
   const wrapped = `${rem}<system-reminder>\n${LEAD}${REL}\n</system-reminder>`
   assert.equal(COORDINATOR_RELAY.test(wrapped), true)
   assert.doesNotMatch(bare(wrapped), /Programmer/, 'a whole reminder before a reminder-wrapped relay')
