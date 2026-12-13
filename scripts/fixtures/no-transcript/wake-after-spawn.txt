@@ -1,0 +1,7 @@
+<wake reason="thread-computer-status" current-time="2026-12-13T00:09:57Z">
+  <project id="chan_01XKnLb2nhGBYoEt3HNp26NS" type="project">
+    <thread ts="cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw"></thread>
+  </project>
+  <system-note>status=not_linked</system-note>
+  <system-note>Begin the work in the message above. This thread started without the user&#39;s computer linked; ask to connect it only if the work needs it.</system-note>
+</wake>

@@ -97,6 +97,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "mcp__claude-code-remote__list_events",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/claude-setup/rule-guard.mjs\" events",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

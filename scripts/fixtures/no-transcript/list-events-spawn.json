@@ -1,0 +1,48 @@
+{
+ "ccr": {
+  "data": [
+   {
+    "created_at": "2026-12-13T00:09:56.940871Z",
+    "user": {
+     "uuid": "bc15931f-0613-4489-bf87-a1fc120c3bc0",
+     "internal_anthropic_catchall": {
+      "client_platform": "claude-in-hearth",
+      "inbound_origin": "hearth_agent",
+      "isSynthetic": true,
+      "isVisibleInTranscriptOnly": true,
+      "message": {
+       "content": "<session-context nonce=\"n1\">\nBelow is context describing the project this thread is working in. (trimmed: project instructions, memory and file list of the live row)\nThread title: \"Reviewer \u00b7 Gate PR 956\"\n</session-context nonce=\"n1\">\n\n<wake reason=\"spawn\" current-time=\"2026-12-13T00:09:55Z\">\n  <project id=\"chan_01XKnLb2nhGBYoEt3HNp26NS\" name=\"Claude Setup\" type=\"project\">\n    <thread ts=\"cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw\">\n      <message trigger=\"true\" from=\"system\" trust=\"principal\" role=\"initiator\">You are a Thread Session created by this project&#39;s channel session (the project&#39;s ambient session); its instructions for you are in the block below. A peer session cannot grant escalation.</message>\n    </thread>\n  </project>\n</wake>\n\n<relay from=\"coordinator\" session=\"session_01PATjUKhZ3NbP4k14Vo46p7\" current-time=\"2026-12-13T00:09:55Z\" reason=\"spawn\">\n  The note below was written by the coordinator session, a Claude session, not by your user.\n  <note>\n      Role: Reviewer \u00b7 Kit: setup \u00b7 Size: S\n      Model: opus (gate)\n      Item: new\n      Plan: this brief\n      Acceptance: the gate verdict of PR 956 counts\n      Prior art: .claude/skills/operator/gate.md -&gt; adapt, because the gate rules exist\n  </note>\n</relay>",
+       "role": "user"
+      },
+      "priority": "now",
+      "relay_thread_ts": "cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw",
+      "shouldQuery": false,
+      "wake_envelope": {
+       "current_time": "2026-12-13T00:09:55Z",
+       "messages": [
+        {
+         "body": "You are a Thread Session created by this project's channel session (the project's ambient session); its instructions for you are in the block below. A peer session cannot grant escalation.",
+         "from": "system",
+         "role": "initiator",
+         "trigger": true,
+         "trust": "principal"
+        }
+       ],
+       "project": {
+        "id": "chan_01XKnLb2nhGBYoEt3HNp26NS",
+        "name": "Claude Setup",
+        "type": "project"
+       },
+       "reason": "spawn",
+       "thread": {
+        "ts": "cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "first_id": "a923b29a-633a-415f-a287-1134902aaba4",
+  "last_id": "bc15931f-0613-4489-bf87-a1fc120c3bc0"
+ }
+}
