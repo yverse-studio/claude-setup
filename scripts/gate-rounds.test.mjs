@@ -41,6 +41,7 @@ test('a Researcher merge is refused with the path: coordinator starts a Programm
 })
 // yskills' real tap on a card (M53 slice 2, scripts/fixtures/m53/real-human-rows.jsonl; card id cmsg_CARD123): the origin the waive check reads.
 const { kind: _kind, capturedFrom: _from, ...HUMAN_TAP } = JSON.parse(readFileSync(join(root, 'scripts/fixtures/m53/real-human-rows.jsonl'), 'utf8').trim().split('\n')[0])
+process.env.CLAUDE_SETUP_PROJECT_FILES = mkdtempSync(join(tmpdir(), 'gate-pf-')) // in-process calls too: the container's real OWNER-REGRESSIONS.md must not reach the tests
 const PR = { owner: 'yverse-studio', repo: 'vacation-game', issue_number: 13 }
 const ASSET = 'yverse-studio/vacation-game#13'
 
@@ -49,7 +50,8 @@ let sessions = 0
 function session(model = 'sonnet-test', extra = [], role = 'Tester') {
   const dir = mkdtempSync(join(tmpdir(), 'gate-'))
   const transcript = join(dir, 't.jsonl')
-  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_RULE_GUARD: '' }
+  mkdirSync(join(dir, 'pf'))
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '' } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
   const lines = [{ type: 'assistant', message: { model, content: [] } }, ...extra]
   writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n'))
   const id = `gatetest${process.pid}x${++sessions}`
