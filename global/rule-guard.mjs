@@ -1631,11 +1631,13 @@ export function updateLock(session, check) {
   else if (existsSync(f)) { try { unlinkSync(f) } catch { /* gone */ } } // any check that is no brief failure (an M-size note too) lifts it
 }
 // A corrected brief lifts the lock only when the coordinator itself relays it: the wrapper may follow the harness's own lead-in
-// (an allowlist: system-note blocks, then the one fixed "A message from this project's coordinator session" line and the wrapper
+// (an allowlist: system-note blocks, whole reminders without a reminder tag inside, then the one fixed "A message from this project's coordinator session" line and the wrapper
 // straight after it), so a wrapper inside
 // a wake, a PR event, a task notification or another relay never counts (#475 follow-up). It then stamps the role once, as roleContext does for a spawn brief: a non-empty stamp is never changed,
 // and a gate role only for a thread that holds no stamp yet (relayRebrief; #475, M50).
-export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>[\s\S]*?<\/system-reminder>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator"/
+export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator"/
+// The relay without the harness reminders before it: their text (CLAUDE.md, memory) is no brief line and holds no Role.
+export const noReminders = (t) => String(t).replace(/^\s*(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)+(?=A message from)/, '')
 // #573: a Remote Control thread gets the relay wrapped in `<project_claude_message ...>` (an optional first tag of both patterns).
 // M50: a relay that reaches a working thread is a `queued_command` attachment, whose text starts with the bare `<relay from="coordinator"` (live
 // 2026-11-12: the lead-in line is added only when the harness shows it). M53: either form counts only on a row the projects server delivered
@@ -1655,7 +1657,7 @@ export function coordinatorRelays(transcript, origin = () => false) {
       const content = entry.message?.content
       const text = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? String(entry.attachment.prompt ?? '')
         : entry.type === 'user' ? (typeof content === 'string' ? content : (content ?? []).map((c) => c?.text ?? '').join('\n')) : ''
-      if (origin(entry) && (BARE_RELAY.test(text) || COORDINATOR_RELAY.test(text))) relays.push(text)
+      if (origin(entry) && (BARE_RELAY.test(text) || COORDINATOR_RELAY.test(text))) relays.push(noReminders(text))
     } catch { /* not a JSON line */ }
   }
   return relays
@@ -1665,7 +1667,7 @@ const withoutOlderStamps = (sources) => { let seen = false; return sources.map((
 // A line the coordinator opens with `BRIEF-FIX:` is a brief correction on purpose (CompanyXY 2026-11-13); the prefix goes, the line is read as itself.
 export const unfix = (t) => String(t).replace(/^([ \t>*_`-]*)BRIEF-FIX:[ \t]*/gim, '$1')
 export function relayContext(prompt, transcript, origin) {
-  const relays = coordinatorRelays(transcript, origin).filter((t) => t.trim() !== prompt.trim())
+  const relays = coordinatorRelays(transcript, origin).filter((t) => t.trim() !== noReminders(prompt).trim())
   const spawn = spawnPrompt(prompt, String(transcript))
   return withoutOlderStamps([prompt, ...relays.reverse(), spawn === prompt ? '' : spawn].filter(Boolean).map((t) => unfix(stripTags(t)))).slice(1).join('\n') // tags off first: a spawn brief's Role sits right behind its wake tag
 }
@@ -1673,9 +1675,10 @@ export function relayContext(prompt, transcript, origin) {
 // role, a gate role too; one that holds a stamp keeps it (#475: a builder never becomes the reviewer of its own work).
 // The third refused relay asks for one card; the lock stays and a complete relay still lifts it. Returns that note, or ''.
 async function relayRebrief(session, prompt, cwd, model, transcript = '') {
+  prompt = noReminders(prompt)
   if (!COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
   const origin = await projectsOrigin()
-  if (!coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
+  if (!coordinatorRelays(transcript, origin).some((t) => t.trim() === noReminders(prompt).trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
   const context = relayContext(prompt, transcript, origin)
   const text = unfix(stripTags([prompt, context].join('\n')))
   const wasLocked = existsSync(lockFile(session))
@@ -1686,7 +1689,7 @@ async function relayRebrief(session, prompt, cwd, model, transcript = '') {
     // #712: the thread hears what is still open and in which form, and that the coordinator's answer reaches this same thread.
     const open = sameThread(read(lockFile(session))) ? lockReasons(read(lockFile(session))) : []
     const still = open.length ? `Correction read, lock stays: ${open.length} open: ${open.map((g, i) => `(${i + 1}) ${g}`).join(' ')}. ${LOCK_CLOSING}` : ''
-    if (coordinatorRelays(transcript, origin).filter((t) => t.trim() !== prompt.trim() && BRIEF_LINE.test(t)).length < 2) return still
+    if (coordinatorRelays(transcript, origin).filter((t) => t.trim() !== noReminders(prompt).trim() && BRIEF_LINE.test(t)).length < 2) return still
     const note = 'Three relays did not lift the lock: post one card to yskills with request_decision that names the lines still missing, then stay idle; a complete relay lifts the lock at any time.'
     if (!read(lockFile(session)).includes('request_decision')) writeFileSync(lockFile(session), `${lockText(read(lockFile(session)))}\n${note}`)
     return note
