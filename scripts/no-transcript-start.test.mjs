@@ -4,7 +4,7 @@
 // server answer, only for the thread a real prompt named. Run: node --test scripts/no-transcript-start.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -117,5 +117,60 @@ test('the thread and spawn marks are guard files a thread cannot write', () => {
     for (const command of [`echo cmsg_x > /tmp/claude-setup-thread-${s.id}`, `echo x > /tmp/claude-setup-spawnlog-${s.id}.jsonl`]) {
       assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command } }).status, 2, command)
     }
+  } finally { s.done() }
+})
+
+// Gate round 1 of PR 963.
+const rejected = () => withPage((u) => { u.message.content = u.message.content.replace('Kit: setup', 'Kit: nokit') })
+const RELAY = '<relay from="coordinator" session="s1" current-time="2026-12-13T01:00:00Z">\n  <note>\nRole: Reviewer · Kit: setup · Size: S\n\nAll other lines are unchanged from the start brief.\n  </note>\n</relay>'
+test('a rejected brief that names Reviewer locks with an empty stamp, and the corrected relay the prompt hook gets lifts the lock', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    s.events(rejected())
+    assert.equal(s.read('role'), '', 'locked: the stamp is empty, never Reviewer')
+    assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 2)
+    s.run('prompt', { prompt: RELAY })
+    assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0, 'the relay lifted the lock')
+    assert.equal(s.read('role'), 'Reviewer')
+  } finally { s.done() }
+})
+test('with the stand-in, the first reply is not refused for tool rows it cannot have', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    s.events(withPage((u) => { u.message.content = u.message.content.replace('Role: Reviewer', 'Role: Researcher') }))
+    assert.equal(s.read('role'), 'Researcher')
+    const post = s.run('pre', { tool_name: 'mcp__hearthbot__post_message', tool_input: { text: 'Ich prüfe den PR.' } })
+    assert.equal(post.status, 0, post.stderr)
+  } finally { s.done() }
+})
+test('a subagent\'s list_events starts nothing', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    s.run('events', { tool_name: 'mcp__claude-code-remote__list_events', agent_id: 'a1', tool_response: [{ type: 'text', text: JSON.stringify(PAGE) }] })
+    assert.equal(s.read('role'), null)
+    assert.equal(s.read('card'), null)
+  } finally { s.done() }
+})
+test('a session with a transcript gets no thread mark, no note and no stamp from list_events (as before)', () => {
+  const s = session()
+  const dir = mkdtempSync(join(tmpdir(), 'nt-t-')), t = join(dir, 't.jsonl')
+  writeFileSync(t, `${JSON.stringify({ type: 'user', message: { content: 'hi' } })}\n`)
+  try {
+    const out = s.run('prompt', { prompt: WAKE, transcript_path: t })
+    assert.equal(s.read('thread'), null)
+    assert.doesNotMatch(out.stdout, /list_events/)
+    s.run('events', { tool_name: 'mcp__claude-code-remote__list_events', transcript_path: t, tool_response: [{ type: 'text', text: JSON.stringify(PAGE) }] })
+    assert.equal(s.read('role'), null)
+  } finally { s.done(); rmSync(dir, { recursive: true, force: true }) }
+})
+test('the first wake wins: a later wake of another thread does not move the mark', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    s.run('prompt', { prompt: WAKE.replace(/cmsg_\w+/, 'cmsg_other') })
+    assert.equal(s.read('thread'), 'cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw')
   } finally { s.done() }
 })

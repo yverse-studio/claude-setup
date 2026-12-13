@@ -1745,7 +1745,7 @@ async function startFromTranscript(session, transcript, cwd) {
   return [check, card].filter(Boolean).join('\n')
 }
 // #962 (live 2026-12-13): cloud hooks get transcript_path "" and the spawn row comes with shouldQuery false, so no hook saw the brief and nothing was
-// stamped. The thread reads its spawn with list_events; mode `events` trusts only a projects-app spawn row of the thread a real wake named, once.
+// stamped. The thread reads its spawn with list_events; mode `events` trusts only a projects-app spawn row of the thread the first wake prompt named, once (a prompt is trusted as much as roleContext trusts one).
 const clean = (session) => String(session).replace(/\W/g, '')
 const threadMark = (session) => join(tmpdir(), `claude-setup-thread-${clean(session)}`)
 const spawnLog = (session) => join(tmpdir(), `claude-setup-spawnlog-${clean(session)}.jsonl`)
@@ -1773,8 +1773,8 @@ export function spawnFromEvents(response, thread) {
   }
   return ''
 }
-export async function eventsStart(session, tool, response, cwd) {
-  if (!session || tool !== SPAWN_TOOL || existsSync(spawnLog(session))) return ''
+export async function eventsStart(session, tool, response, cwd, transcriptPath = '') {
+  if (!session || tool !== SPAWN_TOOL || !noTranscript(transcriptPath) || existsSync(spawnLog(session))) return ''
   const body = spawnFromEvents(response, read(threadMark(session)).trim())
   if (!body) return ''
   writeFileSync(spawnLog(session), `${JSON.stringify({ type: 'user', source: 'list_events', message: { role: 'user', content: body } })}\n`)
@@ -1782,6 +1782,12 @@ export async function eventsStart(session, tool, response, cwd) {
   const start = await startFromTranscript(session, t, cwd) // the brief check and lock first: a rejected brief gets no stamp (#876)
   await stampFromTranscript(session, t, cwd)
   return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start].filter(Boolean).join('\n')
+}
+// A relay the prompt hook really got (a hook prompt is the harness's, as for a spawn) joins the stand-in as a projects-app row, so a lock set from it can lift.
+function relayIntoStandIn(session, prompt) {
+  if (!session || !existsSync(spawnLog(session))) return ''
+  appendFileSync(spawnLog(session), `${JSON.stringify({ type: 'user', source: 'prompt', origin: { kind: 'task-notification', subkind: 'projects-relay' }, message: { role: 'user', content: prompt } })}\n`)
+  return read(spawnLog(session))
 }
 function noTranscriptNote(session, prompt, transcriptPath) {
   if (!session || !noTranscript(transcriptPath)) return ''
@@ -2009,7 +2015,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
         const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
         if (mode === 'events') {
-          const note = await eventsStart(session, tool, JSON.parse(raw || '{}').tool_response, cwd)
+          const note = agentId ? '' : await eventsStart(session, tool, JSON.parse(raw || '{}').tool_response, cwd, transcriptPath) // a subagent's call must not spend the thread's once-marks
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }))
           return
         }
@@ -2026,7 +2032,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt))) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : relayIntoStandIn(session, prompt))
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
@@ -2065,8 +2071,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
         if (doForm && tool === 'mcp__hearthbot__post_message') { try { const cr = await import(new URL('./card-render.mjs', import.meta.url)); cr.refreshIssues(() => planIssues(cwd, 4000)); cr.refreshSettled() } catch { /* same */ } } // #873: SETTLED.md beside it
-        const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
-        const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
+        const standIn = noTranscript(transcriptPath) && !!session && existsSync(spawnLog(session)) // #962: the stand-in holds no tool rows, so checks that need them only note
+        const receipt = doForm ? await soft(async () => { const r = await receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }); return standIn ? { ...r, block: null } : r }, {}) : {}
+        const grill = () => (!standIn && grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
         let decided // one decideRule run, each refusal logs under its own id (#878)
         const allSteps = [
