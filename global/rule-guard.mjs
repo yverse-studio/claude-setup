@@ -1636,8 +1636,8 @@ export function updateLock(session, check) {
 // a wake, a PR event, a task notification or another relay never counts (#475 follow-up). It then stamps the role once, as roleContext does for a spawn brief: a non-empty stamp is never changed,
 // and a gate role only for a thread that holds no stamp yet (relayRebrief; #475, M50).
 export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator"/
-// The relay without the harness reminders before it (assumes the harness escapes a close tag inside reminder text): their text (CLAUDE.md, memory) is no brief line and holds no Role.
-export const noReminders = (t) => String(t).replace(/^(\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*)(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)+(?=(?:<system-reminder>\s*)?A message from)/, '$1')
+// The relay without the reminders before it and the escaped wake text inside its wrapper (assumes the harness escapes a close tag inside reminder text): their text (CLAUDE.md, memory) is no brief line and holds no Role.
+export const noReminders = (t) => String(t).replace(/(<coordinator-relay>)[^<]*(?=<relay\b)/, '$1\n').replace(/^(\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*)(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)+(?=(?:<system-reminder>\s*)?A message from)/, '$1')
 // #573: a Remote Control thread gets the relay wrapped in `<project_claude_message ...>` (an optional first tag of both patterns).
 // M50: a relay that reaches a working thread is a `queued_command` attachment, whose text starts with the bare `<relay from="coordinator"` (live
 // 2026-11-12: the lead-in line is added only when the harness shows it). M53: either form counts only on a row the projects server delivered

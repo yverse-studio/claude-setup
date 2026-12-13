@@ -327,6 +327,9 @@ test('#960: the reminders before a relay are not part of the text its readers pa
     assert.equal(COORDINATOR_RELAY.test(row), true, name)
     assert.doesNotMatch(bare(row), /Programmer/, `${name}: the reminder's Role line is cut off`)
   }
+  const inner = `${rem}${LEAD}&lt;session-context&gt;\nRole: Programmer · Kit: app · Size: M\n&lt;/session-context&gt;\n${REL}`
+  assert.equal(COORDINATOR_RELAY.test(inner), true)
+  assert.doesNotMatch(bare(inner), /Programmer/, 'escaped session-context text between the wrapper and the relay tag is cut off')
   const wrapped = `${rem}<system-reminder>\n${LEAD}${REL}\n</system-reminder>`
   assert.equal(COORDINATOR_RELAY.test(wrapped), true)
   assert.doesNotMatch(bare(wrapped), /Programmer/, 'a whole reminder before a reminder-wrapped relay')
