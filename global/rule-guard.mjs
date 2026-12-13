@@ -1637,6 +1637,8 @@ export function updateLock(session, check) {
 // and a gate role only for a thread that holds no stamp yet (relayRebrief; #475, M50).
 export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator"/
 // The relay without the reminders before it and the escaped wake text inside its wrapper (assumes the harness escapes a close tag inside reminder text): their text (CLAUDE.md, memory) is no brief line and holds no Role.
+// A reminder close tag with no open tag of its own: reminder text that closed its block early to forge a relay behind it (balanced forgeries stay possible; the harness is assumed to escape raw tags).
+const strayClose = (t) => (t.match(/<\/system-reminder>/g) ?? []).length > (t.match(/<system-reminder>/g) ?? []).length
 export const noReminders = (t) => String(t).replace(/^(\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*)(?:<system-reminder>(?!\s*A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator")(?:(?!<\/?system-reminder>)[\s\S])*<\/system-reminder>\s*)*((?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>)[^<]*(?=<relay\b)/, '$1$2\n')
 // #573: a Remote Control thread gets the relay wrapped in `<project_claude_message ...>` (an optional first tag of both patterns).
 // M50: a relay that reaches a working thread is a `queued_command` attachment, whose text starts with the bare `<relay from="coordinator"` (live
@@ -1657,7 +1659,7 @@ export function coordinatorRelays(transcript, origin = () => false) {
       const content = entry.message?.content
       const text = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? String(entry.attachment.prompt ?? '')
         : entry.type === 'user' ? (typeof content === 'string' ? content : (content ?? []).map((c) => c?.text ?? '').join('\n')) : ''
-      if (origin(entry) && (BARE_RELAY.test(text) || COORDINATOR_RELAY.test(text))) relays.push(noReminders(text))
+      if (origin(entry) && (BARE_RELAY.test(text) || (COORDINATOR_RELAY.test(text) && !strayClose(text)))) relays.push(noReminders(text))
     } catch { /* not a JSON line */ }
   }
   return relays
@@ -1966,7 +1968,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
         const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
-        try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>') }) } } catch { /* a diagnostic never stops a call */ }
+        try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>').replace(/^.*?\/\.claude\//, '~/.claude/') }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
           const briefOnce = join(tmpdir(), `claude-setup-brief-${String(session).replace(/\W/g, '')}`)
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
