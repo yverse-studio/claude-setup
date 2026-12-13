@@ -1783,7 +1783,7 @@ export async function eventsStart(session, tool, response, cwd, transcriptPath =
   await stampFromTranscript(session, t, cwd)
   return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start].filter(Boolean).join('\n')
 }
-// A relay the prompt hook really got (a hook prompt is the harness's, as for a spawn) joins the stand-in as a projects-app row, so a lock set from it can lift.
+// A relay the prompt hook got joins the stand-in as a projects-app row, so a lock set from it can lift. Weaker than the M53 origin proof (a hook payload has no origin): it trusts the prompt as roleContext does.
 function relayIntoStandIn(session, prompt) {
   if (!session || !existsSync(spawnLog(session))) return ''
   appendFileSync(spawnLog(session), `${JSON.stringify({ type: 'user', source: 'prompt', origin: { kind: 'task-notification', subkind: 'projects-relay' }, message: { role: 'user', content: prompt } })}\n`)
@@ -2032,7 +2032,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt))) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : relayIntoStandIn(session, prompt))
+          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || (noTranscript(transcriptPath) && BARE_RELAY.test(prompt)))) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : relayIntoStandIn(session, prompt))
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''

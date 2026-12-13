@@ -174,3 +174,26 @@ test('the first wake wins: a later wake of another thread does not move the mark
     assert.equal(s.read('thread'), 'cmsg_01XKnLb2nhGBYoEt3HNp26NSPrcw4XjbREscYF3yMw4HNw')
   } finally { s.done() }
 })
+test('a relay lifts nothing when quoted, wrapped, without a stand-in, or in a stamped session', () => {
+  const locked = () => { const s = session(); s.run('prompt', { prompt: WAKE }); s.events(rejected()); return s }
+  for (const [name, prompt] of Object.entries({ quoted: `see: ${RELAY}`, wrapped: `<task-notification>\n${RELAY}\n</task-notification>` })) {
+    const s = locked()
+    try {
+      s.run('prompt', { prompt })
+      assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 2, name)
+    } finally { s.done() }
+  }
+  const bare = session()
+  try {
+    bare.run('prompt', { prompt: RELAY })
+    assert.equal(existsSync(join(tmpdir(), `claude-setup-spawnlog-${bare.id}.jsonl`)), false, 'no stand-in is written from a relay')
+  } finally { bare.done() }
+  const stamped = session()
+  try {
+    stamped.run('prompt', { prompt: WAKE })
+    stamped.events()
+    stamped.run('prompt', { prompt: RELAY.replace('Role: Reviewer', 'Role: Programmer') })
+    assert.equal(stamped.read('role'), 'Reviewer')
+    assert.equal(readFileSync(join(tmpdir(), `claude-setup-spawnlog-${stamped.id}.jsonl`), 'utf8').trim().split('\n').length, 1, 'no row appended')
+  } finally { stamped.done() }
+})
