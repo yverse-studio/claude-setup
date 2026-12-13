@@ -64,7 +64,7 @@ class Paths(unittest.TestCase):
 
 class Shipped(unittest.TestCase):
     def test_shipped_library_is_clean(self):
-        self.assertEqual(problems(SHIPPED), [])
+        self.assertEqual(problems(SHIPPED, check_files=False), [])  # the audio lives outside the repo (#884)
 
     def test_real_talk_has_no_whoosh_bell_or_glitch(self):
         for category in ("whoosh", "bell", "glitch", "riser"):
