@@ -34,8 +34,9 @@ SKILL_SOUND_DIR = Path(__file__).resolve().parent.parent / "sound"  # manifest a
 
 
 def default_library():
-    """The shared library: $VIDEO_STUDIO_SOUND, else C:/Studio/lib/sounds/video-studio or ~/Studio/lib/sounds/video-studio, else the skill's sound/ (manifest only)."""
-    for c in (os.environ.get("VIDEO_STUDIO_SOUND"), "C:/Studio/lib/sounds/video-studio", Path.home() / "Studio/lib/sounds/video-studio"):
+    """The shared library: $VIDEO_STUDIO_SOUND, else <STUDIO_ROOT>/lib/sounds/video-studio, else the skill's sound/ (manifest only)."""
+    root = os.environ.get("STUDIO_ROOT")
+    for c in (os.environ.get("VIDEO_STUDIO_SOUND"), root and Path(root) / "lib/sounds/video-studio"):
         if c and (Path(c) / "manifest.json").is_file():
             return Path(c)
     return SKILL_SOUND_DIR
@@ -332,7 +333,7 @@ def cmd_mix(a):
         print(f"warning: source already has a bed; final-nomusic is not music-free. {note}", file=sys.stderr)
     picked = pick_from_library(cues, sfx_dir, a.preset, Path(a.video).name) if manifest else pick_takes(cues, takes, a.seed)
     if gone := [f for _, f in picked if not Path(f).is_file()]:
-        sys.exit(f"error: {gone[0]} is missing: the audio is not in the repo. Unpack video-studio-sound-v1.tar.gz into C:/Studio/lib/sounds/video-studio (sound/README.md) or set VIDEO_STUDIO_SOUND")
+        sys.exit(f"error: {gone[0]} is missing: the audio is not in the repo. Unpack video-studio-sound-v1.tar.gz into <STUDIO_ROOT>/lib/sounds/video-studio (sound/README.md) or set VIDEO_STUDIO_SOUND")
     for c, f in picked:
         print(f"cue {c['t']:.3f} {c['sfx']} -> {f.relative_to(sfx_dir) if manifest else f.name} ({'library' if manifest else 'folder'} take, preset {a.preset})")
     out = Path(a.o)
