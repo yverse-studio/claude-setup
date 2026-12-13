@@ -241,7 +241,7 @@ export function normStamp(text) {
   if (hasStamp(t)) return t
   return t.replace(LOOSE_STAMP, (_m, lead, role, kit, size) => `${lead}Role: ${role.trim()} · Kit: ${kit} · Size: ${size.toUpperCase()}`)
 }
-// The wrapper tags roleOf takes off; the text a reader sees with a loose stamp rewritten (the text itself when it holds none, so a canonical brief reads as before).
+// The wrapper tags roleOf takes off; the text a reader sees, a loose stamp rewritten.
 const TAGS = /<\/?(wake|message|thread|project|relay|coordinator-relay|cited|note|system-note)\b[^>]*>/g
 const stampView = (text) => { const bare = text.replace(TAGS, '\n').replace(/[*_`]/g, ''); const n = normStamp(bare); return n === bare ? text : n }
 
@@ -1635,7 +1635,7 @@ export function updateLock(session, check) {
 // straight after it), so a wrapper inside
 // a wake, a PR event, a task notification or another relay never counts (#475 follow-up). It then stamps the role once, as roleContext does for a spawn brief: a non-empty stamp is never changed,
 // and a gate role only for a thread that holds no stamp yet (relayRebrief; #475, M50).
-export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>\s*<relay\b[^>]*\bfrom=\\?"coordinator"/
+export const COORDINATOR_RELAY = /^\s*(?:<project_claude_message\b[^>]*>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*(?:<system-reminder>[\s\S]*?<\/system-reminder>\s*)*(?:<system-reminder>\s*)?A message from this project[’']s coordinator session[^\n]*\n\s*<coordinator-relay>[^<]*<relay\b[^>]*\bfrom=\\?"coordinator"/
 // #573: a Remote Control thread gets the relay wrapped in `<project_claude_message ...>` (an optional first tag of both patterns).
 // M50: a relay that reaches a working thread is a `queued_command` attachment, whose text starts with the bare `<relay from="coordinator"` (live
 // 2026-11-12: the lead-in line is added only when the harness shows it). M53: either form counts only on a row the projects server delivered

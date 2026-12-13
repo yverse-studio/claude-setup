@@ -572,6 +572,17 @@ test('#503 replay: a spawn brief inside the session-context row of a thread whos
   assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8'), 'Reviewer')
 })
 
+test('live 2026-12-13: a spawn relay behind complete harness reminders still stamps the gate role (Reviewer thread of PR #115 got none)', () => {
+  const id = `rolelock${process.pid}x${++n}`
+  const transcript = join(mkdtempSync(join(tmpdir(), 'rl-live-')), 't.jsonl')
+  sessionTranscripts.set(id, transcript)
+  const reminders = '<system-reminder>\nCodebase and user instructions are shown below.\n</system-reminder>\n<system-reminder>\nAs you answer the user\'s questions, you can use the following context:\n</system-reminder>\n'
+  const live = `${reminders}A message from this project’s coordinator session — a Claude session working for the members of this project.\n\n<coordinator-relay>\n&lt;session-context nonce="x"&gt;ctx&lt;/session-context nonce="x"&gt;\n&lt;wake reason="spawn"&gt;&lt;/wake&gt;\n<relay from="coordinator" session="s1" current-time="2026-12-13T00:11:55Z" reason="spawn">\n  <note>\n      Role: Reviewer · Kit: app · Size: M\n${BLOCKS}\n  </note>\n</relay>\n</coordinator-relay>`
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', origin: PROJECTS, message: { role: 'user', content: [{ type: 'text', text: live }] } })}\n`)
+  assert.equal(tool(id, 'Bash', { command: 'ls' }).status, 0)
+  assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8'), 'Reviewer', 'the stamp comes from the relay behind the reminders')
+})
+
 // #615 (yskills 2026-11-15, "Ja, hart erzwingen"): the skills a thread must load come from its role file (`Load:`, `By kit:`), never from the brief's `Skills:` line; the first reply is refused until each was loaded or skipped with a reason.
 test('#615: the role file names the skills to load; the first reply is refused until each was loaded or skipped', async () => {
   const { wanted } = await import('../global/rule-guard.mjs')
