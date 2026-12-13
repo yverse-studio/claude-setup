@@ -2,7 +2,7 @@
 // and a role does not write the files another role owns. Run: node --test scripts/role-lock.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -573,13 +573,19 @@ test('#503 replay: a spawn brief inside the session-context row of a thread whos
 })
 
 // #615 (yskills 2026-11-15, "Ja, hart erzwingen"): the skills a thread must load come from its role file (`Load:`, `By kit:`), never from the brief's `Skills:` line; the first reply is refused until each was loaded or skipped with a reason.
-test('#615: the role file names the skills to load; the first reply is refused until each was loaded or skipped', async () => {
+test('#615: the role file names the skills to load; the first reply is refused until each was loaded or skipped', async (t) => {
   const { wanted } = await import('../global/rule-guard.mjs')
   const role = (name) => readFileSync(join(root, `.claude/skills/operator/roles/${name}.md`), 'utf8')
   assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: game · Size: S'), ['game-3d', 'game-ux', 'game-study'], 'a game Programmer loads the three game skills')
   assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: setup · Size: S'), [], 'the same role on the setup kit loads nothing')
   assert.deepEqual(wanted(root, role('programmer'), 'Role: Programmer · Kit: site · Size: S\nSkills: ponytail'), ['publish'], 'the brief Skills line adds nothing')
   assert.deepEqual(wanted(root, role('researcher'), 'Role: Researcher · Kit: setup · Size: M\nSkills: Planner role file and the skills listed in docs/TEAMS.md'), ['toolbox'], 'a free-text Skills line is not the source')
+  // #881: the skills load from the plugins in a real thread, never from the checkout; here they stand as user skills of a test home,
+  // so the result does not depend on what the runner's HOME has installed (gate round 1, finding 2).
+  const home = mkdtempSync(join(tmpdir(), 'rl-home-')), before = process.env.CLAUDE_SETUP_HOME
+  for (const n of ['toolbox', 'market']) { mkdirSync(join(home, '.claude', 'skills', n), { recursive: true }); writeFileSync(join(home, '.claude', 'skills', n, 'SKILL.md'), `# ${n}`) }
+  process.env.CLAUDE_SETUP_HOME = home
+  t.after(() => { if (before === undefined) delete process.env.CLAUDE_SETUP_HOME; else process.env.CLAUDE_SETUP_HOME = before; rmSync(home, { recursive: true, force: true }) })
   const POST = 'mcp__hearthbot__post_message'
   const start = () => {
     const id = `rolelock${process.pid}x${++n}`
@@ -608,7 +614,7 @@ test('#615: the role file names the skills to load; the first reply is refused u
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox, because this is a one-line lookup (◕‿◕)` }).status, 0, 'a skip with its reason passes')
   assert.equal(tool(b.id, POST, { text: `${b.line}\nskills skipped: toolbox (◕‿◕)` }).status, 2, 'a skip without a reason does not')
   const c = start()
-  appendFileSync(sessionTranscripts.get(c.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/x/.claude/skills/toolbox/SKILL.md' } }] } })}\n`)
+  appendFileSync(sessionTranscripts.get(c.id), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/x/mods/setup-skills/skills/toolbox/SKILL.md' } }] } })}\n`)
   assert.equal(tool(c.id, POST, { text: `${c.line}\nhi (◕‿◕)` }).status, 0, 'a Read of its SKILL.md counts where a skill cannot load')
 })
 

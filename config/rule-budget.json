@@ -142,11 +142,11 @@
     },
     "docs/MAP.md": {
       "count": 1,
-      "bytes": 16700
+      "bytes": 16764
     },
     "docs/TEAMS.md": {
       "count": 2,
-      "bytes": 3027
+      "bytes": 3038
     },
     "docs/USING.md": {
       "count": 1,
@@ -182,7 +182,7 @@
     },
     "docs/tech-traps.md": {
       "count": 1,
-      "bytes": 2680
+      "bytes": 2701
     },
     ".claude/skills/operator/SKILL.md": {
       "count": 1,
@@ -190,7 +190,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17875
+      "bytes": 17895
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -242,7 +242,6 @@
     "global/gate-rounds.mjs": 68608,
     "global/live-hook.mjs": 2048,
     "global/rule-guard.mjs": 189440,
-    "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,
     "docs/TEAMS.md": 34816,

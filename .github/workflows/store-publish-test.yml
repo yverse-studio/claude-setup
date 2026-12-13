@@ -5,7 +5,7 @@ name: store-publish-test
 on:
   pull_request:
     paths:
-      - '.claude/skills/store-publish/**'
+      - 'mods/setup-domains/skills/store-publish/**'
       - '.github/workflows/store-publish-test.yml'
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - name: Build like an app repo would
         run: |
-          T=.claude/skills/store-publish/templates
+          T=mods/setup-domains/skills/store-publish/templates
           cp -r $T/game "$RUNNER_TEMP/app" && mkdir "$RUNNER_TEMP/app/scripts" && cp $T/build-android.sh $T/sign-android.sh "$RUNNER_TEMP/app/scripts/"
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 2 \
             -storepass testpass -keypass testpass -dname "CN=ci" >/dev/null
