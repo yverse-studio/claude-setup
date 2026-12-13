@@ -322,6 +322,14 @@ test('#960: the reminders before a relay are not part of the text its readers pa
   const rem = '<system-reminder>\nRole: Programmer · Kit: app · Size: M\n</system-reminder>\n'
   const t = `${rem}${LEAD}${REL}`
   assert.equal(bare(t), `${LEAD}${REL}`)
+  for (const [name, pre] of [['project_claude_message', '<project_claude_message from="x">\n'], ['system-note', '<system-note>Thread state: 1h.</system-note>\n']]) {
+    const row = `${pre}${rem}${LEAD}${REL}`
+    assert.equal(COORDINATOR_RELAY.test(row), true, name)
+    assert.doesNotMatch(bare(row), /Programmer/, `${name}: the reminder's Role line is cut off`)
+  }
+  const wrapped = `${rem}<system-reminder>\n${LEAD}${REL}\n</system-reminder>`
+  assert.equal(COORDINATOR_RELAY.test(wrapped), true)
+  assert.doesNotMatch(bare(wrapped), /Programmer/, 'a whole reminder before a reminder-wrapped relay')
   assert.equal(bare(`${LEAD}${REL}`), `${LEAD}${REL}`, 'a relay without reminders is unchanged')
 })
 test('#960: many adjacent reminders before a non-relay cost linear time', () => {
