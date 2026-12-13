@@ -335,6 +335,9 @@ test('#960: the reminders before a relay are not part of the text its readers pa
   assert.equal(bare(bare(quoted)), bare(quoted), 'idempotent')
   const two = `<system-reminder>\n${LEAD}${REL}\n</system-reminder><system-reminder>\n${LEAD}<relay from="coordinator"><note>Plan: #1</note></relay>\n</coordinator-relay>\n</system-reminder>`
   assert.match(bare(two), /Role: Reviewer/, 'two wrapped relays in one row both stay')
+  const peer = `<system-reminder>\nA message from this project’s coordinator session — x.\n<coordinator-relay>\n<relay from="thread" session="t">\n<note>\nRole: Reviewer · Kit: app · Size: M\n</note>\n</relay>\n</coordinator-relay>\n</system-reminder>\n${LEAD}${REL.replace('Reviewer', 'Programmer')}`
+  assert.equal(COORDINATOR_RELAY.test(peer), true)
+  assert.doesNotMatch(bare(peer), /Role: Reviewer/, 'a wrapped message of another thread before the coordinator relay is cut')
   const wrapped = `${rem}<system-reminder>\n${LEAD}${REL}\n</system-reminder>`
   assert.equal(COORDINATOR_RELAY.test(wrapped), true)
   assert.doesNotMatch(bare(wrapped), /Programmer/, 'a whole reminder before a reminder-wrapped relay')
