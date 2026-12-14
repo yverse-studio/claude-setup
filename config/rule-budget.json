@@ -21,9 +21,6 @@
     "docs/github-rules.md": 2,
     "docs/hq-rows.md": 8,
     "docs/laptop-folders.md": 14,
-    "docs/luna2-handoff.md": 8,
-    "docs/luna2-persona.md": 2,
-    "docs/luna2.md": 2,
     "docs/outbox.md": 2,
     "docs/pc-claude-user.md": 9,
     "docs/permissions.md": 8,
@@ -77,9 +74,6 @@
     "docs/hq-rows.md": 16,
     "docs/incidents/2026-11-12-gate-loop.md": 26,
     "docs/laptop-folders.md": 34,
-    "docs/luna2-handoff.md": 29,
-    "docs/luna2-persona.md": 3,
-    "docs/luna2.md": 12,
     "docs/outbox.md": 6,
     "docs/pc-claude-user.md": 24,
     "docs/permissions.md": 20,
@@ -163,10 +157,6 @@
     "docs/incidents/2026-11-30-coordinator-misses.md": {
       "count": 1,
       "bytes": 1945
-    },
-    "docs/luna2.md": {
-      "count": 1,
-      "bytes": 1228
     },
     "docs/pc-claude-user.md": {
       "count": 2,
