@@ -51,7 +51,7 @@ function session(model = 'sonnet-test', extra = [], role = 'Tester') {
   const dir = mkdtempSync(join(tmpdir(), 'gate-'))
   const transcript = join(dir, 't.jsonl')
   mkdirSync(join(dir, 'pf'))
-  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '' } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '' } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
   const lines = [{ type: 'assistant', message: { model, content: [] } }, ...extra]
   writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n'))
   const id = `gatetest${process.pid}x${++sessions}`

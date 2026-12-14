@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -1589,25 +1589,42 @@ const rowReport = (line) => {
     return hand || text
   } catch { return '' /* not a JSON line */ }
 }
-const slice = (fd, at, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, at); return b.subarray(0, n).toString('utf8') }
+const slice = (fd, at, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, at); return b.subarray(0, n) }
+const late = (deadline) => { if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' }) }
+// The prompt row of an agent file is its first user row, as the main transcript reader takes it: attachment rows, blank and non-JSON lines may come first (11 of 44 real files, gate r2 of #969).
+// 64 KB buffers are joined before they are decoded (a multi-byte character may straddle two); the scan stops at 4 MB.
+function firstUserText(fd, size) {
+  const bufs = []
+  let at = 0
+  let seen = 0
+  while (at < size && at < (1 << 22)) {
+    const b = slice(fd, at, 1 << 16)
+    if (!b.length) break
+    bufs.push(b)
+    at += b.length
+    const lines = Buffer.concat(bufs).toString('utf8').split('\n')
+    if (at < size) lines.pop() // a line still being read
+    for (; seen < lines.length; seen++) {
+      try { const row = JSON.parse(lines[seen]); if (row.type === 'user') return rowText(row) } catch { /* blank or not a JSON line */ }
+    }
+  }
+  return null
+}
+const TAIL = 1 << 19
 function agentReportRead(path, want, deadline) {
+  late(deadline)
   let fd
   try {
     fd = openSync(path, 'r')
     const size = statSync(path).size
-    let head = ''
-    for (let at = 0; at < size && !head.includes('\n') && head.length < (1 << 22); at += 1 << 16) head += slice(fd, at, 1 << 16)
-    const firstLine = head.split('\n')[0]
-    let first = null
-    try { const row = JSON.parse(firstLine); if (row.type === 'user') first = rowText(row) } catch { /* not a JSON line */ }
+    const first = firstUserText(fd, size)
     if (!want || first === null || !first.includes(want)) return ''
-    const TAIL = 1 << 19
     if (size > TAIL) {
-      const tail = slice(fd, size - TAIL, TAIL).split('\n').slice(1) // the first line of the tail is cut
+      const tail = slice(fd, size - TAIL, TAIL).toString('utf8').split('\n').slice(1) // the first line of the tail is cut
       for (let i = tail.length - 1; i >= 0; i--) { const r = rowReport(tail[i]); if (r) return r }
     }
   } catch { return '' } finally { if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ } }
-  if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' })
+  late(deadline)
   let last = ''
   for (const line of read(path).split('\n')) { const r = rowReport(line); if (r) last = r }
   return last
@@ -1645,10 +1662,10 @@ function deliveredReport(transcriptPath, prompt, note = '', deadline = Infinity)
 // A call past `deadline` (ms epoch) throws GATE_SLOW instead of letting the hook time out, which would pass the call without a grant.
 const REPORT_CALLS = 12
 export function withReports(calls, transcriptPath, deadline = Infinity, reviewer = /./) {
-  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? ''))).slice(-REPORT_CALLS))
+  const readable = (c) => AGENT_ID.test(c.result) || DELIVERED.test(String(c.result).trim()) // only a call that has an agent file to read counts toward the limit
+  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? '')) && readable(c)).slice(-REPORT_CALLS))
   return calls.map((c) => {
       if (!wanted.has(c)) return c
-      if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' })
       const id = AGENT_ID.exec(c.result)?.[1]
       const path = id ? agentTranscript(transcriptPath, id) : ''
       if (path) return { ...c, report: agentReport(path, c.input?.prompt, deadline) }
@@ -1847,7 +1864,8 @@ async function loadCounter() {
   }
 }
 // The budget is counted from the start of this process (node start, the dry and the committing check share it): 3.3 s of the hook's 5 s.
-const gateDeadline = () => Date.now() - process.uptime() * 1000 + Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS ?? 3300)
+const gateBudget = () => { const v = Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS); return Number.isFinite(v) && v > 0 ? v : 3300 } // the env value is for tests; anything else is 3300
+const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
 export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
@@ -1861,7 +1879,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
     const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
-    if (e?.code === 'GATE_SLOW') return 'rule-guard: the gate call was refused, not passed: reading the reviewer reports took longer than the hook allows (5 s). The parsed reports are cached now, so run the same call again.'
+    if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
     return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
 // The start proof of a thread names the guard version it runs and any guard file that is missing (plan M47); it first installs
