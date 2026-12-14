@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -1577,22 +1577,58 @@ const agentTranscript = (transcriptPath, agentId) => (transcriptPath && agentId 
 const AGENT_ID = /^\s*Async agent launched[^\n]*\n(?:[^\n]*\n)?\s*agentId:\s*([A-Za-z0-9-]+)\b/i // the harness's launch note opens the result; a report that merely mentions an id does not
 const rowText = (row) => { const c = row.message?.content; return typeof c === 'string' ? c : (c ?? []).map((x) => x?.text ?? '').join('\n') }
 // The report is the last assistant text of an agent transcript that was started with THIS call's prompt (it cannot be another agent's transcript).
-function agentReport(path, prompt) {
-  let first = null
+// Gate-hook timeout fix: a long session holds 100+ agent files (200 MB) and the hook has 5 s, so a file is read as its first row (the prompt) plus its last 512 KB,
+// the full file only when the tail holds no report; and a parsed report is cached by file size and mtime (reportCache), so a retry after a slow call is fast.
+const rowReport = (line) => {
+  try {
+    const row = JSON.parse(line)
+    // Live shape (gate round 1 of #506): the agent's final report is a SubagentHandback tool_use (text in input.message); a plain text row is the fallback.
+    const parts = row.type === 'assistant' ? (row.message?.content ?? []) : []
+    const text = parts.filter((c) => c?.type === 'text').map((c) => c.text).join('\n').trim()
+    const hand = parts.filter((c) => c?.type === 'tool_use' && c.name === 'SubagentHandback').map((c) => String(c.input?.message ?? '').trim()).filter(Boolean).at(-1)
+    return hand || text
+  } catch { return '' /* not a JSON line */ }
+}
+const slice = (fd, at, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, at); return b.subarray(0, n).toString('utf8') }
+function agentReportRead(path, want) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const size = statSync(path).size
+    let head = ''
+    for (let at = 0; at < size && !head.includes('\n') && head.length < (1 << 22); at += 1 << 16) head += slice(fd, at, 1 << 16)
+    const firstLine = head.split('\n')[0]
+    let first = null
+    try { const row = JSON.parse(firstLine); if (row.type === 'user') first = rowText(row) } catch { /* not a JSON line */ }
+    if (!want || first === null || !first.includes(want)) return ''
+    const TAIL = 1 << 19
+    if (size > TAIL) {
+      const tail = slice(fd, size - TAIL, TAIL).split('\n').slice(1) // the first line of the tail is cut
+      for (let i = tail.length - 1; i >= 0; i--) { const r = rowReport(tail[i]); if (r) return r }
+    }
+  } catch { return '' } finally { if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ } }
   let last = ''
-  for (const line of read(path).split('\n')) {
-    try {
-      const row = JSON.parse(line)
-      if (first === null && row.type === 'user') first = rowText(row)
-      // Live shape (gate round 1 of #506): the agent's final report is a SubagentHandback tool_use (text in input.message); a plain text row is the fallback.
-      const parts = row.type === 'assistant' ? (row.message?.content ?? []) : []
-      const text = parts.filter((c) => c?.type === 'text').map((c) => c.text).join('\n').trim()
-      const hand = parts.filter((c) => c?.type === 'tool_use' && c.name === 'SubagentHandback').map((c) => String(c.input?.message ?? '').trim()).filter(Boolean).at(-1)
-      if (hand || text) last = hand || text
-    } catch { /* not a JSON line */ }
-  }
+  for (const line of read(path).split('\n')) { const r = rowReport(line); if (r) last = r }
+  return last
+}
+const CACHE_FILE = join(tmpdir(), 'claude-setup-agent-reports.json')
+let reportCache = null
+let reportCacheDirty = false
+function agentReport(path, prompt) {
   const want = String(prompt ?? '').trim()
-  return want && first !== null && first.includes(want) ? last : ''
+  let key
+  try { const st = statSync(path); key = `${path}|${st.size}|${st.mtimeMs}|${createHash('sha1').update(want).digest('hex')}` } catch { return '' }
+  if (!reportCache) { try { reportCache = JSON.parse(readFileSync(CACHE_FILE, 'utf8')) } catch { reportCache = {} } }
+  if (typeof reportCache[key] === 'string') return reportCache[key]
+  const report = agentReportRead(path, want)
+  reportCache[key] = report
+  reportCacheDirty = true
+  return report
+}
+function saveReportCache() {
+  if (!reportCacheDirty) return
+  reportCacheDirty = false
+  try { const tmp = `${CACHE_FILE}.${process.pid}`; writeFileSync(tmp, JSON.stringify(reportCache)); renameSync(tmp, CACHE_FILE) } catch { /* a cache that cannot be written only costs time */ }
 }
 // #522: the harness's newer answer to an Agent call is only "report was delivered to you as a message from ..." (the report comes as a separate
 // SubagentHandback message). The report then still comes from the agent's own transcript, named by the note: the transcript of the
@@ -1611,13 +1647,23 @@ function deliveredReport(transcriptPath, prompt, note = '') {
   const path = id ? agentTranscript(transcriptPath, id) : ''
   return path ? agentReport(path, prompt) : ''
 }
-export const withReports = (calls, transcriptPath) => calls.map((c) => {
-  if (!/^(Agent|Task)$/.test(c.name)) return c
-  const id = AGENT_ID.exec(c.result)?.[1]
-  const path = id ? agentTranscript(transcriptPath, id) : ''
-  if (path) return { ...c, report: agentReport(path, c.input?.prompt) }
-  return DELIVERED.test(String(c.result).trim()) ? { ...c, report: deliveredReport(transcriptPath, c.input?.prompt, String(c.result)) } : c
-})
+// Only a reviewer agent's report is ever proof (gate-rounds REVIEWER), and only the newest REPORT_CALLS of them are read.
+// A call past `deadline` (ms epoch) throws GATE_SLOW instead of letting the hook time out, which would pass the call without a grant; what was parsed is cached for the retry.
+const REVIEWER_CALL = /^(code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team)$/
+const REPORT_CALLS = 12
+export function withReports(calls, transcriptPath, deadline = Infinity) {
+  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER_CALL.test(String(c.input?.subagent_type ?? ''))).slice(-REPORT_CALLS))
+  try {
+    return calls.map((c) => {
+      if (!wanted.has(c)) return c
+      if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' })
+      const id = AGENT_ID.exec(c.result)?.[1]
+      const path = id ? agentTranscript(transcriptPath, id) : ''
+      if (path) return { ...c, report: agentReport(path, c.input?.prompt) }
+      return DELIVERED.test(String(c.result).trim()) ? { ...c, report: deliveredReport(transcriptPath, c.input?.prompt, String(c.result)) } : c
+    })
+  } finally { saveReportCache() }
+}
 
 // A thread whose brief breaks the team rules does not work (yskills 2026-11-12: threads started without a Role line ran anyway). The prompt hook
 // leaves a lock; until a corrected brief arrives, every tool except talking to the coordinator is refused.
@@ -1809,6 +1855,7 @@ async function loadCounter() {
     return import(url)
   }
 }
+const GATE_BUDGET_MS = 3000 // of the hook's 5 s; the rest is node start, the other checks and the ledger
 export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
@@ -1819,9 +1866,11 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, Date.now() + GATE_BUDGET_MS) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
-  } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
+  } catch (e) {
+    if (e?.code === 'GATE_SLOW') return 'rule-guard: the gate call was refused, not passed: reading the reviewer reports took longer than the hook allows (5 s). The parsed reports are cached now, so run the same call again.'
+    return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
 // The start proof of a thread names the guard version it runs and any guard file that is missing (plan M47); it first installs
 // what this team-guard lists and the disk lacks (M47 follow-up).
