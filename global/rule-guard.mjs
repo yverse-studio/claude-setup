@@ -1663,8 +1663,11 @@ function deliveredReport(transcriptPath, prompt, note = '', deadline = Infinity)
 const REPORT_CALLS = 12
 export function withReports(calls, transcriptPath, deadline = Infinity, reviewer = /./) {
   const readable = (c) => AGENT_ID.test(c.result) || DELIVERED.test(String(c.result).trim()) // only a call that has an agent file to read counts toward the limit
-  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? '')) && readable(c)).slice(-REPORT_CALLS))
+  const all = calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? '')) && readable(c))
+  const wanted = new Set(all.slice(-REPORT_CALLS))
+  const skipped = new Set(all.slice(0, -REPORT_CALLS)) // older readable calls are not read; `unread` lets the counter say so instead of "no reviewer returned this"
   return calls.map((c) => {
+      if (skipped.has(c)) return { ...c, unread: REPORT_CALLS }
       if (!wanted.has(c)) return c
       const id = AGENT_ID.exec(c.result)?.[1]
       const path = id ? agentTranscript(transcriptPath, id) : ''
