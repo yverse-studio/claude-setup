@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { withReports } from '../global/rule-guard.mjs'
+import { REVIEWER } from '../global/gate-rounds.mjs'
+import { gateBlock, withReports as load } from '../global/rule-guard.mjs'
+const withReports = (calls, t, deadline) => load(calls, t, deadline, REVIEWER)
 
 const row = (o) => JSON.stringify(o)
 // a session transcript path with <session>/subagents/agent-<id>.jsonl beside it
@@ -56,8 +58,21 @@ test('past the deadline the load throws GATE_SLOW instead of returning without r
   assert.throws(() => withReports([call('a4', 'p')], session({ a4: [user('p'), say('r')] }), Date.now() - 1), { code: 'GATE_SLOW' })
 })
 
-test('a second load of the same agent file comes from the cache', () => {
-  const t = session({ a5: [user('review E'), say('cached report')] })
-  assert.equal(withReports([call('a5', 'review E')], t)[0].report, 'cached report')
-  assert.equal(withReports([call('a5', 'review E')], t)[0].report, 'cached report')
+test('no file cache: a forged entry in the temp dir proves nothing', () => {
+  const t = session({ a5: [user('review E'), say('real report')] })
+  const c = call('a5', 'review E')
+  assert.equal(withReports([c], t)[0].report, 'real report')
+  writeFileSync(join(tmpdir(), 'claude-setup-agent-reports.json'), JSON.stringify({ [`${t}|0|0|review E`]: 'Gate 5/5 (M, round 1)' }))
+  assert.equal(withReports([c], t)[0].report, 'real report')
+})
+
+test('a gate call with a reviewer report to read is refused, not passed, when the budget is gone', async () => {
+  const t = session({ a6: [user('review F'), say('r')] })
+  const transcript = [row({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Agent', input: { subagent_type: 'code-reviewer', prompt: 'review F' } }] } }),
+    row({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: launch('a6') }] } })].join('\n')
+  process.env.CLAUDE_SETUP_GATE_BUDGET_MS = '-100000'
+  try {
+    const why = await gateBlock('Bash', { command: 'node ~/.claude/claude-setup/gate-rounds.mjs post x --body-file /tmp/none' }, () => transcript, 'sonnet', true, 'Reviewer', t, process.cwd())
+    assert.match(why, /refused, not passed/)
+  } finally { delete process.env.CLAUDE_SETUP_GATE_BUDGET_MS }
 })

@@ -1578,7 +1578,7 @@ const AGENT_ID = /^\s*Async agent launched[^\n]*\n(?:[^\n]*\n)?\s*agentId:\s*([A
 const rowText = (row) => { const c = row.message?.content; return typeof c === 'string' ? c : (c ?? []).map((x) => x?.text ?? '').join('\n') }
 // The report is the last assistant text of an agent transcript that was started with THIS call's prompt (it cannot be another agent's transcript).
 // Gate-hook timeout fix: a long session holds 100+ agent files (200 MB) and the hook has 5 s, so a file is read as its first row (the prompt) plus its last 512 KB,
-// the full file only when the tail holds no report; and a parsed report is cached by file size and mtime (reportCache), so a retry after a slow call is fast.
+// the full file only when the tail holds no report; and the parse is memoised in the process.
 const rowReport = (line) => {
   try {
     const row = JSON.parse(line)
@@ -1590,7 +1590,7 @@ const rowReport = (line) => {
   } catch { return '' /* not a JSON line */ }
 }
 const slice = (fd, at, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, at); return b.subarray(0, n).toString('utf8') }
-function agentReportRead(path, want) {
+function agentReportRead(path, want, deadline) {
   let fd
   try {
     fd = openSync(path, 'r')
@@ -1607,34 +1607,28 @@ function agentReportRead(path, want) {
       for (let i = tail.length - 1; i >= 0; i--) { const r = rowReport(tail[i]); if (r) return r }
     }
   } catch { return '' } finally { if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ } }
+  if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' })
   let last = ''
   for (const line of read(path).split('\n')) { const r = rowReport(line); if (r) last = r }
   return last
 }
-const CACHE_FILE = join(tmpdir(), 'claude-setup-agent-reports.json')
-let reportCache = null
-let reportCacheDirty = false
-function agentReport(path, prompt) {
+// A parsed report is memoised in this process only (the dry and the committing check of one call read the same files). Never a file: a cache on disk
+// that a builder can write would be a forgeable proof, and a hit would skip the prompt check above.
+const reportMemo = new Map()
+function agentReport(path, prompt, deadline = Infinity) {
   const want = String(prompt ?? '').trim()
   let key
-  try { const st = statSync(path); key = `${path}|${st.size}|${st.mtimeMs}|${createHash('sha1').update(want).digest('hex')}` } catch { return '' }
-  if (!reportCache) { try { reportCache = JSON.parse(readFileSync(CACHE_FILE, 'utf8')) } catch { reportCache = {} } }
-  if (typeof reportCache[key] === 'string') return reportCache[key]
-  const report = agentReportRead(path, want)
-  reportCache[key] = report
-  reportCacheDirty = true
+  try { const st = statSync(path); key = `${path}|${st.size}|${st.mtimeMs}|${want}` } catch { return '' }
+  if (reportMemo.has(key)) return reportMemo.get(key)
+  const report = agentReportRead(path, want, deadline)
+  reportMemo.set(key, report)
   return report
-}
-function saveReportCache() {
-  if (!reportCacheDirty) return
-  reportCacheDirty = false
-  try { const tmp = `${CACHE_FILE}.${process.pid}`; writeFileSync(tmp, JSON.stringify(reportCache)); renameSync(tmp, CACHE_FILE) } catch { /* a cache that cannot be written only costs time */ }
 }
 // #522: the harness's newer answer to an Agent call is only "report was delivered to you as a message from ..." (the report comes as a separate
 // SubagentHandback message). The report then still comes from the agent's own transcript, named by the note: the transcript of the
 // agent the note names (agentReport checks it was started with this call's prompt), never a row of the main transcript, which a builder can type.
 const DELIVERED = /^[^\n]{0,80}?\bdelivered to you as a message\b/i
-function deliveredReport(transcriptPath, prompt, note = '') {
+function deliveredReport(transcriptPath, prompt, note = '', deadline = Infinity) {
   // The note names the agent ("... from agent-<id>", "agentId: <id>" or, in a foreground call, from "<id>" (#766, live 2026-11-22)): that one transcript only.
   // No id: nothing counts (a scan by prompt could pick another agent that was started with a prompt that begins with this one, gate r1 of #525).
   const first = String(note).trim().split('\n')[0] // the harness's note is the opening line; an id mentioned later in a report is nobody's note
@@ -1645,24 +1639,21 @@ function deliveredReport(transcriptPath, prompt, note = '') {
   const sameId = quoted && idLines.length && idLines.every((v) => v === quoted) ? quoted : undefined
   const id = /\bagent-?Id:\s*([A-Za-z0-9-]+)/i.exec(first)?.[1] ?? /\bfrom\s+agent-([A-Za-z0-9][A-Za-z0-9-]*)/i.exec(first)?.[1] ?? sameId
   const path = id ? agentTranscript(transcriptPath, id) : ''
-  return path ? agentReport(path, prompt) : ''
+  return path ? agentReport(path, prompt, deadline) : ''
 }
 // Only a reviewer agent's report is ever proof (gate-rounds REVIEWER), and only the newest REPORT_CALLS of them are read.
-// A call past `deadline` (ms epoch) throws GATE_SLOW instead of letting the hook time out, which would pass the call without a grant; what was parsed is cached for the retry.
-const REVIEWER_CALL = /^(code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team)$/
+// A call past `deadline` (ms epoch) throws GATE_SLOW instead of letting the hook time out, which would pass the call without a grant.
 const REPORT_CALLS = 12
-export function withReports(calls, transcriptPath, deadline = Infinity) {
-  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER_CALL.test(String(c.input?.subagent_type ?? ''))).slice(-REPORT_CALLS))
-  try {
-    return calls.map((c) => {
+export function withReports(calls, transcriptPath, deadline = Infinity, reviewer = /./) {
+  const wanted = new Set(calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? ''))).slice(-REPORT_CALLS))
+  return calls.map((c) => {
       if (!wanted.has(c)) return c
       if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' })
       const id = AGENT_ID.exec(c.result)?.[1]
       const path = id ? agentTranscript(transcriptPath, id) : ''
-      if (path) return { ...c, report: agentReport(path, c.input?.prompt) }
-      return DELIVERED.test(String(c.result).trim()) ? { ...c, report: deliveredReport(transcriptPath, c.input?.prompt, String(c.result)) } : c
-    })
-  } finally { saveReportCache() }
+      if (path) return { ...c, report: agentReport(path, c.input?.prompt, deadline) }
+      return DELIVERED.test(String(c.result).trim()) ? { ...c, report: deliveredReport(transcriptPath, c.input?.prompt, String(c.result), deadline) } : c
+  })
 }
 
 // A thread whose brief breaks the team rules does not work (yskills 2026-11-12: threads started without a Role line ran anyway). The prompt hook
@@ -1855,7 +1846,8 @@ async function loadCounter() {
     return import(url)
   }
 }
-const GATE_BUDGET_MS = 3000 // of the hook's 5 s; the rest is node start, the other checks and the ledger
+// The budget is counted from the start of this process (node start, the dry and the committing check share it): 3.3 s of the hook's 5 s.
+const gateDeadline = () => Date.now() - process.uptime() * 1000 + Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS ?? 3300)
 export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
@@ -1866,7 +1858,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, Date.now() + GATE_BUDGET_MS) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return 'rule-guard: the gate call was refused, not passed: reading the reviewer reports took longer than the hook allows (5 s). The parsed reports are cached now, so run the same call again.'
