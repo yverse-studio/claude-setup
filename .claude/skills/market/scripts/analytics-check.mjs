@@ -10,7 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const REQUIRED_HEADINGS = ['Objectives', 'Events', 'Privacy']
-export const MONEY_METRICS = ['visitors7d', 'signups', 'paying', 'revenueMonth'] // the HQ project-row fields (docs/hq-rows.md)
+export const MONEY_METRICS = ['visitors7d', 'signups', 'paying', 'revenueMonth'] // the HQ project-row fields (history/docs/hq-rows.md)
 export const MAX_EVENTS = 12
 export const PLACEHOLDER = /<(?:name|Object Action|question|metric|basis|properties|tool|ja\/nein)>/g // the template's own
 const PAST_IRREGULAR = ['Paid', 'Sent', 'Left', 'Built', 'Bought', 'Began', 'Won', 'Lost', 'Chose', 'Shown', 'Seen', 'Made']

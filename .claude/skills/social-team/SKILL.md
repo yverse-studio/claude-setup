@@ -9,8 +9,8 @@ yskills, 2026-10-12: "be my social media manager", "a real working company start
 money". The `video-studio` team makes each video; this team decides what gets made, where and when
 it goes out, answers the people who react, and measures what earns. Every post has a money job:
 follow, profile tap, visit, install, sign-up or sale. Checked 2026-10-17 and 2026-10-18; sources in
-`docs/research/2026-10-17-social-team.md` (`claude-setup/docs/research/2026-10-17-social-team.md`) and
-`docs/research/2026-10-18-brand-deals.md` (`claude-setup/docs/research/2026-10-18-brand-deals.md`).
+`history/docs/research/2026-10-17-social-team.md` (`claude-setup/docs/research/2026-10-17-social-team.md`) and
+`history/docs/research/2026-10-18-brand-deals.md` (`claude-setup/docs/research/2026-10-18-brand-deals.md`).
 
 Every role reads [`learnings.md`](learnings.md) first. The order of work from idea to numbers, every role's hand-over and pass bar: [`pipeline.md`](pipeline.md).
 
@@ -61,7 +61,7 @@ the ideas-to-posts app for every brand: `https://social.yverse.workers.dev`, Wor
 - Presets (yskills 2026-10-26, he never writes "cinematic" himself): real_talk = cut pauses, light grade, his white caption in the safe zone, loudness normalised; explainer = that plus punch-ins and B-roll from his own footage; big = full `video-studio`. The style profile (`/mnt/project-files/social/style/xyskillsx-style.md`) is the default for every idea.
 - Install on the phone: the app is a PWA (`store` skill, free phone app); no store account.
 - The daily round (scheduled task "Social daily round", 06:41 Berlin, once a day: yskills 2026-10-26 "no wasted tokens"; prompt: `/mnt/project-files/social/routine/daily-round-prompt.md`): first a bare feed check that stops before loading anything when nothing is queued, changed or approved; otherwise one thread works queued ideas by preset, reworks change notes, queues approved (or, with auto-post on, Critic-passed) drafts into Metricool, writes every tap, note and post number back to `learnings.md` and the style profile, and reports one line. "ausarbeiten" in the project chat runs the same brief at once.
-- HQ (Company XY) gets one row with the link and today's count (`docs/hq-rows.md`), not a copy of the app.
+- HQ (Company XY) gets one row with the link and today's count (`history/docs/hq-rows.md`), not a copy of the app.
 - Until a slice of the app is live, ideas land in `/mnt/project-files/<project>/social/ideas.md` and finished videos are attached in the thread reply. Videos of a product's own campaign stay in its `video/<slug>/` (`video-studio`).
 
 `social/posts.md` (one row per post, [`templates/posts.md`](templates/posts.md)) is written by the Publisher and Analyst from the first post. The comments and DMs webhook and the `brands.md`, `deals.md` notes join the same project when Community and Partnerships start.
@@ -69,7 +69,7 @@ the ideas-to-posts app for every brand: `https://social.yverse.workers.dev`, Wor
 ## Daily lane and the full studio
 
 2 videos a day cannot each go through the seven-role studio (research 2026-10-26,
-`docs/research/2026-10-26-claude-video-autopost.md` (`claude-setup/docs/research/2026-10-26-claude-video-autopost.md`)).
+`history/docs/research/2026-10-26-claude-video-autopost.md` (`claude-setup/docs/research/2026-10-26-claude-video-autopost.md`)).
 
 - **Daily lane** (the slots): one of three templates, filled from a Writer script: real-photo or
   screenshot slideshow (the Larry format), screen-capture devlog (Playwright capture of the real

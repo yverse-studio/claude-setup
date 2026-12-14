@@ -138,7 +138,7 @@ These are the rules small sellers get warning letters for. The legal-text servic
   - collects the week's numbers as the Analytics owner's weekly line (`operator/roles/analytics.md`);
   - lists which channel and which post brought paying users, and cost per sale for ads;
   - proposes the next week's 3 actions and the content batch for yskills to approve.
-- **HQ.** Numbers go into the project's HQ rows (`docs/hq-rows.md`). Projects get no
+- **HQ.** Numbers go into the project's HQ rows (`history/docs/hq-rows.md`). Projects get no
   dashboard of their own.
 
 ## 6. Who does what

@@ -939,7 +939,7 @@ test('rule guard: the spawn brief is checked from the transcript when the prompt
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-// The repeats audit 2026-10-27 (docs/research/2026-10-27-repeats.md): what yskills had to say most, as checks.
+// The repeats audit 2026-10-27 (history/docs/research/2026-10-27-repeats.md): what yskills had to say most, as checks.
 test('rule guard: replies that ask for an Allow, post Done: without proof or claim nothing is open', async () => {
   const { decide, replyRule } = await import('../global/rule-guard.mjs')
   const post = (text, extra = {}) => decide('mcp__hearthbot__post_message', { text, ...extra }, {}, [], extra.board ?? null)

@@ -33,7 +33,7 @@ before each step; builder, gate and fix threads read their `roles/<role>.md` ins
    No task for yskills: the operator deploys the day-zero site in one shot
    ([`docs/USING.md`](../../../docs/USING.md), Deploy a page in one shot) before the scaffold.
    **Day one in HQ** (the same hour as brief (a), one `ArtifactData` batch, every row with `at`, as
-   `docs/hq-rows.md` says): the `projects/<id>` row (`state` active, `revenueMode` test, traction
+   `history/docs/hq-rows.md` says): the `projects/<id>` row (`state` active, `revenueMode` test, traction
    fields 0, `firstEuroBy` = PLAN.md's go date), the `<id>-` phases and `team` rows, a `work/<session>`
    row for every thread started (phase, agents, `at`), and, if the project should earn, the **first
    euro list** as `you[]` with `firstSeen` = now: Gewerbe (link: the Gewerbeamt's online form for
@@ -68,7 +68,7 @@ before each step; builder, gate and fix threads read their `roles/<role>.md` ins
    findings on the PR until it is merged (who merges: `gate.md`, Gate size and Merge policy). Pull main into the branch right before the merge
    (other slices may edit the same file). yskills' pauses and taste calls are final: a 'stop'
    stops you mid-step, a rejected asset or look is replaced, not defended. Write HQ's
-   `work/<your session>` row when you start and when you end (`docs/hq-rows.md`, Work board)." The first
+   `work/<your session>` row when you start and when you end (`history/docs/hq-rows.md`, Work board)." The first
    slice also commits the D1 ids from
    `PROGRESS.md`. The operator copies each note and the thread's cost (`get_session`,
    `external_metadata.usage.cost_usd`) into `PROGRESS.md`.
