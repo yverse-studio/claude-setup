@@ -1,7 +1,7 @@
 # Real-map overworld: a game map from any real country
 
 From vacation-game (2026-11-12): the trip's home screen is a Mario-style diorama built on the real country.
-The research is in vacation-game `docs/research/2026-11-12-real-map-overworld.md`, and the spec is in vacation-game
+The research is in vacation-game `history/docs/research/2026-11-12-real-map-overworld.md`, and the spec is in vacation-game
 `design/OVERWORLD.md`. Use this file for any game whose map is a real place (trip games, city games, a country tour).
 
 ## Inputs (all free, no key)

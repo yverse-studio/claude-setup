@@ -9,7 +9,7 @@ OpenCode is the harness. It is said to read `AGENTS.md`/`CLAUDE.md` and `.claude
 this repo works unchanged under both tools (sources are gists, not the official docs). Models, in order:
 
 1. A free OpenCode Zen model (needs no payment; the list changes, `/models` shows today's).
-2. Local Ollama `qwen3:8b` for small jobs (8 GB laptop limits: `docs/research/2026-10-26-free-models-in-workflow.md`).
+2. Local Ollama `qwen3:8b` for small jobs (8 GB laptop limits: `history/docs/research/2026-10-26-free-models-in-workflow.md`).
 
 Not chosen: Hermes Agent (Windows only experimental, own skill system), Kolibri by Aleph Alpha
 (78 GB weights, no coding benchmark, no public API found). Open models trail Opus on the hard

@@ -3,7 +3,7 @@
   "compact-guard.mjs": "d205955275dd",
   "attempt-guard.mjs": "e742561a253a",
   "team-guard.mjs": "1857c1078d12",
-  "rule-guard.mjs": "c0184976ae71",
+  "rule-guard.mjs": "239cfe1aff68",
   "gate-rounds.mjs": "5df498b4ef52",
   "card-render.mjs": "9d76481f86f4",
   "git-hooks/pre-push": "bec289c12648",

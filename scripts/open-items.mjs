@@ -15,7 +15,7 @@ const MAX_PRS = 12
 const STALE_DAYS = 14
 const MONEY = /geld|umsatz|revenue|stripe|€|\beur\b|go-live|zahlung|money/i
 
-// Pure: the `## Jetzt` block of a PROGRESS.md (docs/hq-rows.md) as data, or null when there is none.
+// Pure: the `## Jetzt` block of a PROGRESS.md (history/docs/hq-rows.md) as data, or null when there is none.
 export function extractJetzt(text) {
   const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)
   const start = lines.findIndex((l) => /^##\s+Jetzt\s*$/i.test(l))

@@ -29,7 +29,7 @@ The gate: clicks the PR's preview and grades it against the slice's criteria. Ne
 - A figure PR is graded per [`docs/character-workflow.md`](../../../../docs/character-workflow.md) (step 6): likeness to the reference picture is a criterion.
 - Walk the full first visit across slices once at the end; slices that pass alone can break at their seams.
 - Post the 5/5 table and merge as `gate.md` (Rounds) says.
-- Write HQ's `work/<session>` row twice: when the thread starts and when it ends (`docs/hq-rows.md`, Work board).
+- Write HQ's `work/<session>` row twice: when the thread starts and when it ends (`history/docs/hq-rows.md`, Work board).
 
 ## Co-founder
 

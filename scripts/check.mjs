@@ -187,7 +187,7 @@ const walk = (d) => readdirSync(join(root, d)).flatMap((n) => {
 
 const eccDirs = (ecc?.skills ?? []).map((n) => `.claude/skills/${n}/`)
 // docs/research and docs/archive hold dated notes that quote old paths and old rules; they are history, not instructions.
-const OWN_DOCS = ['README.md', 'CLAUDE.md', ...walk('docs').filter((f) => !f.startsWith('docs/research/') && !f.startsWith('docs/archive/'))]
+const OWN_DOCS = ['README.md', 'CLAUDE.md', ...walk('docs').filter((f) => !f.startsWith('docs/archive/'))]
 const own = [...OWN_DOCS, ...walk('.claude/skills').filter((f) => !eccDirs.some((e) => f.startsWith(e))), ...walk('.claude/agents')]
 // Vendored files are link-checked too: sync-ecc.mjs unlinks targets the subset left out.
 for (const f of [...own, ...walk('.claude/rules'), ...walk('.claude/skills').filter((f) => eccDirs.some((e) => f.startsWith(e)))]) {
@@ -263,7 +263,7 @@ for (const f of anyText('.')) {
 {
   const heads = new Set(readFileSync(join(root, 'docs/TEAMS.md'), 'utf8').match(/^#{2,3} .+$/gm).map((h) => h.replace(/^#+ /, '').replace(/ \(.*$/, '').toLowerCase()))
   heads.add('models line')
-  for (const f of anyText('.').filter((f) => /\.(md|mjs)$/.test(f) && !f.startsWith('docs/archive/') && !f.startsWith('docs/research/') && f !== 'scripts/check.mjs' && !f.endsWith('.test.mjs'))) {
+  for (const f of anyText('.').filter((f) => /\.(md|mjs)$/.test(f) && !f.startsWith('docs/archive/') && f !== 'scripts/check.mjs' && !f.endsWith('.test.mjs'))) {
     const text = readFileSync(join(root, f), 'utf8')
     for (const [, list] of text.matchAll(/TEAMS\.md`?\)?,? \(([A-Z][\w ]*(?:, [A-Z][\w ]*)*)\)/g)) {
       for (const name of list.split(', ')) if (!heads.has(name.toLowerCase())) errors.push(`${f}: points to docs/TEAMS.md (${name}), which has no such section`)

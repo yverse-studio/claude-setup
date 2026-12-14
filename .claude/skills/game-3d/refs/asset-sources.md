@@ -1,6 +1,6 @@
 # Pick the best source for the job (research 2026-10-25)
 
-No vendor is hard-coded: choose by the criteria below, then log it. Every row's URLs and the open gaps are in `docs/research/2026-10-25-low-poly-and-sources.md`. Zero budget is the default; money means a card first (CLAUDE.md). Contexts: **G** game, **A** animation (own render), **V** video.
+No vendor is hard-coded: choose by the criteria below, then log it. Every row's URLs and the open gaps are in `history/docs/research/2026-10-25-low-poly-and-sources.md`. Zero budget is the default; money means a card first (CLAUDE.md). Contexts: **G** game, **A** animation (own render), **V** video.
 
 ## Criteria, in order
 1. Licence clear for commercial use **and shipping**? G needs redistribution rights (the asset ships in the bundle); A and V only need use in the output. Not clear: skip.

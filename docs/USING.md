@@ -63,7 +63,7 @@ The order of the work, from your task to the merge, is one loop: [`TEAMS.md`](TE
 
 You read only the project chat: the coordinator posts every result, `Done:` line and card there
 (rule: `roles/project-manager.md`); PR links and gate talk stay in the threads, and you open a
-thread only when something is wrong. Plus the HQ rows (`docs/hq-rows.md`). Cards show options
+thread only when something is wrong. Plus the HQ rows. Cards show options
 with one recommended; work continues on it unless it is money, a new service or deleting something live.
 
 ## Deploy a page in one shot
@@ -169,7 +169,7 @@ A session's own safety check blocks raw `git push --delete`; this is the route.
   deploy); removing one: `delete-project`. Steps are above; detail: `publish` skill.
 - Dashboard: the Company XY Artifact is the only Artifact there is (no votes, galleries or one-off
   pages). Each project keeps `## Jetzt` in `PROGRESS.md`, reads open `ceo`
-  issues first (`docs/hq-rows.md`). New apps are threads in "Company XY", never a new project. [guard: hook global/rule-guard.mjs]
+  issues first. New apps are threads in "Company XY", never a new project. [guard: hook global/rule-guard.mjs]
 
 ## A skill idea
 

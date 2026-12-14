@@ -9,7 +9,7 @@ The operator is the **project conversation** of a Claude Project, or in a plain 
 itself. It hands each job to a fresh worker with only the files that job needs, [advisory]
 checks the result against fixed criteria and keeps pushing until the goal in `PLAN.md` is live.
 Shape from Anthropic's long-running-agent harness (planner, generator, evaluator; progress in
-files; a fresh context per job) and the ECC hackathon winner's flow (`docs/RESEARCH.md`).
+files; a fresh context per job) and the ECC hackathon winner's flow (`history/docs/RESEARCH.md`).
 
 **Auto-run, the ask rule, pauses and taste calls** have their home in CLAUDE.md (Hard rules).
 Operator specifics: a PR still short of 5/5 after the gate's last round reaches yskills with a plain summary
@@ -39,7 +39,7 @@ the board was hours stale (2026-10-11 audit). A row without a source is marked u
 
 **Plan first** (yskills 2026-10-26: style work went one-off file, re-measure, restructure into a library, 3 PRs; this paragraph is its home). Every non-trivial change, whatever the repo or kit (the `setup` kit included), before the first file: [advisory]
 
-1. **Research once:** best practice and state of the art for this change, one WebSearch per open fact (a Haiku subagent for big reads; a brief that asks for it names its Researcher, `docs/TEAMS.md`, Kits). Skip what the repo or `docs/research/` already answers.
+1. **Research once:** best practice and state of the art for this change, one WebSearch per open fact (a Haiku subagent for big reads; a brief that asks for it names its Researcher, `docs/TEAMS.md`, Kits). Skip what the repo or `history/docs/research/` already answers.
 2. **Placement check:** search the repo and claude-setup for what exists; pick the home (`docs/MAP.md`, One home per rule); ask whether it still works at 10 times the size (a library with an index, not a one-off file); a new kind of thing gets its MAP row in the same PR.
 3. **Short plan:** 5 lines in the PR body or `PROGRESS.md`: what, where, why there, what is out. Under auto-run build at once; no card unless a real fork.
 4. **Stick to it:** build exactly the plan. New facts that change it (a measurement, a failed premise) update the plan line first and say so in one line; never silently restructure mid-way. [advisory]
@@ -144,15 +144,15 @@ Templates in `templates/`.
   Builders never touch it; the gate records the evaluator's verdict (`passes`) verbatim from its report. [advisory]
 - `PROGRESS.md`: the handoff. Done, next, broken, decisions and why, each thread's cost. Every
   thread reads it first; only the operator writes it. Under 100 lines.
-- `metrics/<yyyy>-W<ww>.json`: from launch on, the week's numbers. HQ reads these (`docs/hq-rows.md`).
+- `metrics/<yyyy>-W<ww>.json`: from launch on, the week's numbers. HQ reads these (`history/docs/hq-rows.md`).
 - **Dashboard: HQ.** yskills' live view of every project is the Claude Setup HQ
   Artifact, Company view (https://claude.ai/artifact/TmQ7UpL6EPjXKkpR9S4kJT; code in yverse-studio/company-xy). A project shows in HQ through the `## Jetzt` block at the top of its
-  `PROGRESS.md` and its `ceo` order issues (`docs/hq-rows.md`, Jetzt block); only in the Company XY project does the Project Manager write
-  HQ's db with `ArtifactData`, in one batch with every `PROGRESS.md` write, exactly as `docs/hq-rows.md` says
+  `PROGRESS.md` and its `ceo` order issues (`history/docs/hq-rows.md`, Jetzt block); only in the Company XY project does the Project Manager write
+  HQ's db with `ArtifactData`, in one batch with every `PROGRESS.md` write, exactly as `history/docs/hq-rows.md` says
   (phases, team, projects, events, today, requests, config/coordinator, work board; every row carries `at`).
   **At every merge** it brings the project's `phases` rows true in that batch (merged step `done` with `link` and
   `testableAt`, next step `active` with `sessions` and `testableAt`, `project` and `at` on each): HQ's Roadmap tab
-  shows only those rows (`docs/hq-rows.md`, Roadmap). [advisory]
+  shows only those rows (`history/docs/hq-rows.md`, Roadmap). [advisory]
 
 ## 4. The run
 
@@ -183,7 +183,7 @@ A safety check that stalls routine work is friction: the fix is an allow or auto
   open fact); extra screenshots and subagents (only what the ask needs; simple reading jobs go to Haiku subagents). [advisory]
 - A unit of work (one chapter, one figure pass, one scene) gets a fresh thread from a handoff file, not a
   longer thread: at 300k context a call re-reads everything, about $6 per 20 minutes
-  (`docs/LESSONS-2026-10-11.md`).
+  (`history/docs/LESSONS-2026-10-11.md`).
 - Literal mode and the cost rules go into every brief (`briefs.md`, last block).
 - Reviewers, evaluator and red team get only the diff or the URL plus the criteria.
 - Slice and gate threads report by message (the operator subscribes to no PRs, see below). The context guard

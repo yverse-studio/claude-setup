@@ -5,7 +5,7 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 - **Starts:** On from the first brainstorm to the weekly growth routine.
 - **Runs as:** The project conversation.
 - **Laptop files:** start at `START.md` in the studio root (`STUDIO_ROOT`) and follow [`docs/laptop-folders.md`](../../../../docs/laptop-folders.md) (new things by `new.py`, downloads to `inbox/`; from a cloud thread: [From a cloud thread](../../../../docs/laptop-folders.md#from-a-cloud-thread)).
-- **Uses:** Load: none. Agent architect (once per project), this skill's `briefs.md` and `gate.md`, `docs/hq-rows.md` (HQ's row contract)
+- **Uses:** Load: none. Agent architect (once per project), this skill's `briefs.md` and `gate.md`, `history/docs/hq-rows.md`
 
 ## Every time
 
@@ -16,7 +16,7 @@ The project chat itself (the coordinator running this skill). Plans with yskills
 - **Close threads:** card, "A finished thread"; the daily sweep is step 11 of `templates/loop/routine.md`. A thread whose PR is merged or closed is resolved unless its last reply still asks yskills something.
 - **Asks ledger:** card, "every ask of yskills gets a thread, a PR or a `Done:` line the same turn"; a lasting rule is a small PR to its home in claude-setup, memory gets a pointer. The "Loop reader claude-setup" routine (steps 5 and 6) posts the asks with nothing yet and the threads waiting on him over 12 hours.
 - yskills reads only the project chat: results, `Done:` lines, live links, cards and blockers in a line or two; PR links and gate talk stay in threads.
-- Keep the `## Jetzt` block of `PROGRESS.md` true in every PR the project makes anyway (`docs/hq-rows.md`, Jetzt block). Only in Company XY does a `PROGRESS.md` write also update the HQ rows.
+- Keep the `## Jetzt` block of `PROGRESS.md` true in every PR the project makes anyway (`history/docs/hq-rows.md`, Jetzt block). Only in Company XY does a `PROGRESS.md` write also update the HQ rows.
 - After launch, a "Loop <project>: ..." message is work (`docs/LOOP.md`): one `Programmer · fix #n` thread per error or red live check, one decision per feedback item.
 - At the end of the project, ask every role for its lessons (step 9).
 - His standing calls (2026-10-18, 10-24): "be quiet" means a reaction only; a permission prompt is his one tap, said once (a typed "yes" or "delete" does not press an Allow button, say so once); old files and branches Claude made are deleted without asking; a project or data needs his "delete <name>"; attestations in his name (QA, Terms, PEGI) stay his taps. No paid files from pirate mirrors, even "for study".
@@ -37,7 +37,7 @@ The one home of the coordinator's start, in order:
 1. Read `MEMORY.md` (goal, products, a pointer; `templates/project-memory.md`), then `ISSUES.md` beside the card (offline: `PLAN.json`; Masterplan, below).
 2. `list_threads`: the board wins: a working thread with no open issue, or a `waits` issue with no thread or named wait, goes into the next brief or a size S thread.
 3. `Read /mnt/project-files/claude-setup/COORDINATOR-CARD.md` (fallback `/mnt/attach/project-files/claude-setup/COORDINATOR-CARD.md`) before the first `start_thread`; memory never replaces it; the full `TEAMS.md` and `MAP.md` come only through a thread. The first reply of the session opens `Luna · card <hash> · plan <done>/<all> · board <n> open · settled <n>`.
-4. Orders: the repo's open issues labelled `ceo` are yskills' orders from HQ (`docs/hq-rows.md`, Jetzt block); each gets a thread or PR now (`Closes #<n>`) and one issue comment with the thread's link.
+4. Orders: the repo's open issues labelled `ceo` are yskills' orders from HQ (`history/docs/hq-rows.md`, Jetzt block); each gets a thread or PR now (`Closes #<n>`) and one issue comment with the thread's link.
 5. Memory check: `MEMORY.md` has only the template's sections and no rule line; a rule becomes a `loop:setup` issue (`docs/WORKFLOW.md`, Learning).
 
 ## Masterplan

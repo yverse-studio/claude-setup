@@ -520,7 +520,6 @@ test('#929: the #907 cut keeps its homes, pointers and wording', () => {
   assert.match(pm, /`write_custom_view`, not an Artifact/, 'Custom view qualifier')
   assert.match(pm, /Design gaps[^\n]*before he finds/, 'design gap chat line')
   assert.match(read('.claude/skills/operator/templates/loop/routine.md'), /^7\. [^\n]*working thread with an item number/m, 'routine step 7')
-  assert.doesNotMatch(read('docs/research/2026-10-27-repeats.md'), /Text only/, 'no pointer to a deleted section')
   const mem = read('.claude/skills/operator/templates/project-memory.md')
   assert.doesNotMatch(mem, /^## Live$/m, 'memory is goal, products and a pointer')
   assert.doesNotMatch(mem, /state only/, '"state" means the plan and ISSUES.md only')
