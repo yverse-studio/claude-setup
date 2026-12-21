@@ -1834,18 +1834,21 @@ export function handsOff(tool, input = {}, role = '', root = '') {
 // `counter` is the loaded gate-rounds module.
 const humanAfter = (transcript, ref, counter) => {
   const id = String(ref).match(/cmsg_\w+/)?.[0]
-  const rows = transcript.split('\n').map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
-  const at = rows.findIndex((r) => id && JSON.stringify(r.message?.content ?? '').includes(id))
+  if (!id) return false
+  // A transcript can be 170 MB: parse only the lines that name the card, then only those after it that carry a human origin.
+  const lines = transcript.split('\n')
+  const parse = (l) => { try { return JSON.parse(l) } catch { return null } }
+  const at = lines.findIndex((l) => l.includes(id) && JSON.stringify(parse(l)?.message?.content ?? '').includes(id))
   // Finding 3: the principal tag counts only as the message the wake wraps (the wrapper opens the row, then project and thread tags), never
-  // as text quoted inside a relay, a cited message or a tool result.
-  const text = (r) => typeof r.message?.content === 'string' ? r.message.content : (Array.isArray(r.message?.content) ? r.message.content.map((c) => (c?.type === 'text' ? c.text ?? '' : '')).join('\n') : '')
+  // as text quoted inside a relay, a cited message or a tool result. A queued tap is an attachment row (text: attachment.prompt).
+  const text = (r) => { const c = r.type === 'attachment' ? r.attachment?.prompt : r.message?.content; return typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x?.type === 'text' ? x.text ?? '' : '')).join('\n') : '') }
   const WAKE = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")/
   // The app writes one decision_id note and one option_index note per tap, after the wake's closing project tag (#517: nothing typed in the message counts). The notes are counted, not searched for: a label or question that
   // carried a raw note (if the app ever stopped escaping `<`) would add a second one and the row would count for nothing (gate 515, finding 1).
   const trailer = (r) => { const t = text(r), m = t.lastIndexOf('</message>'), p = t.indexOf('</project>', m), w = t.indexOf('</wake>', p); return p < 0 || w < 0 ? '' : t.slice(p, w) } // the first closing project tag after the last closing message tag up to the wake's closing tag (nothing typed in a message reaches it); without those two, nothing counts
   const notes = (r, key) => [...trailer(r).matchAll(new RegExp(`<system-note>${key}=([^<]*)</system-note>`, 'g'))].map((m) => m[1])
   const answer = (r) => counter.fromHuman(r) && !(Array.isArray(r.message?.content) && r.message.content.some((c) => c?.type === 'tool_result')) && WAKE.test(text(r)) && notes(r, 'decision_id').length === 1 && notes(r, 'decision_id')[0] === id && notes(r, 'option_index').length === 1 && notes(r, 'option_index')[0] === '0'
-  return at >= 0 && rows.slice(at + 1).some(answer)
+  return at >= 0 && lines.slice(at + 1).some((l) => l.includes('"human"') && answer(parse(l) ?? {}))
 }
 // A cached cloud image can lack the counter (its pasted setup predates it) and its start hook, the old team-guard, never fetches it
 // (each session restarts from the cache): the first call that needs it installs it with the refresh that now sits in this dir (2026-11-12).
