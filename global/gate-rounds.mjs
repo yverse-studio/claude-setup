@@ -58,7 +58,12 @@ export const fromProjects = (r) => {
 // yskills' "stop", "stopp", "pause", "halt" (the stop note of the prompt hook, and no answer to a card).
 // yskills' own message: the app writes it with origin {kind: 'human'} (real row, M53 slice 2: a tap on a card, scripts/fixtures/m53/real-human-rows.jsonl).
 // A thread's scheduled prompt carries none; the scheduled markers veto even a row that claims it.
-export const fromHuman = (r) => r?.type === 'user' && r.origin?.kind === 'human' && r.turnOrigin === 'human' && !selfScheduled(r)
+// A tap that arrives while a turn runs is stored as a queued_command attachment (real row 2026-12-20): origin human at attachment.origin, commandMode prompt, no isMeta,
+// and the platform's verifiedSlackHumanTurn or projectsUserTurn flag. A scheduled prompt that lands mid-turn carries none of these.
+export const fromHuman = (r) => !selfScheduled(r) && (r?.type === 'user'
+  ? r.origin?.kind === 'human' && r.turnOrigin === 'human'
+  : r?.type === 'attachment' && r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human' && r.attachment.commandMode === 'prompt' && r.attachment.isMeta !== true
+    && (r.attachment.verifiedSlackHumanTurn === true || r.attachment.projectsUserTurn === true))
 export const STOP_WORD = /^\W*(stop+|stopp+|pause|halt)\W*$/i
 
 // ---- grants (security review 2026-11-12, finding 1): the proofs for init, direct, card, picture and waive are read by the hook, and the
