@@ -46,6 +46,11 @@ export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
 }
 
+// The reported build counts too: a branch build (BUILD_ID, BUILD_BRANCH) can be missing from the Worker's list.
+export const anyOpen = (builds) => builds.some((b) => b && b.status !== 'stopped')
+// `latest` takes at most 20 script ids per call.
+export const idGroups = (workers, size = 20) => Array.from({ length: Math.ceil(workers.length / size) }, (_, i) => workers.slice(i * size, (i + 1) * size).map((w) => w.id).join(','))
+
 // Why a queue does not move: the account's build minutes, and every Worker whose newest build is open (one build runs at a time per account,
 // and a branch build of another project is not in this project's list). `latest` is the API's { builds: { <script id>: build } }.
 export function queueLines(limits, latest, workers) {
@@ -172,11 +177,12 @@ async function main() {
   const stuck = openBuilds(builds)
   console.log(`[build-logs] ${stuck.length} of ${builds.length} builds are older than ${STUCK_MINUTES} min and not stopped`)
   for (const line of recentLines(stuck)) console.log(line.replace('recent:', 'stuck:'))
-  if (openBuilds(builds, Date.now(), 0).length) {
+  if (anyOpen([build, ...builds])) {
     // reads only; a refusal here must not hide the log below
     const read = (path) => cf(path).then((r) => r.json?.result, (e) => { console.log(`[build-logs] account: ${redact(e.message)}`); return null })
     const limits = await read('/builds/account/limits')
-    const latest = await read(`/builds/builds/latest?external_script_ids=${workers.map((w) => w.id).join(',')}`)
+    const latest = { builds: {} }
+    for (const ids of idGroups(workers)) Object.assign(latest.builds, (await read(`/builds/builds/latest?external_script_ids=${ids}`))?.builds)
     for (const line of queueLines(limits, latest, workers)) console.log(line)
   }
   if (process.env.CANCEL === 'true') {

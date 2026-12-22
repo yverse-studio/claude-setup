@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass, queueLines } from './build-logs.mjs'
+import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass, queueLines, anyOpen, idGroups } from './build-logs.mjs'
 
 test('logLines keeps the tail and reads [time, text] pairs and plain strings', () => {
   const json = { result: { lines: [['t1', 'one'], ['t2', 'two'], 'three'] } }
@@ -174,4 +174,15 @@ test('queueLines names used-up minutes and every open build of the account, also
     '[build-logs] account: open build: game 2026-12-22T10:00:00Z running claude/x',
   ])
   assert.deepEqual(queueLines(null, null, workers), ['[build-logs] account: build minutes used up: unknown'])
+})
+
+test('anyOpen sees a reported branch build that the list does not show, however new it is', () => {
+  assert.equal(anyOpen([{ status: 'queued', created_on: new Date().toISOString() }, { status: 'stopped' }]), true)
+  assert.equal(anyOpen([{ status: 'stopped' }]), false)
+})
+
+test('idGroups asks for at most 20 Workers per call and leaves none out', () => {
+  const groups = idGroups(Array.from({ length: 45 }, (_, i) => ({ id: `w${i}` })))
+  assert.deepEqual(groups.map((g) => g.split(',').length), [20, 20, 5])
+  assert.equal(new Set(groups.join(',').split(',')).size, 45)
 })
