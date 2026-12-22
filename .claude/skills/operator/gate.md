@@ -257,10 +257,6 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   `owner/repo#n` or a name) in `/mnt/project-files/gate/`, and `global/rule-guard.mjs` checks it on every gate post, merge and
   thread brief, so no thread and no coordinator can release a round. Every gate post, pass or fail, starts with the headline
   `Gate <score>/5 (<size>, round <n>)`, plus `[important]` for auth, payments, data or launch.
-  Cloud threads: the hook gets no `transcript_path` (#966), so the role stamp comes from a coordinator relay in the harness's lead-in form
-  that holds a `Role: <role> · Kit: <kit> · Size: <S|M|L>` line (the first brief is not hooked: send that line again with message_thread to an unstamped Reviewer).
-  Only a thread with no stamp takes it; a bare relay or a relay without a Role line stamps nothing. Remaining risk: a thread that schedules a relay-shaped prompt for itself while
-  unstamped could stamp itself Reviewer. The ledger is the cloud's `/mnt/project-files/gate`; a laptop without that mount has its own, so a verdict counts only where it was posted.
   1. **Rounds 1 to 3** (pictures, looks and code only) run at the score rule: pass at 4.5, at 4.8 when the PR is important (5/5 for the pass/fail checks).
   2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7) does it; when rounds 1 to 3 ran in an author thread and no Director exists yet, the coordinator starts one Fable thread, which then stays the Director for the asset. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
      from a Fable session) and the builders follow its plan. A round 4 without it is refused.
