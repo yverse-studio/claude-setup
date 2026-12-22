@@ -548,11 +548,17 @@ async function repoOnly(gh, { org, name, repo, branch, token }) {
   console.log(JSON.stringify({ repo: repo.html_url, kind: 'repo' }, null, 2))
 }
 
+// A dispatch by NAME: the registry on main wins; without it the workflow inputs count, and an unregistered game never gets a database.
+export function projectFromEnv(name, vars, readJson) {
+  const kind = vars.KIND || undefined
+  return projectConfig(name, readJson(`projects/${name}.json`) || { d1: kind === 'game' ? false : vars.D1 !== 'false', org: vars.ORG || undefined, kind })
+}
+
 export async function main() {
   const readJson = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null)
   const registered = Boolean(validName(process.env.NAME || '') && readJson(`projects/${process.env.NAME}.json`))
   const project = process.env.NAME
-    ? projectConfig(process.env.NAME, readJson(`projects/${process.env.NAME}.json`) || { d1: env('D1', false) !== 'false', org: env('ORG', false), kind: env('KIND', false) })
+    ? projectFromEnv(process.env.NAME, process.env, readJson)
     : projectFromBranch(process.env.PROJECT_BRANCH, readJson)
   if (!project) throw new Error('NAME is not set and the branch is not new/<name>')
   const { name, d1, kind, org, repo: repoName, existing, commands, secret, kv } = project

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectFromBranch, projectConfig, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
+import { projectFromBranch, projectConfig, projectFromEnv, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
 
 test('names are workers.dev safe', () => {
   assert.ok(validName('duo-test'))
@@ -392,4 +392,11 @@ test('a game keeps a database only when the reviewed registry says d1 true', () 
   assert.equal(c.previews.d1_databases[0].database_id, 'prev')
   const fromMain = projectFromBranch('new/blob', (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null))
   assert.equal(fromMain.d1, true)
+})
+
+test('an unregistered game dispatched with D1 true still gets no database', () => {
+  const none = () => null
+  assert.equal(projectFromEnv('blob', { KIND: 'game', D1: 'true' }, none).d1, false)
+  assert.equal(projectFromEnv('shop', { KIND: 'site', D1: 'true' }, none).d1, true)
+  assert.equal(projectFromEnv('blob', { KIND: 'game', D1: 'true' }, (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null)).d1, true)
 })
