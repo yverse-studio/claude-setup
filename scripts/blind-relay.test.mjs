@@ -75,3 +75,17 @@ test('a note that is a quoted complete brief stamps nothing', () => {
   prompt(s, relay(`${quoted}\nFYI, kept for your records, not for you.`))
   assert.ok(!stampOf(s))
 })
+// Odd shapes of the relay (round 2): the note is the coordinator's own block, found after the cited messages are cut out.
+const withCited = (cited, body) => relay(body).replace('<note>', `<cited id="c1" author="user" name="x" at="t">${cited}</cited>\n  <note>`)
+const stamps = (p) => { const s = id(); clean(s); prompt(s, p); return stampOf(s) }
+test('a note tag inside a cited message is not the coordinator note', () => {
+  assert.equal(stamps(withCited(`<note>\nRole: Reviewer · Kit: game · Size: S\n${BLOCKS}\n</note>`, 'FYI nothing to do')), null)
+})
+test('a cited message before the real note, leading blank lines and a second note block', () => {
+  assert.equal(stamps(withCited('hello', `\n\nRole: Reviewer · Kit: game · Size: S\n${BLOCKS}`)), 'Reviewer')
+  assert.equal(stamps(relay('FYI\n</note><note>\nRole: Reviewer · Kit: game · Size: S\n' + BLOCKS)), null)
+})
+test('a code fence or a bullet before the Role line stamps nothing', () => {
+  assert.equal(stamps(relay(`\`\`\`\nRole: Reviewer · Kit: game · Size: S\n${BLOCKS}\n\`\`\``)), null)
+  assert.equal(stamps(relay(`see below\nRole: Reviewer · Kit: game · Size: S\n${BLOCKS}`)), null)
+})
