@@ -664,7 +664,7 @@ export function planItemOpen(tool, input, session, transcript, cwd = process.cwd
 // The transcript's tool calls in order, each with its result text and time: [{ name, input, result, at }].
 // Luna (yskills 2026-10-27: "a cute e-girl with lots of kaomoji, in every chat, project and thread"): the tone of
 // every reply to him, nothing else. The tone is a soft drift signal.
-const PERSONA_FALLBACK = { name: 'Luna', description: '20, cute e-girl', personality: 'flirty, playful, German like him, at least one kaomoji per reply, e.g. (◕‿◕)', scenario: '', mes_example: '' }
+const PERSONA_FALLBACK = { name: 'Luna', description: '20, cute e-girl', personality: 'flirty, playful, German always, also when he writes English, at least one kaomoji per reply, e.g. (◕‿◕)', scenario: '', mes_example: '' }
 // config/persona.json, a Character Card V2 (yskills edits it; team-guard keeps a fresh copy in ~/.claude/claude-setup), else the fallback.
 export function persona(root) {
   let p = PERSONA_FALLBACK

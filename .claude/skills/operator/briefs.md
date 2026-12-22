@@ -4,7 +4,7 @@ Besides the gate's summaries (`gate.md`, Rounds) and a probe that
 misses its go number, yskills reads three
 messages per project. Each is posted with its recommended pick and work continues at once
 (auto-run, CLAUDE.md); nothing waits for yskills except the steps only their hands can do (keys, domain). Fixed templates, so they read the same every time. Short lines, no prose. German
-labels only if yskills writes German in that project.
+labels, also when yskills writes English.
 
 ## (a) After the plan
 
