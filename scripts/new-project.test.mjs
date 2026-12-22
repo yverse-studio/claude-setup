@@ -400,3 +400,33 @@ test('an unregistered game dispatched with D1 true still gets no database', () =
   assert.equal(projectFromEnv('shop', { KIND: 'site', D1: 'true' }, none).d1, true)
   assert.equal(projectFromEnv('blob', { KIND: 'game', D1: 'true' }, (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null)).d1, true)
 })
+
+test('deploy commands are synced only for a game with D1, other projects keep theirs', async () => {
+  const mk = () => [
+    { trigger_uuid: 'p', trigger_name: 'prod', build_command: 'npm run build', deploy_command: 'npx wrangler deploy' },
+    { trigger_uuid: 'v', trigger_name: 'prev', build_command: 'npm run build', deploy_command: 'npx wrangler preview' },
+  ]
+  const ok = (result) => ({ ok: true, status: 200, json: { success: true, result }, text: '' })
+  const commands = buildCommands(true)
+  const run = async (opts) => {
+    const triggers = mk()
+    const { cf, calls } = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : {}))
+    await syncBuildCommands(cf, 't', commands, { previews_base_config: { build_command: 'npm run check && npm run build', deploy_command: 'npx wrangler preview', root_directory: '/' } }, opts)
+    return calls.filter((c) => c.init?.method === 'PATCH')
+  }
+  const on = await run({ deploy: true })
+  const bodies = Object.fromEntries(on.map((c) => [c.path, c.init.body]))
+  assert.deepEqual(bodies['/builds/workers/t'], { previews_base_config: { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy:preview', root_directory: '/' } })
+  assert.deepEqual(bodies['/builds/triggers/p'], { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy' })
+  assert.deepEqual(bodies['/builds/triggers/v'], { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy:preview' })
+  const off = await run({})
+  const offBodies = Object.fromEntries(off.map((c) => [c.path, c.init.body]))
+  assert.equal(offBodies['/builds/workers/t'], undefined, 'the preview config already has the build command and keeps its deploy command')
+  assert.deepEqual(offBodies['/builds/triggers/p'], { build_command: 'npm run check && npm run build' })
+  assert.deepEqual(offBodies['/builds/triggers/v'], { build_command: 'npm run check && npm run build' })
+  // a second run with the synced values changes nothing
+  const triggers = [{ trigger_uuid: 'p', build_command: commands.production.build_command, deploy_command: 'npm run deploy' }, { trigger_uuid: 'v', build_command: commands.previews.build_command, deploy_command: 'npm run deploy:preview' }]
+  const again = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : {}))
+  await syncBuildCommands(again.cf, 't', commands, { previews_base_config: { build_command: commands.previews.build_command, deploy_command: 'npm run deploy:preview' } }, { deploy: true })
+  assert.equal(again.calls.filter((c) => c.init?.method === 'PATCH').length, 0)
+})
