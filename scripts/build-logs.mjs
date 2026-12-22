@@ -52,13 +52,32 @@ export const anyOpen = (builds) => builds.some((b) => b && b.status !== 'stopped
 export const idGroups = (workers, size = 20) => Array.from({ length: Math.ceil(workers.length / size) }, (_, i) => workers.slice(i * size, (i + 1) * size).map((w) => w.id).join(','))
 
 // Why a queue does not move: the account's build minutes, and every Worker whose newest build is open (one build runs at a time per account,
-// and a branch build of another project is not in this project's list). `latest` is the API's { builds: { <script id>: build } }.
-export function queueLines(limits, latest, workers) {
+// and a branch build of another project is not in this project's list). `latest` maps script ids to builds, null when a read gave none.
+// The Actions log is public: only a registered project (projects/<name>.json) is named, any other Worker and its branch stay unnamed.
+export function queueLines(limits, latest, workers, registered) {
   const at = limits?.build_minutes_refresh_on
   const minutes = `[build-logs] account: build minutes used up: ${limits?.has_reached_build_minutes_limit ?? 'unknown'}${at ? `, refresh ${at}` : ''}`
-  const open = Object.entries(latest?.builds || {}).filter(([, b]) => b?.status && b.status !== 'stopped')
-  const lines = open.map(([id, b]) => `[build-logs] account: open build: ${(workers || []).find((w) => w.id === id)?.name || '?'} ${b.created_on} ${b.status} ${b.build_trigger_metadata?.branch || '?'}`)
+  if (!latest) return [scrub(minutes), '[build-logs] account: open builds unknown']
+  const open = Object.entries(latest).filter(([, b]) => b?.status && b.status !== 'stopped')
+  const lines = open.map(([id, b]) => {
+    const name = workers.find((w) => w.id === id)?.name
+    const known = !!name && registered(name)
+    return `[build-logs] account: open build: ${known ? name : 'another Worker'} ${b.created_on} ${b.status}${known ? ` ${b.build_trigger_metadata?.branch || '?'}` : ''}`
+  })
   return [minutes, ...lines].map(scrub)
+}
+
+// Reads the two answers for queueLines. A refused read is one line, never a throw: the build log still has to follow.
+export async function accountLines(cf, workers, registered) {
+  const refused = []
+  const read = (path) => cf(path).then((r) => r.json?.result, (e) => { refused.push(scrub(`[build-logs] account: ${redact(e.message)}`)); return null })
+  const limits = await read('/builds/account/limits')
+  let latest = {}
+  for (const ids of idGroups(workers)) {
+    const builds = (await read(`/builds/builds/latest?external_script_ids=${ids}`))?.builds
+    latest = builds && latest ? { ...latest, ...builds } : null // one missing group: the list is not complete, so it is unknown
+  }
+  return [...refused, ...queueLines(limits, latest, workers, registered)]
 }
 
 // Branch names go into an API body, not a shell, but the Actions log is public: plain git ref characters only.
@@ -178,12 +197,7 @@ async function main() {
   console.log(`[build-logs] ${stuck.length} of ${builds.length} builds are older than ${STUCK_MINUTES} min and not stopped`)
   for (const line of recentLines(stuck)) console.log(line.replace('recent:', 'stuck:'))
   if (anyOpen([build, ...builds])) {
-    // reads only; a refusal here must not hide the log below
-    const read = (path) => cf(path).then((r) => r.json?.result, (e) => { console.log(`[build-logs] account: ${redact(e.message)}`); return null })
-    const limits = await read('/builds/account/limits')
-    const latest = { builds: {} }
-    for (const ids of idGroups(workers)) Object.assign(latest.builds, (await read(`/builds/builds/latest?external_script_ids=${ids}`))?.builds)
-    for (const line of queueLines(limits, latest, workers)) console.log(line)
+    for (const line of await accountLines(cf, workers, (n) => validName(n) && existsSync(`projects/${n}.json`))) console.log(line)
   }
   if (process.env.CANCEL === 'true') {
     for (const b of stuck) {
