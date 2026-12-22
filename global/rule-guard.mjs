@@ -1740,13 +1740,20 @@ export function relayContext(prompt, transcript, origin) {
 // M50: a thread locked since its spawn has no role stamp and built nothing (the lock refuses every tool outside LOCK_FREE), so its first lift may take any
 // role, a gate role too; one that holds a stamp keeps it (#475: a builder never becomes the reviewer of its own work).
 // The third refused relay asks for one card; the lock stays and a complete relay still lifts it. Returns that note, or ''.
-async function relayRebrief(session, prompt, cwd, model, transcript = '') {
-  if (!COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
+// blind (#966): a runtime whose hook gets no transcript_path (cloud threads) cannot prove a relay's origin; there the prompt hook's own
+// text counts, but only the harness's lead-in form (COORDINATOR_RELAY), never a bare relay, and only for a thread that holds no stamp or a lock.
+async function relayRebrief(session, prompt, cwd, model, transcript = '', blind = false) {
+  if (blind ? !COORDINATOR_RELAY.test(prompt) : !COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
   const origin = await projectsOrigin()
-  if (!coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
+  if (!blind && !coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
   const context = relayContext(prompt, transcript, origin)
   const text = unfix(stripTags([prompt, context].join('\n')))
   const wasLocked = existsSync(lockFile(session))
+  if (blind && !wasLocked) { // an unlocked thread only gets its stamp: a routine relay is never brief-checked or locked
+    const found = roleOf(text, read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))), file = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+    if (found && !read(file).trim()) writeFileSync(file, found.name)
+    return ''
+  }
   updateLock(session, await briefCheck(text, cwd, model, true))
   await countRelay(session)
   const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
@@ -2062,7 +2069,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (COORDINATOR_RELAY.test(prompt) && (existsSync(lockFile(session)) || (!(transcriptPath && existsSync(transcriptPath)) && !read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim()))) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '', !(transcriptPath && existsSync(transcriptPath)))
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
