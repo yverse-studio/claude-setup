@@ -1838,7 +1838,10 @@ export async function eventsStart(session, tool, response, cwd, transcriptPath =
   const t = () => read(spawnLog(session))
   const start = await startFromTranscript(session, t, cwd) // the brief check and lock first: a rejected brief gets no stamp (#876)
   await stampFromTranscript(session, t, cwd)
-  return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start].filter(Boolean).join('\n')
+  // #962/N1: the start receipt, start count and card refresh also ran only for a spawn the prompt hook saw; here the events row is that spawn.
+  const guard = await guardLine()
+  await deferStart({ session, brief: body, checkNow: start, modelNote: '', guard, ms: Math.round(performance.now()) })
+  return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start, guard].filter(Boolean).join('\n')
 }
 // A relay the prompt hook got joins the stand-in as a projects-app row, so a lock set from it can lift. Weaker than the M53 origin proof (a hook payload has no origin): it trusts the prompt as roleContext does.
 function relayIntoStandIn(session, prompt) {

@@ -54,6 +54,14 @@ test('list_events with the spawn row of this thread stamps the role, starts the 
   } finally { s.done() }
 })
 
+test('the events start also gives the start receipt line (the start count and card refresh run from the same path)', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    assert.match(s.events().stdout, /Guards in this session/)
+  } finally { s.done() }
+})
+
 test('a second answer never changes the stamp', () => {
   const s = session()
   try {
