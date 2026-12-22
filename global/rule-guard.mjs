@@ -1749,7 +1749,7 @@ async function relayRebrief(session, prompt, cwd, model, transcript = '', blind 
   const text = unfix(stripTags([prompt, context].join('\n')))
   const wasLocked = existsSync(lockFile(session))
   if (blind) { // only the stamp, never a lock lift: a routine relay is never brief-checked or locked; the Role line must open the note and the brief must pass briefCheck
-    const first = prompt.match(/<note>\s*([^\n]*)/)?.[1] ?? '', found = /^[*_`>\s-]*Role:/.test(first) && !wasLocked && !BAD_BRIEF.test(await briefCheck(text, cwd, model, true)) ? roleOf(first, read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))) : null
+    const first = prompt.match(/<note>\s*([^\n]*)/)?.[1] ?? '', found = /^[*_`\s-]*Role:/.test(first) && !wasLocked && !BAD_BRIEF.test(await briefCheck(text, cwd, model, true)) ? roleOf(first, read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))) : null
     const f = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
     if (found && !read(f).trim()) writeFileSync(f, found.name)
     return ''

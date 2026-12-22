@@ -69,3 +69,9 @@ test('a Role line that opens the note but whose brief fails briefCheck stamps no
   prompt(s, relay('Role: Reviewer · Kit: game · Size: L\nItem: gate PR 1'))
   assert.ok(!stampOf(s))
 })
+test('a note that is a quoted complete brief stamps nothing', () => {
+  const s = id(); clean(s)
+  const quoted = `Role: Reviewer · Kit: game · Size: S\n${BLOCKS}`.split('\n').map((l) => `> ${l}`).join('\n')
+  prompt(s, relay(`${quoted}\nFYI, kept for your records, not for you.`))
+  assert.ok(!stampOf(s))
+})
