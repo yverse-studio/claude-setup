@@ -46,6 +46,16 @@ export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
 }
 
+// Why a queue does not move: the account's build minutes, and every Worker whose newest build is open (one build runs at a time per account,
+// and a branch build of another project is not in this project's list). `latest` is the API's { builds: { <script id>: build } }.
+export function queueLines(limits, latest, workers) {
+  const at = limits?.build_minutes_refresh_on
+  const minutes = `[build-logs] account: build minutes used up: ${limits?.has_reached_build_minutes_limit ?? 'unknown'}${at ? `, refresh ${at}` : ''}`
+  const open = Object.entries(latest?.builds || {}).filter(([, b]) => b?.status && b.status !== 'stopped')
+  const lines = open.map(([id, b]) => `[build-logs] account: open build: ${(workers || []).find((w) => w.id === id)?.name || '?'} ${b.created_on} ${b.status} ${b.build_trigger_metadata?.branch || '?'}`)
+  return [minutes, ...lines].map(scrub)
+}
+
 // Branch names go into an API body, not a shell, but the Actions log is public: plain git ref characters only.
 export const validBranch = (b) => typeof b === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/.test(b) && !b.includes('..')
 // Never the production branch: a manual build of main would be a deploy outside the gate. The trigger builds the branch tip, so no commit is forwarded.
@@ -162,6 +172,13 @@ async function main() {
   const stuck = openBuilds(builds)
   console.log(`[build-logs] ${stuck.length} of ${builds.length} builds are older than ${STUCK_MINUTES} min and not stopped`)
   for (const line of recentLines(stuck)) console.log(line.replace('recent:', 'stuck:'))
+  if (openBuilds(builds, Date.now(), 0).length) {
+    // reads only; a refusal here must not hide the log below
+    const read = (path) => cf(path).then((r) => r.json?.result, (e) => { console.log(`[build-logs] account: ${redact(e.message)}`); return null })
+    const limits = await read('/builds/account/limits')
+    const latest = await read(`/builds/builds/latest?external_script_ids=${workers.map((w) => w.id).join(',')}`)
+    for (const line of queueLines(limits, latest, workers)) console.log(line)
+  }
   if (process.env.CANCEL === 'true') {
     for (const b of stuck) {
       const r = await cf(`/builds/builds/${b.build_uuid}/cancel`, 'PUT').then(() => 'cancelled', (e) => `failed: ${redact(e.message)}`)
