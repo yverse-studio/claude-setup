@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass } from './build-logs.mjs'
+import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass, queueLines, accountLines, anyOpen, idGroups } from './build-logs.mjs'
 
 test('logLines keeps the tail and reads [time, text] pairs and plain strings', () => {
   const json = { result: { lines: [['t1', 'one'], ['t2', 'two'], 'three'] } }
@@ -164,4 +164,48 @@ test('triggerFix sets the registered command on the own trigger of one non-produ
   assert.throws(() => triggerFix(t({ deploy_command: 'npx wrangler deploy' }), 'npm run build', 'claude/x'), /preview command/)
   for (const bad of ['rm -rf $(curl x)', 'a; b', 'a `b`', 'a\nb', '', undefined, 5]) assert.throws(() => triggerFix(t(), bad, 'claude/x'), /plain command/)
   assert.throws(() => triggerFix({}, 'npm run build', 'claude/x'), /no trigger/)
+})
+
+const workers = [{ id: 'a1', name: 'site' }, { id: 'b2', name: 'game' }, { id: 'c3', name: 'hidden-shop' }]
+const registered = (n) => n !== 'hidden-shop'
+const open = (branch) => ({ status: 'running', created_on: '2026-12-22T10:00:00Z', build_trigger_metadata: { branch } })
+
+test('queueLines names used-up minutes and every open build of the account, also of another project', () => {
+  assert.deepEqual(queueLines({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2027-01-01T00:00:00Z' }, { a1: { status: 'stopped' }, b2: open('claude/x') }, workers, registered), [
+    '[build-logs] account: build minutes used up: true, refresh 2027-01-01T00:00:00Z',
+    '[build-logs] account: open build: game 2026-12-22T10:00:00Z running claude/x',
+  ])
+})
+
+test('queueLines never names an unregistered Worker or its branch, and scrubs a branch name (the Actions log is public)', () => {
+  const lines = queueLines({}, { c3: open('claude/secret-launch'), zz: open('claude/gone'), b2: open('ghp_abc123') }, workers, registered)
+  assert.doesNotMatch(lines.join('\n'), /hidden-shop|secret-launch|gone|c3|zz|ghp_abc123/)
+  assert.equal(lines.filter((l) => l === '[build-logs] account: open build: another Worker 2026-12-22T10:00:00Z running').length, 2)
+})
+
+test('accountLines reads both answers with GET only', async () => {
+  const calls = []
+  const cf = async (...args) => { calls.push(args); return { json: { result: args[0].includes('limits') ? { has_reached_build_minutes_limit: false } : { builds: { a1: open('main') } } } } }
+  assert.deepEqual(await accountLines(cf, workers, registered), ['[build-logs] account: build minutes used up: false', '[build-logs] account: open build: site 2026-12-22T10:00:00Z running main'])
+  assert.deepEqual(calls, [['/builds/account/limits'], ['/builds/builds/latest?external_script_ids=a1,b2,c3']])
+})
+
+test('accountLines: a refused read is one scrubbed line and no throw, an empty answer says unknown', async () => {
+  const refuse = async () => { throw new Error('403 token=abc123secret') }
+  assert.deepEqual(await accountLines(refuse, workers, registered), [
+    '[build-logs] account: 403 token=***', '[build-logs] account: 403 token=***',
+    '[build-logs] account: build minutes used up: unknown', '[build-logs] account: open builds unknown',
+  ])
+  assert.deepEqual(await accountLines(async () => ({ json: { result: null } }), workers, registered), ['[build-logs] account: build minutes used up: unknown', '[build-logs] account: open builds unknown'])
+})
+
+test('anyOpen sees a reported branch build that the list does not show, however new it is', () => {
+  assert.equal(anyOpen([{ status: 'queued', created_on: new Date().toISOString() }, { status: 'stopped' }]), true)
+  assert.equal(anyOpen([{ status: 'stopped' }]), false)
+})
+
+test('idGroups asks for at most 20 Workers per call and leaves none out', () => {
+  const groups = idGroups(Array.from({ length: 45 }, (_, i) => ({ id: `w${i}` })))
+  assert.deepEqual(groups.map((g) => g.split(',').length), [20, 20, 5])
+  assert.equal(new Set(groups.join(',').split(',')).size, 45)
 })

@@ -46,6 +46,40 @@ export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
 }
 
+// The reported build counts too: a branch build (BUILD_ID, BUILD_BRANCH) can be missing from the Worker's list.
+export const anyOpen = (builds) => builds.some((b) => b && b.status !== 'stopped')
+// `latest` takes at most 20 script ids per call.
+export const idGroups = (workers, size = 20) => Array.from({ length: Math.ceil(workers.length / size) }, (_, i) => workers.slice(i * size, (i + 1) * size).map((w) => w.id).join(','))
+
+// Why a queue does not move: the account's build minutes, and every Worker whose newest build is open (one build runs at a time per account,
+// and a branch build of another project is not in this project's list). `latest` maps script ids to builds, null when a read gave none.
+// The Actions log is public: only a registered project (projects/<name>.json) is named, any other Worker and its branch stay unnamed.
+export function queueLines(limits, latest, workers, registered) {
+  const at = limits?.build_minutes_refresh_on
+  const minutes = `[build-logs] account: build minutes used up: ${limits?.has_reached_build_minutes_limit ?? 'unknown'}${at ? `, refresh ${at}` : ''}`
+  if (!latest) return [scrub(minutes), '[build-logs] account: open builds unknown']
+  const open = Object.entries(latest).filter(([, b]) => b?.status && b.status !== 'stopped')
+  const lines = open.map(([id, b]) => {
+    const name = workers.find((w) => w.id === id)?.name
+    const known = !!name && registered(name)
+    return `[build-logs] account: open build: ${known ? name : 'another Worker'} ${b.created_on} ${b.status}${known ? ` ${b.build_trigger_metadata?.branch || '?'}` : ''}`
+  })
+  return [minutes, ...lines].map(scrub)
+}
+
+// Reads the two answers for queueLines. A refused read is one line, never a throw: the build log still has to follow.
+export async function accountLines(cf, workers, registered) {
+  const refused = []
+  const read = (path) => cf(path).then((r) => r.json?.result, (e) => { refused.push(scrub(`[build-logs] account: ${redact(e.message)}`)); return null })
+  const limits = await read('/builds/account/limits')
+  let latest = {}
+  for (const ids of idGroups(workers)) {
+    const builds = (await read(`/builds/builds/latest?external_script_ids=${ids}`))?.builds
+    latest = builds && latest ? { ...latest, ...builds } : null // one missing group: the list is not complete, so it is unknown
+  }
+  return [...refused, ...queueLines(limits, latest, workers, registered)]
+}
+
 // Branch names go into an API body, not a shell, but the Actions log is public: plain git ref characters only.
 export const validBranch = (b) => typeof b === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/.test(b) && !b.includes('..')
 // Never the production branch: a manual build of main would be a deploy outside the gate. The trigger builds the branch tip, so no commit is forwarded.
@@ -162,6 +196,9 @@ async function main() {
   const stuck = openBuilds(builds)
   console.log(`[build-logs] ${stuck.length} of ${builds.length} builds are older than ${STUCK_MINUTES} min and not stopped`)
   for (const line of recentLines(stuck)) console.log(line.replace('recent:', 'stuck:'))
+  if (anyOpen([build, ...builds])) {
+    for (const line of await accountLines(cf, workers, (n) => validName(n) && existsSync(`projects/${n}.json`))) console.log(line)
+  }
   if (process.env.CANCEL === 'true') {
     for (const b of stuck) {
       const r = await cf(`/builds/builds/${b.build_uuid}/cancel`, 'PUT').then(() => 'cancelled', (e) => `failed: ${redact(e.message)}`)
