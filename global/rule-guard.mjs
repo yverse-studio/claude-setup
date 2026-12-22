@@ -1871,9 +1871,12 @@ const LOCK_OLD_CLOSING = 'Send the reason and the corrected Role, Kit and Size t
 const lockReasons = (check) => /^Brief check\b/.test(check) ? [...String(check).matchAll(/\((\d+)\) (.*?)(?= \(\d+\) |\. Do no work)/g)].map((m) => m[2].trim()) : []
 // After the third relay the lock holds the card note, which is the one instruction (#712 gate, O2).
 const closingFor = (t) => (!sameThread(t) ? LOCK_OLD_CLOSING : t.includes('request_decision') ? '' : LOCK_CLOSING)
+// Without a transcript a relay's origin cannot be proven, so no relay lifts a lock here (PR 975 gate round 2): the only way out is a new thread with the corrected brief.
+const NO_TRANSCRIPT_LOCK = 'This thread has no transcript on disk, so no relay can lift this lock and waiting does not help. Send the lines above to the coordinator (message_coordinator): it must start a new thread with the corrected brief.'
 export function lockBlock(tool, session) {
   const f = session ? lockFile(session) : ''
   if (!f || !existsSync(f) || LOCK_FREE.test(tool)) return null
+  if (existsSync(spawnLog(session))) return `rule-guard: this thread's brief breaks the team rules, so it does no work (docs/TEAMS.md, Coordinator or thread): ${lockText(read(f))}\n${NO_TRANSCRIPT_LOCK}`
   return `rule-guard: this thread's brief breaks the team rules, so it does no work (docs/TEAMS.md, Coordinator or thread): ${lockText(read(f))}${closingFor(read(f)) ? `\n${closingFor(read(f))}` : ''}`
 }
 // docs/hands-off.md: a role never writes the files another role owns.
@@ -2116,6 +2119,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
+          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) && noTranscript(transcriptPath)) relayNote = `rule-guard: ${NO_TRANSCRIPT_LOCK}`
           else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '') // no transcript: the relay's origin cannot be proven, so it never lifts a lock or sets a role (laptop gate on PR 975, round 1)
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)

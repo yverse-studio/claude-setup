@@ -23,7 +23,7 @@ const session = (fixedId, extraEnv = {}) => {
   const read = (k) => (existsSync(mark(k)) ? readFileSync(mark(k), 'utf8') : null)
   const events = (page = PAGE, tool = 'mcp__claude-code-remote__list_events') => run('events', { hook_event_name: 'PostToolUse', tool_name: tool, tool_input: { session_id: 'session_x', kinds: ['user'], limit: 100 }, tool_response: [{ type: 'text', text: JSON.stringify(page) }] })
   const done = () => { for (const k of marks) rmSync(mark(k), { force: true }); rmSync(join(tmpdir(), `claude-setup-spawnlog-${id.replace(/\W/g, "")}.jsonl`), { force: true }) }
-  return { id, run, read, events, done }
+  return { id, run, read, events, done, mark }
 }
 const withPage = (edit) => { const p = structuredClone(PAGE); edit(p.ccr.data[0].user.internal_anthropic_catchall); return p }
 
@@ -71,6 +71,18 @@ test('the events start writes the start count (brief-log) for an accepted brief 
     assert.ok(byId('01234567-89ab-4def-8123-456789abcde2'), 'refused brief is counted')
     assert.equal(byId('01234567-89ab-4def-8123-456789abcde2').outcome, 'refused')
   } finally { good.done(); bad.done(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the pre hook reads the spawn row when the events hook was cut off before the stamp', () => {
+  const s = session()
+  try {
+    s.run('prompt', { prompt: WAKE })
+    s.events()
+    rmSync(s.mark('role'), { force: true }) // cut off after the spawn row was written
+    rmSync(s.mark('start'), { force: true })
+    assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0)
+    assert.equal(s.read('role'), 'Reviewer', 'stamped from the spawn row')
+  } finally { s.done() }
 })
 
 test('a second answer never changes the stamp', () => {
@@ -150,8 +162,14 @@ test('a rejected brief that names Reviewer locks with an empty stamp, and a rela
     assert.equal(s.read('role'), '', 'locked: the stamp is empty, never Reviewer')
     assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 2)
     s.run('prompt', { prompt: RELAY })
-    assert.equal(s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 2, 'still locked')
+    const locked = s.run('pre', { tool_name: 'Bash', tool_input: { command: 'ls' } })
+    assert.equal(locked.status, 2, 'still locked')
     assert.equal(s.read('role'), '', 'no role from an unproven relay')
+    const said = `${locked.stdout}${locked.stderr}`
+    assert.match(said, /no relay can lift this lock/, 'the lock text says no relay frees this thread')
+    assert.match(said, /start a new thread with the corrected brief/)
+    assert.doesNotMatch(said, /No new thread/, 'the old closing words are gone')
+    assert.match(s.run('prompt', { prompt: RELAY }).stdout, /no relay can lift this lock/, 'a relay to the locked thread gets the same answer')
   } finally { s.done() }
 })
 test('with the stand-in, the first reply is not refused for tool rows it cannot have', () => {
