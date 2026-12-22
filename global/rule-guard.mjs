@@ -451,14 +451,22 @@ async function itemContext(brief, cwd, session) {
 // The model this session runs on: the newest assistant entry's `message.model` in the transcript (the
 // harness writes it on every reply; a tool input's `model` is not it), else the env the app sets.
 // Unknown is null, and nothing is checked.
+let smKey, smVal
 export function sessionModel(transcript = '', env = process.env) {
   let model = null
-  for (const line of String(transcript).split('\n')) {
-    if (!line.includes('"assistant"')) continue
-    try { const e = JSON.parse(line); if (e.type === 'assistant' && typeof e.message?.model === 'string') model = e.message.model } catch { /* a cut line */ }
+  if (transcript && transcript === smKey) model = smVal
+  else {
+    for (const line of String(transcript).split('\n')) {
+      if (!line.includes('"assistant"')) continue
+      try { const e = JSON.parse(line); if (e.type === 'assistant' && typeof e.message?.model === 'string') model = e.message.model } catch { /* a cut line */ }
+    }
+    smKey = transcript; smVal = model
   }
   return model ?? env.ANTHROPIC_MODEL ?? null
 }
+// The session's first user row (the spawn), found without splitting the file into lines.
+const lineAt = (t, i) => [t.lastIndexOf('\n', i) + 1, t.indexOf('\n', i) < 0 ? t.length : t.indexOf('\n', i)] // start and end of the line holding index i
+const firstUser = (t) => { const i = t.indexOf('"type":"user"'); return i < 0 ? '' : t.slice(...lineAt(t, i)) }
 // The model of this session: the transcript's newest reply, else the one SessionStart wrote (the prompt and the tool-call path use this one).
 export const knownModel = (session, transcript) => sessionModel(transcript) ?? (read(join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)).trim() || null)
 // Gate roles grade work and need the gate rules (yskills 2026-11-04: "if you don't even get the gate right").
@@ -641,7 +649,7 @@ export function unresolved(transcript) {
 // closes it itself (plan.mjs), so the plan does not wait for someone to remember. A missing plan file or item, or no `Done:`, checks nothing.
 export function planItemOpen(tool, input, session, transcript, cwd = process.cwd(), env = process.env) {
   if (tool !== 'mcp__hearthbot__post_message' || !session || !DONE.test(String(input?.text ?? ''))) return null
-  const t = transcript(), ref = itemRef(spawnPrompt('', t.split('\n').find((l) => /"type":"user"/.test(l)) ?? ''))
+  const t = transcript(), ref = itemRef(spawnPrompt('', firstUser(t)))
   const once = join(tmpdir(), `claude-setup-plan-${String(session).replace(/\W/g, '')}`)
   if (!ref || existsSync(once)) return null
   let it
@@ -1094,7 +1102,9 @@ export function threadReceipt(role, brief, transcript, rules, status = { loaded:
 // #875: the first-reply phase ends with ANY delivered reply (the receipt is a note now, no longer forced), so the real-work checks never run on a second reply.
 const receiptSent = (transcript) => toolCalls(transcript).some((c) => c.name === 'mcp__hearthbot__post_message' && c.result && !/rule-guard:|hook error/i.test(c.result))
 
+let tcKey, tcVal // the last transcript read and its calls: a gate call runs its checks twice and 175 MB is parsed once (#976)
 export function toolCalls(transcript) {
+  if (transcript === tcKey && tcVal) return tcVal
   const calls = []
   const byId = new Map()
   for (const line of transcript.split('\n')) {
@@ -1111,6 +1121,7 @@ export function toolCalls(transcript) {
       }
     } catch { continue } // a line that is not JSON
   }
+  tcKey = transcript; tcVal = calls
   return calls
 }
 
@@ -1766,8 +1777,7 @@ async function stampFromTranscript(session, transcript, cwd) {
   if (!session || read(stamp).trim() || existsSync(lockFile(session))) return
   const t = transcript()
   if (!/reason=\\?"spawn/.test(t)) return
-  const firstUser = t.split('\n').find((l) => /"type":"user"/.test(l)) ?? '' // the spawn is the session's own first user entry, never a later row
-  const sources = [...coordinatorRelays(t, await projectsOrigin()).reverse(), spawnPrompt('', firstUser)].filter(Boolean)
+  const sources = [...coordinatorRelays(t, await projectsOrigin()).reverse(), spawnPrompt('', firstUser(t))].filter(Boolean) // the spawn is the session's own first user entry, never a later row
   const role = roleOf(withoutOlderStamps(sources.map(stripTags)).join('\n'), read(join(setupRoot(cwd), 'docs', 'TEAMS.md')))
   if (role) writeFileSync(stamp, role.name)
 }
@@ -1775,13 +1785,14 @@ async function stampFromTranscript(session, transcript, cwd) {
 // and no finished matched call gets its brief check and role card at its first matched call.
 export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
 const startMark = (session) => join(tmpdir(), `claude-setup-start-${String(session).replace(/\W/g, '')}`)
+const hookCard = (t) => { for (let i = t.indexOf('rule-guard: you are the '); i >= 0; i = t.indexOf('rule-guard: you are the ', i + 1)) if (t.slice(...lineAt(t, i)).includes('"attachment"')) return true; return false }
 async function startFromTranscript(session, transcript, cwd) {
   const again = join(tmpdir(), `claude-setup-card-${String(session).replace(/\W/g, '')}`)
   if (!session || existsSync(lockFile(session)) || existsSync(again)) return ''
-  const t = transcript(), brief = spawnPrompt('', t.split('\n').find((l) => /"type":"user"/.test(l)) ?? '')
+  const t = transcript(), brief = spawnPrompt('', firstUser(t))
   // #728: a cancelled prompt hook may have left the start mark and the role stamp without the card (live 2026-11-22: 2 of 2 starts hit the 5 s limit). The card is
   // sent at the next matching tool call, once, unless the transcript shows it arrived; a thread that already worked still gets it, the brief check only before work.
-  if (!brief || t.split('\n').some((l) => l.includes('"attachment"') && l.includes('rule-guard: you are the '))) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
+  if (!brief || hookCard(t)) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
   // Director plan, PR 887 round 4: the transcript cannot tell "already worked" from "was refused, then read a file", so a pending mark decides: it is written before the check
   // and removed after the lock is set; a crash or a killed hook leaves it, and the retry checks the brief again. A thread that already worked (new container, no temp files) keeps going.
   const pending = join(tmpdir(), `claude-setup-startpending-${String(session).replace(/\W/g, '')}`)
@@ -1843,12 +1854,6 @@ export async function eventsStart(session, tool, response, cwd, transcriptPath =
   await deferStart({ session, brief: body, checkNow: start, modelNote: '', guard, ms: Math.round(performance.now()) })
   return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start, guard].filter(Boolean).join('\n')
 }
-// A relay the prompt hook got joins the stand-in as a projects-app row, so a lock set from it can lift. Weaker than the M53 origin proof (a hook payload has no origin): it trusts the prompt as roleContext does.
-function relayIntoStandIn(session, prompt) {
-  if (!session || !existsSync(spawnLog(session))) return ''
-  appendFileSync(spawnLog(session), `${JSON.stringify({ type: 'user', source: 'prompt', origin: { kind: 'task-notification', subkind: 'projects-relay' }, message: { role: 'user', content: prompt } })}\n`)
-  return read(spawnLog(session))
-}
 function noTranscriptNote(session, prompt, transcriptPath) {
   if (!session || !noTranscript(transcriptPath)) return ''
   const thread = promptThread(prompt)
@@ -1889,18 +1894,30 @@ export function handsOff(tool, input = {}, role = '', root = '') {
 // `counter` is the loaded gate-rounds module.
 const humanAfter = (transcript, ref, counter) => {
   const id = String(ref).match(/cmsg_\w+/)?.[0]
-  const rows = transcript.split('\n').map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
-  const at = rows.findIndex((r) => id && JSON.stringify(r.message?.content ?? '').includes(id))
+  if (!id) return false
+  // A transcript can be 170 MB: no split, no full parse. Only the lines that name the card are parsed, then only the later lines that carry a human origin (found by indexOf).
+  const parse = (l) => { try { return JSON.parse(l) } catch { return null } }
+  let at = -1
+  for (let i = transcript.indexOf(id); i >= 0 && at < 0; i = transcript.indexOf(id, i + 1)) {
+    const [a, b] = lineAt(transcript, i)
+    if (JSON.stringify(parse(transcript.slice(a, b))?.message?.content ?? '').includes(id)) at = b
+    else i = b
+  }
   // Finding 3: the principal tag counts only as the message the wake wraps (the wrapper opens the row, then project and thread tags), never
-  // as text quoted inside a relay, a cited message or a tool result.
-  const text = (r) => typeof r.message?.content === 'string' ? r.message.content : (Array.isArray(r.message?.content) ? r.message.content.map((c) => (c?.type === 'text' ? c.text ?? '' : '')).join('\n') : '')
+  // as text quoted inside a relay, a cited message or a tool result. A queued tap is an attachment row (text: attachment.prompt).
+  const text = (r) => { const c = r.type === 'attachment' ? r.attachment?.prompt : r.message?.content; return typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x?.type === 'text' ? x.text ?? '' : '')).join('\n') : '') }
   const WAKE = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")/
   // The app writes one decision_id note and one option_index note per tap, after the wake's closing project tag (#517: nothing typed in the message counts). The notes are counted, not searched for: a label or question that
   // carried a raw note (if the app ever stopped escaping `<`) would add a second one and the row would count for nothing (gate 515, finding 1).
   const trailer = (r) => { const t = text(r), m = t.lastIndexOf('</message>'), p = t.indexOf('</project>', m), w = t.indexOf('</wake>', p); return p < 0 || w < 0 ? '' : t.slice(p, w) } // the first closing project tag after the last closing message tag up to the wake's closing tag (nothing typed in a message reaches it); without those two, nothing counts
   const notes = (r, key) => [...trailer(r).matchAll(new RegExp(`<system-note>${key}=([^<]*)</system-note>`, 'g'))].map((m) => m[1])
   const answer = (r) => counter.fromHuman(r) && !(Array.isArray(r.message?.content) && r.message.content.some((c) => c?.type === 'tool_result')) && WAKE.test(text(r)) && notes(r, 'decision_id').length === 1 && notes(r, 'decision_id')[0] === id && notes(r, 'option_index').length === 1 && notes(r, 'option_index')[0] === '0'
-  return at >= 0 && rows.slice(at + 1).some(answer)
+  for (let i = at < 0 ? -1 : transcript.indexOf('"human"', at); i >= 0; i = transcript.indexOf('"human"', i + 1)) {
+    const [a, b] = lineAt(transcript, i), r = parse(transcript.slice(a, b))
+    if (r && answer(r)) return true
+    i = b
+  }
+  return false
 }
 // A cached cloud image can lack the counter (its pasted setup predates it) and its start hook, the old team-guard, never fetches it
 // (each session restarts from the cache): the first call that needs it installs it with the refresh that now sits in this dir (2026-11-12).
@@ -2099,7 +2116,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || (noTranscript(transcriptPath) && BARE_RELAY.test(prompt)))) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : relayIntoStandIn(session, prompt))
+          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '') // no transcript: the relay's origin cannot be proven, so it never lifts a lock or sets a role (laptop gate on PR 975, round 1)
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
@@ -2125,7 +2142,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (!['pre', 'pre-safety', 'pre-form'].includes(mode)) return
         const doSafety = mode !== 'pre-form', doForm = mode !== 'pre-safety'
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
-        const transcript = () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : session ? read(spawnLog(session)) : '') // no transcript on disk: the spawn row list_events gave (eventsStart)
+        let tr // read once per process: a 175 MB file is 1 s a read
+        const transcript = () => (tr ??= transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : session ? read(spawnLog(session)) : '') // no transcript on disk: the spawn row list_events gave (eventsStart)
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }

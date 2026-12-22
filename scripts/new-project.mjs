@@ -43,7 +43,7 @@ export function projectFromBranch(branch, readJson) {
   const registered = readJson(`projects/${name}.json`)
   if (registered) return projectConfig(name, registered)
   const { d1, org, kind } = readJson(`incoming/projects/${name}.json`) || {}
-  return projectConfig(name, { d1, org, kind })
+  return projectConfig(name, { d1: kind === 'game' ? false : d1, org, kind }) // a pushed branch never opts a game into a database
 }
 
 // A branch name from GitHub, checked before it reaches Cloudflare.
@@ -59,7 +59,7 @@ export const ORG = 'yverse-studio'
 // shares the Worker's name. Build commands are the day-zero site's unless the json names its own.
 export function projectConfig(name, cfg = {}) {
   const kind = ['game', 'repo'].includes(cfg.kind) ? cfg.kind : 'site'
-  const d1 = kind === 'site' && cfg.d1 !== false // a game is static: no database
+  const d1 = kind === 'site' ? cfg.d1 !== false : kind === 'game' && cfg.d1 === true // a game is static unless the reviewed registry says "d1": true
   const defaults = buildCommands(d1)
   return {
     name: cfg.name || name,
@@ -97,10 +97,11 @@ export function wranglerConfig({ name, d1, liveId, previewId, kind }) {
     observability: { enabled: true },
     previews: {},
   }
-  if (kind === 'game') return { ...base, assets: { directory: './dist', binding: 'ASSETS', run_worker_first: ['/api/*'] } }
+  const game = { ...base, assets: { directory: './dist', binding: 'ASSETS', run_worker_first: ['/api/*'] } }
+  if (kind === 'game' && !d1) return game
   if (!d1) return base
   return {
-    ...base,
+    ...(kind === 'game' ? game : base),
     d1_databases: [{ binding: 'DB', database_name: name, migrations_dir: 'migrations', database_id: liveId, preview_database_id: previewId }],
     previews: { d1_databases: [{ binding: 'DB', database_name: `${name}-preview`, migrations_dir: 'migrations', database_id: previewId }] },
   }
@@ -372,21 +373,28 @@ export async function connectRepo(cf, { repo, org, name, tries = CONNECT_TRIES, 
 // An existing Worker keeps its triggers, so a changed "build" in projects/<name>.json never reached
 // them (anime-filter, 2026-11-30). Each trigger whose build command differs is patched; the
 // preview trigger is the one whose deploy command is a preview/versions upload, the other is production.
-export async function syncBuildCommands(cf, tag, commands, config = {}) {
+export async function syncBuildCommands(cf, tag, commands, config = {}, { deploy = false } = {}) {
   // The preview (branch) build settings live in the Worker's own build configuration, not in a trigger.
-  const wantPrev = commands.previews.build_command
-  if (config.previews_base_config && wantPrev && config.previews_base_config.build_command !== wantPrev) {
-    const patched = await cf(`/builds/workers/${tag}`, { method: 'PATCH', body: { previews_base_config: { ...config.previews_base_config, build_command: wantPrev } } })
-    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the preview build command: ${errorsOf(patched)}`)
-    log('builds', `preview build command updated to "${wantPrev}"`)
+  // `deploy` (a game with D1, whose npm scripts apply the migrations) syncs the deploy commands too; every other project keeps its own.
+  const base = config.previews_base_config
+  const prevChange = {}
+  if (base && commands.previews.build_command && base.build_command !== commands.previews.build_command) prevChange.build_command = commands.previews.build_command
+  if (deploy && base && commands.previews.deploy_command && base.deploy_command !== commands.previews.deploy_command) prevChange.deploy_command = commands.previews.deploy_command
+  if (Object.keys(prevChange).length) {
+    const patched = await cf(`/builds/workers/${tag}`, { method: 'PATCH', body: { previews_base_config: { ...base, ...prevChange } } })
+    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the preview build settings: ${errorsOf(patched)}`)
+    log('builds', `preview settings updated: ${JSON.stringify(prevChange)}`)
   }
   const listed = await cf(`/builds/workers/${tag}/triggers`)
   for (const t of listed.json?.result || []) {
     const want = /wrangler (preview|versions upload)|deploy:preview/.test(t.deploy_command || '') ? commands.previews : commands.production
-    if (!want.build_command || t.build_command === want.build_command) continue
-    const patched = await cf(`/builds/triggers/${t.trigger_uuid}`, { method: 'PATCH', body: { build_command: want.build_command } })
-    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the build command of trigger ${t.trigger_name || '?'}: ${errorsOf(patched)}`)
-    log('builds', `trigger ${t.trigger_name || '?'}: build command updated to "${want.build_command}"`)
+    const change = {}
+    if (want.build_command && t.build_command !== want.build_command) change.build_command = want.build_command
+    if (deploy && want.deploy_command && t.deploy_command !== want.deploy_command) change.deploy_command = want.deploy_command
+    if (!Object.keys(change).length) continue
+    const patched = await cf(`/builds/triggers/${t.trigger_uuid}`, { method: 'PATCH', body: change })
+    if (!patched.ok || patched.json?.success === false) throw new Error(`Cloudflare did not update the build settings of trigger ${t.trigger_name || '?'}: ${errorsOf(patched)}`)
+    log('builds', `trigger ${t.trigger_name || '?'}: updated ${JSON.stringify(change)}`)
   }
   // What the settings say after the sync (commands only, never ids or tokens), so a run's log shows why a branch build runs what it runs.
   try {
@@ -396,9 +404,9 @@ export async function syncBuildCommands(cf, tag, commands, config = {}) {
   } catch (err) { log('builds', `could not read the settings back: ${redact(err.message)}`) }
 }
 
-export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1) }) {
+export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1), syncDeploy = false }) {
   const existing = await cf(`/builds/workers/${tag}`)
-  if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands, existing.json.result); return existing.json.result }
+  if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands, existing.json.result, { deploy: syncDeploy }); return existing.json.result }
   const created = await cf('/builds/workers', {
     method: 'POST',
     body: {
@@ -547,11 +555,17 @@ async function repoOnly(gh, { org, name, repo, branch, token }) {
   console.log(JSON.stringify({ repo: repo.html_url, kind: 'repo' }, null, 2))
 }
 
+// A dispatch by NAME: the registry on main wins; without it the workflow inputs count, and an unregistered game never gets a database.
+export function projectFromEnv(name, vars, readJson) {
+  const kind = vars.KIND || undefined
+  return projectConfig(name, readJson(`projects/${name}.json`) || { d1: kind === 'game' ? false : vars.D1 !== 'false', org: vars.ORG || undefined, kind })
+}
+
 export async function main() {
   const readJson = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null)
   const registered = Boolean(validName(process.env.NAME || '') && readJson(`projects/${process.env.NAME}.json`))
   const project = process.env.NAME
-    ? projectConfig(process.env.NAME, readJson(`projects/${process.env.NAME}.json`) || { d1: env('D1', false) !== 'false', org: env('ORG', false), kind: env('KIND', false) })
+    ? projectFromEnv(process.env.NAME, process.env, readJson)
     : projectFromBranch(process.env.PROJECT_BRANCH, readJson)
   if (!project) throw new Error('NAME is not set and the branch is not new/<name>')
   const { name, d1, kind, org, repo: repoName, existing, commands, secret, kv } = project
@@ -590,6 +604,9 @@ export async function main() {
   // A same-name Worker is adopted on a re-run for a repo this workflow made, or when it is tagged or pinned (workerIsOurs).
   // Token-free re-runs adopt only a Worker proven ours: the WORKER_TAG, or the id the registry pins.
   const adopt = tokenFree ? !existing : Boolean(found.ok) && !existing
+
+  // The Worker proof comes first: a name that is not ours stops the run before any database, KV or push exists.
+  const worker = await ensureWorker(cf, name, randomBytes(32).toString('base64url'), { adopt, provenOnly: tokenFree, pinnedId: project.worker })
   const liveId = d1 ? await ensureD1(cf, name) : undefined
   const previewId = d1 ? await ensureD1(cf, `${name}-preview`) : undefined
   const kvIds = {}
@@ -608,10 +625,9 @@ export async function main() {
     log('repo', 'has commits, nothing pushed')
   }
 
-  const worker = await ensureWorker(cf, name, randomBytes(32).toString('base64url'), { adopt, provenOnly: tokenFree, pinnedId: project.worker })
   const buildTokenUuid = await pickBuildToken(cf, process.env.BUILD_TOKEN_NAME, process.env.CLOUDFLARE_BUILD_TOKEN)
   const git = await connectRepo(cf, { repo, org, name: repoName })
-  await ensureBuilds(cf, { tag: worker.id, git, org, name: repoName, branch, d1, buildTokenUuid, commands })
+  await ensureBuilds(cf, { tag: worker.id, git, org, name: repoName, branch, d1, buildTokenUuid, commands, syncDeploy: kind === 'game' && d1 })
   const build = await firstBuild(cf, worker.id, name, branch)
   if (build.status === 'success' && secret) await ensureSecret(cf, name, 'BETTER_AUTH_SECRET', randomBytes(32).toString('base64url'))
 
