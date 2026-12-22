@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectFromBranch, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
+import { projectFromBranch, projectConfig, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
 
 test('names are workers.dev safe', () => {
   assert.ok(validName('duo-test'))
@@ -283,6 +283,7 @@ async function tokenFreeRun(name, workerHit) {
   globalThis.fetch = async (url, init) => {
     calls.push(`${init?.method || 'GET'} ${url}`)
     if (String(url).includes('/workers/workers?')) return new Response(JSON.stringify({ result: workerHit ? [workerHit] : [] }), { status: 200 })
+    if (String(url).includes('/d1/database')) return new Response(JSON.stringify({ result: init?.method === 'POST' ? { uuid: 'd1-fake' } : [] }), { status: 200 })
     return new Response('{"result":null}', { status: 500 })
   }
   try {
@@ -377,4 +378,18 @@ test('a failing read-back after the sync does not fail the run', async () => {
   let n = 0
   const { cf } = fakeCf(() => { n += 1; if (n > 1) throw new Error('Cloudflare GET: 503'); return { ok: true, status: 200, json: { success: true, result: [] }, text: '' } })
   await syncBuildCommands(cf, 't', { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }, {})
+})
+
+test('a game keeps a database only when the reviewed registry says d1 true', () => {
+  const on = projectConfig('blob', { kind: 'game', d1: true })
+  assert.deepEqual([on.kind, on.d1, on.secret], ['game', true, false])
+  assert.deepEqual([on.commands.production.deploy_command, on.commands.previews.deploy_command], ['npm run deploy', 'npm run deploy:preview'])
+  assert.equal(projectConfig('blob', { kind: 'game' }).d1, false)
+  assert.equal(projectConfig('blob', { kind: 'game', d1: false }).d1, false)
+  const c = wranglerConfig({ name: 'blob', d1: true, liveId: 'live', previewId: 'prev', kind: 'game' })
+  assert.equal(c.assets.binding, 'ASSETS')
+  assert.equal(c.d1_databases[0].database_id, 'live')
+  assert.equal(c.previews.d1_databases[0].database_id, 'prev')
+  const fromMain = projectFromBranch('new/blob', (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null))
+  assert.equal(fromMain.d1, true)
 })

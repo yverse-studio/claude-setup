@@ -43,7 +43,7 @@ export function projectFromBranch(branch, readJson) {
   const registered = readJson(`projects/${name}.json`)
   if (registered) return projectConfig(name, registered)
   const { d1, org, kind } = readJson(`incoming/projects/${name}.json`) || {}
-  return projectConfig(name, { d1, org, kind })
+  return projectConfig(name, { d1: kind === 'game' ? false : d1, org, kind }) // a pushed branch never opts a game into a database
 }
 
 // A branch name from GitHub, checked before it reaches Cloudflare.
@@ -59,7 +59,7 @@ export const ORG = 'yverse-studio'
 // shares the Worker's name. Build commands are the day-zero site's unless the json names its own.
 export function projectConfig(name, cfg = {}) {
   const kind = ['game', 'repo'].includes(cfg.kind) ? cfg.kind : 'site'
-  const d1 = kind === 'site' && cfg.d1 !== false // a game is static: no database
+  const d1 = kind === 'site' ? cfg.d1 !== false : kind === 'game' && cfg.d1 === true // a game is static unless the reviewed registry says "d1": true
   const defaults = buildCommands(d1)
   return {
     name: cfg.name || name,
@@ -97,10 +97,11 @@ export function wranglerConfig({ name, d1, liveId, previewId, kind }) {
     observability: { enabled: true },
     previews: {},
   }
-  if (kind === 'game') return { ...base, assets: { directory: './dist', binding: 'ASSETS', run_worker_first: ['/api/*'] } }
+  const game = { ...base, assets: { directory: './dist', binding: 'ASSETS', run_worker_first: ['/api/*'] } }
+  if (kind === 'game' && !d1) return game
   if (!d1) return base
   return {
-    ...base,
+    ...(kind === 'game' ? game : base),
     d1_databases: [{ binding: 'DB', database_name: name, migrations_dir: 'migrations', database_id: liveId, preview_database_id: previewId }],
     previews: { d1_databases: [{ binding: 'DB', database_name: `${name}-preview`, migrations_dir: 'migrations', database_id: previewId }] },
   }
@@ -590,6 +591,9 @@ export async function main() {
   // A same-name Worker is adopted on a re-run for a repo this workflow made, or when it is tagged or pinned (workerIsOurs).
   // Token-free re-runs adopt only a Worker proven ours: the WORKER_TAG, or the id the registry pins.
   const adopt = tokenFree ? !existing : Boolean(found.ok) && !existing
+
+  // The Worker proof comes first: a name that is not ours stops the run before any database, KV or push exists.
+  const worker = await ensureWorker(cf, name, randomBytes(32).toString('base64url'), { adopt, provenOnly: tokenFree, pinnedId: project.worker })
   const liveId = d1 ? await ensureD1(cf, name) : undefined
   const previewId = d1 ? await ensureD1(cf, `${name}-preview`) : undefined
   const kvIds = {}
@@ -608,7 +612,6 @@ export async function main() {
     log('repo', 'has commits, nothing pushed')
   }
 
-  const worker = await ensureWorker(cf, name, randomBytes(32).toString('base64url'), { adopt, provenOnly: tokenFree, pinnedId: project.worker })
   const buildTokenUuid = await pickBuildToken(cf, process.env.BUILD_TOKEN_NAME, process.env.CLOUDFLARE_BUILD_TOKEN)
   const git = await connectRepo(cf, { repo, org, name: repoName })
   await ensureBuilds(cf, { tag: worker.id, git, org, name: repoName, branch, d1, buildTokenUuid, commands })
