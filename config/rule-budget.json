@@ -190,7 +190,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 10401
+      "bytes": 10514
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -239,7 +239,7 @@
     "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
-    "global/gate-rounds.mjs": 77824,
+    "global/gate-rounds.mjs": 79872,
     "global/live-hook.mjs": 2048,
     "global/rule-guard.mjs": 183296,
     "global/skill-overrides.mjs": 4096,

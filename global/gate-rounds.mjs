@@ -11,7 +11,7 @@ import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
 import * as rules from './rule-guard.mjs' // a namespace, so an older rule-guard without a name still loads and the CLI refuses with a reason
 
-export const SINCE = '2026-12-23T20:07:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
+export const SINCE = '2026-12-23T21:12:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
 export const FREE_ROUNDS = 3 // rounds 1-3 need nothing
@@ -73,7 +73,7 @@ export function parseHeadline(text) {
   const m = line.match(HEADLINE)
   if (!m) return null
   const score = m[1] !== undefined ? Number(m[1].replace(',', '.')) : m[3] ? 5 : null
-  return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /(?<!\b(?:not|no|nothing|nichts?|kein\w*)\s+)\b(?:important|risky|wichtig)\b/i.test(line) }
+  return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /[[(,]\s*(?:important|risky|wichtig)\s*[\]),]/i.test(line) }
 }
 // "Gate 5/5 (M, round 1): **fail** on head b256474": a number that passes and a word that does not. "0 fail" in a test line is no such word.
 export const saysFail = (text) => /(?<!\b(?:0|no|without)\s+)\bfail(?:s|ed|ing|ures?)?\b|\bnot[\s_-]+pass(?:ed|ing)?\b|\bno[\s_-]+pass\b|\bnicht\s+bestanden\b|\bdurchgefallen\b/i.test(leadLine(text))
@@ -467,7 +467,7 @@ function ghProblem(s, ctx = {}) {
 }
 
 // The session files the guards write in the temp dir: the role (who may judge) and the brief lock.
-const STAMP = /claude-setup-(role|spawnrole|badbrief|model|brief|artifacts)-/
+const STAMP = /claude-setup-(role|spawnrole|badbrief|model|brief|artifacts)-/i // any letters: Windows opens the same file
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically: .., ./ and // collapse and backslashes read as slashes, so <dir>/x/../ledger.json is the ledger. A NAME= prefix stays.
@@ -483,6 +483,7 @@ const SED_SCRIPT = /^(?:\d+(?:,(?:\d+|\$))?p|s(.)(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)
 function readsOnly(s) {
   const c = base(s.a0).toLowerCase()
   if (s.redirs.some((r) => r !== '/dev/null') || s.args.some((a) => EXEC_ARG.test(a))) return false
+  if (s.sets.some((v) => /=[^]*node/i.test(v)) || (/^(?:printf|test)$/.test(c) && s.args.includes('-v'))) return false // GIT_EDITOR="node ..." git commit; -v runs a $( ) in the name it is given
   if (c === 'git') return GIT_SAFE.has(s.args[0])
   if (c === 'sed') { const plain = s.args.filter((a) => !a.startsWith('-') || a === '-'); return s.args.filter((a) => a.startsWith('-')).every((a) => SED_FLAGS.test(a)) && SED_SCRIPT.test(plain[0] ?? '') }
   if (c === 'less') return !s.args.some((a) => /^-[a-zA-Z]*[oO]/.test(a))
@@ -499,21 +500,26 @@ function asProblem(verb, cmd, { agent, agentType }) {
   if (as === null) return posts && agent && REVIEWER.test(agentType ?? '') ? `gate ledger: a ${agentType} posts its own verdict: add "--as ${agentType}" (gate.md, Rounds).` : null
   if (!as || !posts) return `gate ledger: "--as <type>" stands once in a "post" or "record", with the type of the reviewer agent that calls: ${REVIEWER.source.slice(2, -2).split('|').join(', ')} (gate.md, Rounds).`
   if (!agent) return `gate ledger: --as is for the ${as} itself. The session that started it never posts for it: let the agent run this command, or ask the coordinator for a separate Reviewer thread (gate.md, Rounds).`
-  if (!agentType) return 'gate ledger: this hook does not say which agent calls, so --as cannot be checked here: a separate Reviewer thread posts the verdict; ask the coordinator for one (gate.md, Rounds).'
+  if (!agentType) return `gate ledger: this hook does not say which agent calls, so --as cannot be checked here: a ${verb === 'record' ? 'Reviewer thread on the laptop records' : 'separate Reviewer thread posts'} the verdict; ask the coordinator for one (gate.md, Rounds).`
   return agentType === as ? null : `gate ledger: this call comes from a ${agentType}, not from a ${as}: an agent posts only its own verdict (gate.md, Rounds).`
 }
 // `node <script>` whose first non-flag argument is gate-rounds.mjs (in any letters: Windows opens the same file), with no flag that runs other code first.
 const isCounter = (a) => base(a).toLowerCase() === 'gate-rounds.mjs'
 const isCounterCall = (s) => s.a0 === 'node' && !s.args.some((a) => /^(-e|-p|--eval|--print|--import|-r|--require|--input-type|--loader|--experimental-loader)/.test(a)) && isCounter(s.args.find((a) => !a.startsWith('-')) ?? '')
 // #1013: the hook judges only what the shell will really run. The parser above cannot promise that (a PowerShell comment, a brace, a redirect before the verb), so
-// the command's own text is read, without what a shell drops (quotes, escapes, a broken line). A command that names the counter, an --as with a reviewer's type, or
-// a post from the guard folder through a pattern or a variable is one plain call of the counter, or it only reads: plain reads, and the counter's `status` and
-// `--check`, which write nothing.
+// the command's own text is read, without what a shell drops (quotes, escapes, a broken line). A command that names the counter, names node with --as and a
+// reviewer's type, or posts through a pattern or a variable for the guard folder, is one plain call of the counter, or it only reads: plain reads, and the counter's
+// `status` and `--check`, which write nothing.
 const NAME = /gate-rounds\.mjs/i, READS = /(?:--check[ \t]+\S*gate-rounds\.mjs|gate-rounds\.mjs[ \t]+status)(?![\w.-])/gi, TYPES = new RegExp(REVIEWER.source.slice(1, -1))
+const HIDDEN = /\.claude\/?claude-setup[\w./-]{0,99}[*?[{$]|=[^\s;=]{0,99}\.claude\/?claude-setup/i, POSTS_TO = /(?<![\w/.-])(?:post[ \t,]{1,9}\S{0,99}#|record[ \t,]{1,9}[^\s,]{1,99}[ \t,]{1,9}-)/
+// What Bash takes as text for sure, read from the left: a comment, an escaped character, a quoted string, a heredoc with a quoted delimiter (also as a commit
+// message, "$(cat <<'EOF' ...)"). The parser skips over double quotes and heredocs, so a substitution in what is left of them can run a command it never shows.
+const TEXT_ONLY = /(?<=^|(?<!\\)\s)#[^\n]*|\\[^]|'[^']*'|"\$\(cat <<(['"])([\w-]+)\1\n(?:(?!\2\n)[^\n]*\n)*\2\n\)"|"(?:\\[^]|[^"\\])*"|<<(['"])([\w-]+)\3[ \t]*\n(?:(?!\4(?:\n|$))[^\n]*\n)*(?:\4(?=\n|$)|[^\n]*$)/g
+const canRun = (cmd) => /"|<</.test(cmd.replace(TEXT_ONLY, (m, q) => (m[0] === '"' && !q && /\$\(|`/.test(m.replace(/\\[^]/g, '')) ? '"' : ' ')))
 function shapeProblem(cmd, { list, bad }, ps) {
   const text = cmd.replace(/[\\`]\r?\n|\$?["']|[\\`^]/g, '')
-  if (!NAME.test(text.replace(READS, ' ')) && !(/--as(?![\w-])/.test(text) && TYPES.test(text)) && !(/\.claude\/?claude-setup/i.test(text) && /[*?[{$]/.test(text) && /\b(?:post|record)\b/.test(text))) return null
-  if (PLAIN_CALL.test(cmd.trim()) ? isCounterCall(list[0]) : !bad && list.every(readsOnly) && !(ps && /node/i.test(text))) return null // PowerShell hides a call in what reads as a comment or a quote here
+  if (!NAME.test(text.replace(READS, ' ')) && !(/--as(?![\w-])/.test(text) && TYPES.test(text) && /node/i.test(text)) && !(HIDDEN.test(text) && POSTS_TO.test(text))) return null
+  if (PLAIN_CALL.test(cmd.trim()) ? isCounterCall(list[0]) : !bad && list.every(readsOnly) && !(/node/i.test(text) && (ps || canRun(cmd)))) return null // the parser reads Bash: what is a comment or a quote to it can run in PowerShell
   return `gate ledger: a call that runs the counter is one plain call, "${CLI} <verb> ...", so the hook reads exactly what the shell runs: plain words or text in straight quotes, a path with / (on the laptop too), no variable, backslash, brace, glob, comment, comma outside quotes, pipe, redirect or second command. Only "status" may stand beside other commands (gate.md, Rounds).`
 }
 function bashProblem(cmd, dir, ctx) {
@@ -785,7 +791,7 @@ function named(cmd, asset, rest, body, as, env) {
   const next = recordRound(l, { round, score: head.score, important })
   if (next.rounds.find((r) => r.n === round).pass) {
     if (saysFail(body)) return fail(`record: ${BOTH(head)}`)
-    if (!as && !GATE_ROLE.test(role)) return fail('record: a pass counts from a gate role (Tester, Reviewer, Critic ...) or from the reviewer agent that judged, which records it itself with --as <its type>. A builder never passes its own work (gate.md, Rounds).')
+    if (!as && !GATE_ROLE.test(role)) return fail('record: a pass counts from a gate role (Tester, Reviewer, Critic ...) or from the reviewer agent that judged, which records it itself with --as <its type>; in the cloud no role is known, so a Reviewer thread for it runs on the laptop. A builder never passes its own work (gate.md, Rounds).')
     const red = rowsProblem(body, env)
     if (red) return fail(red)
   }

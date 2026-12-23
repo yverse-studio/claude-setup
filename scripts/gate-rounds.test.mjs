@@ -57,7 +57,7 @@ test('headline: round, score and importance are read from the gate post', () => 
   assert.deepEqual(parseHeadline('Gate 4.2/5 (L, round 3) [important]'), { round: 3, score: 4.2, text: '4.2', important: true })
   assert.deepEqual(parseHeadline('Gate 5/5 (S, round 1), merging'), { round: 1, score: 5, text: '5', important: false })
   assert.equal(parseHeadline('Gate fail, round 2').score, null)
-  for (const [line, important] of [['Gate 4.60/5 (M), nothing important is open', false], ['Gate 4.60/5 (M), not important', false], ['Gate 4.60/5 (M), nichts wichtig', false], ['Gate 4.60/5 (M, important)', true], ['Gate 4.60/5 (M) important', true]]) assert.equal(parseHeadline(line).important, important, line)
+  for (const [line, important] of [['Gate 4.60/5 (M), nothing important is open', false], ['Gate 4.60/5 (M), no more important findings', false], ['Gate 4.60/5 (M, nichts wichtig)', false], ['Gate 4.60/5 (M, important)', true], ['Gate 4.60/5 (M, important, round 2)', true], ['**Gate 4.60/5 (M)** [wichtig]', true]]) assert.equal(parseHeadline(line).important, important, line)
   assert.equal(parseHeadline('looks good to me'), null)
 })
 
@@ -1017,6 +1017,7 @@ test('#1013 posting: the hook lets --as pass only for the agent it names, in one
   assert.match(sh(post, {}), /--as is for the code-reviewer itself.*separate Reviewer thread/, 'the thread that started the agent')
   assert.match(sh(post, { agentType: 'code-reviewer' }), /--as is for the code-reviewer itself/, 'a session started with --agent has a type and no agent id')
   assert.match(sh(post, { agent: 'a1' }), /does not say which agent calls.*separate Reviewer thread/, 'a hook that does not see the type')
+  assert.match(sh(`${G} record clip --as code-reviewer --body-file /tmp/x.md`, { agent: 'a1' }), /does not say which agent calls.*Reviewer thread on the laptop/, 'without a PR nobody can see who built it')
   assert.match(sh(post, { agent: 'a1', agentType: 'security-reviewer' }), /comes from a security-reviewer, not from a code-reviewer/)
   assert.match(sh(post, { agent: 'a1', agentType: 'general-purpose' }), /not from a code-reviewer/)
   for (const verb of ['post o/r#7', 'record clip']) assert.match(sh(`${G} ${verb} --body-file /tmp/x.md`), /a code-reviewer posts its own verdict: add "--as code-reviewer"/)
@@ -1034,7 +1035,7 @@ test('#1013 posting: a call the hook cannot read as one plain call never reaches
     `node ${P} <# x #> ${POST}`, `node ${P} <# status #> ${POST}`, `node ${D}/gate-rounds"."mjs ${BRACES}`, `node ${P} ${BRACES}`, `node ${D}/gate-rounds"."mjs <&0 ${POST}`, `node ${P} </dev/null ${POST}`, `node ${P} 2>&1 ${POST}`,
     `node ${D}/Gate-Rounds.mjs ${POST}`, `node ${D}/GATE-ROUNDS.MJS <&0 ${POST}`, `node ${D}/gate-rou\\\nnds.mjs <&0 ${POST}`, `node ${D}/gate-rou\`\nnds.mjs <# x #> ${POST}`, `node ${D}/gate\`-rounds.mjs <# x #> ${POST}`, `node ${D}/gate$'-'rounds.mjs ${BRACES}`,
     `echo gate-rounds.mjs status; node ${D}/"gate-rounds.mjs" ${BRACES}`, `node ${P} status o/r#7; node ${P} <&0 ${POST}`, `node --check ${P}; node ${P} ${BRACES}`,
-    `node ${D}/g*.mjs ${BRACES}`, `node ${D}/g*.mjs {post,o/r#7,--a{s,},code-reviewer}`, `F=${D}/g; node "$F"ate-rounds.mjs {post,o/r#7,--a{s,},code-reviewer}`, `F=${P}; node $F ${BRACES}`, `xargs node ${P} </tmp/args`, `nodejs ${D}/g*.mjs <&0 ${POST}`, `node.exe ${D}/g*.mjs <&0 ${POST}`]
+    `node ${D}/g*.mjs ${BRACES}`, `node ${D}/g*.mjs {post,o/r#7,--a{s,},code-reviewer}`, `node ${D}/g*.mjs {record,clip,--a{s,},code-reviewer}`, `F=${D}/g; node "$F"ate-rounds.mjs {post,o/r#7,--a{s,},code-reviewer}`, `F=${P}; node $F ${BRACES}`, `xargs node ${P} </tmp/args`, `nodejs ${D}/g*.mjs <&0 ${POST}`, `node.exe ${D}/g*.mjs <&0 ${POST}`]
   for (const command of both) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command }, {}), `${tool}: ${command}`)
   // one way of hiding at a time, so each part of the check stands alone: a renamed copy, the name and --as in quotes or on two lines, other letters in a copy, a path in a variable
   for (const command of [`node /tmp/a.mjs ${POST}`, `node ${D}/gate-rounds"."mjs </dev/null post o/r#7 --a"s" code-reviewer`, `node ${D}/gate-rou\\\nnds.mjs </dev/null post o/r#7 --a\\\ns code-reviewer`, `cp ${D}/Gate-Rounds.mjs /tmp/a.mjs`, 'node $F post o/r#7 --body-file /tmp/x.md', 'echo "node --as code-reviewer']) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command }, {}), `${tool}: ${command}`)
@@ -1045,6 +1046,23 @@ test('#1013 posting: a call the hook cannot read as one plain call never reaches
   assert.equal(gateStep('Bash', { command: `node ${D}/Gate-Rounds.mjs ${POST}` }, { agent: 'a1', agentType: 'code-reviewer' }), null, 'other letters, the same file on Windows: judged like it')
   for (const command of [`node ${P}`, `node ${P} status o/r#7 | head -3`, 'cd /tmp/x && node global/gate-rounds.mjs status o/r#7', 'node --check global/gate-rounds.mjs && echo ok', `node "${P}" status o/r#7`]) for (const tool of ['Bash', 'PowerShell']) assert.equal(gateStep(tool, { command }, {}), null, `${tool}: ${command}`)
   for (const command of ['grep -n -e --as global/gate-rounds.mjs', 'grep -rn "node .* --as" docs', 'git commit -m "docs: --as names the agent"', 'node scripts/check.mjs && git log --as-is', 'gh pr comment 7 --body "node says --as"']) assert.equal(gateStep('Bash', { command }, {}), null, command)
+})
+test('#1013 posting: a command that only reads may name the counter, unless something in it can run', () => {
+  const D = '~/.claude/claude-setup', P = `${D}/gate-rounds.mjs`, RUN = `node ${P} post o/r#7 --as code-reviewer --body-file /tmp/x.md`, bash = (command) => gateStep('Bash', { command }, {})
+  for (const command of [ // Bash runs the post in each of these, whatever the outer command only prints
+    `cat <<EOF\nVerdict: $(${RUN})\nEOF`, `cat <<EOF\nVerdict: \`${RUN}\`\nEOF`, `git commit -F - <<EOF\nfix: x\n\nit runs \`${RUN}\`\nEOF`, `echo "$(echo \\) ; ${RUN})"`, `echo "$(# )\n${RUN})"`, `echo "\`echo \\\`${RUN}\\\`\`"`,
+    `cat <<"E F"\nx\nE F\n${RUN}`, `cat <(${RUN})`, `echo "it's $(${RUN}) it's"`, `cat <<'EOF'\nx\nEOF\necho "$(echo \\) ; ${RUN})"`, `cat <<'EOF' "$(echo \\) ; ${RUN})"\nx\nEOF`, `echo "<<'X'\n$(echo \\) ; ${RUN})\nX\n"`, `echo \\\\\`${RUN}\``, `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\) ; ${RUN})"`,
+    `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\) ; ${RUN}\ncat <<'EOF'\ny\nEOF\n)"`, `echo it\\'s "$(echo \\) ; ${RUN})" it\\'s`, `echo $(echo \\) ; ${RUN})`, `cat <<a\\ b\nx\na b\n${RUN}`, `echo x # it's\necho "$(echo \\) ; ${RUN})" # it's`, `echo '"' "$(echo \\) ; ${RUN})" '"'`, 'echo $(echo ")" ; node /tmp/a.mjs post o/r#7 --as code-reviewer)',
+    `GIT_EDITOR="${RUN}" git commit`, `env GIT_PAGER="${RUN}" git log`, `test -v 'a[$(${RUN})]'`, `printf -v 'a[$(${RUN})]' x`]) assert.ok(bash(command), command)
+  for (const command of [ // text, in every form a commit message or a search has
+    `cat <<'EOF'\nVerdict: $(${RUN})\nEOF`, `git commit -m "$(cat <<'EOF'\nfix: it's \`${RUN}\`\n\n$(x) stays text\nEOF\n)"`, `git add a && git commit -F - <<'EOF'\nfix: \`${RUN}\`\nEOF`, `git commit -m "fix: \\\`node gate-rounds.mjs\\\` reads \\$(x)"`, 'grep -rn \\`node docs | grep gate-rounds.mjs', `git commit -m 'fix: \`${RUN}\`'`,
+    `grep -n 'node $(' global/gate-rounds.mjs | head # it's in \`parseShell\``, `# the counter's reader\ngrep -n "close" global/gate-rounds.mjs`, `echo '${RUN}'`, 'grep -n close $(git ls-files | grep gate-rounds.mjs)', 'LC_ALL=C grep -v "node" global/gate-rounds.mjs', 'git show "$(git rev-parse HEAD):global/gate-rounds.mjs" | wc -l']) assert.equal(bash(command), null, command)
+})
+test('#1013 posting: what has nothing to do with the counter is not refused for a word in it', () => {
+  const D = '~/.claude/claude-setup', READ = `node ${D}/rule-guard.mjs read`
+  for (const command of [`${READ} 'https://www.threads.net/@someone/post/C8abcDEF?xmt=AQGz'`, `${READ} "https://x.dev/blog/post-title?utm_source=x" 9000`, `${READ} 'https://x.dev/list?p=1&type=record' | grep -i record`, `${READ} 'https://x.dev/post?id=[1]' | head -40`,
+    `node ${D}/team-guard.mjs check /tmp/brief.md --title "Programmer · post [draft]"`, `for f in ${D}/*.mjs; do echo "post-install check"; node --check "$f"; done`, `for f in ${D}/*.mjs; do echo "post check $f"; done`, `gh pr comment 7 --body "the code-reviewer posts it with --as now"`, 'gh pr comment 7 --body "post o/r#7 is next, then record clip --later"',
+    `gh pr create --title x --body "a post in ~/.claude/claude-setup [draft]"`, 'curl -s "https://api.x.dev/post?as=code-reviewer"']) for (const tool of ['Bash', 'PowerShell']) assert.equal(gateStep(tool, { command }, {}), null, `${tool}: ${command}`)
 })
 test('#1013 posting: every agent on the REVIEWER list can post, with its own type; design-critic has no shell and is not on it', () => {
   const agents = REVIEWER.source.slice(2, -2).split('|'), text = (a) => readFileSync(join(root, '.claude/agents', `${a}.md`), 'utf8')
@@ -1180,7 +1198,7 @@ test('#1013 merging: a push in between is refused by GitHub; the flags are the o
 })
 test('#1013 named assets: record keeps the JSON file; a pass needs a gate role or a reviewer agent', () => {
   const t = thread(OWN), rec = (who, text, name = 'devlog-01', ...as) => who.run(name, 'record', ...as, '--body-file', who.file(text))
-  refused(rec(t, 'Gate 5/5 (M)\nfine'), /reviewer agent/)
+  refused(rec(t, 'Gate 5/5 (M)\nfine'), /reviewer agent.*in the cloud no role is known, so a Reviewer thread for it runs on the laptop/)
   ok(rec(t, 'Gate 3/5 (M)\nnot yet'), 'a fail needs no proof')
   refused(rec(t, 'Gate 4.90/5 (M)\nfine', 'devlog-01', '--as', 'design-critic'), /names a reviewer agent/)
   refused(rec(t, 'Gate 4.90/5 (M): fail', 'devlog-01', '--as', 'evaluator'), /did not pass/)
@@ -1212,7 +1230,7 @@ test('#1013 hook: the writing verbs run alone, from the installed copy, without 
   }
   assert.equal(sh(`${G} status o/r#7 | head -5`), null)
   assert.equal(sh('rm -rf /tmp/claude-setup-scratch'), null)
-  assert.ok(sh('rm /tmp/claude-setup-role-abc'))
+  assert.ok(sh('rm /tmp/claude-setup-role-abc')); assert.ok(sh('echo Reviewer > /tmp/Claude-Setup-Role-abc'), 'the same file on Windows')
 })
 test('#1013 hook: a long text without a picture word is read in no time', () => {
   const at = Date.now(); assert.equal(namesLook(`visuell${'_'.repeat(60_000)}`), false)
