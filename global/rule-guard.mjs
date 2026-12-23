@@ -1740,13 +1740,20 @@ export function relayContext(prompt, transcript, origin) {
 // M50: a thread locked since its spawn has no role stamp and built nothing (the lock refuses every tool outside LOCK_FREE), so its first lift may take any
 // role, a gate role too; one that holds a stamp keeps it (#475: a builder never becomes the reviewer of its own work).
 // The third refused relay asks for one card; the lock stays and a complete relay still lifts it. Returns that note, or ''.
-async function relayRebrief(session, prompt, cwd, model, transcript = '') {
-  if (!COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
+// blind (#966): no transcript_path (cloud) means no origin proof; the lead-in form (never a bare relay) then stamps an unstamped thread, nothing more.
+async function relayRebrief(session, prompt, cwd, model, transcript = '', blind = false) {
+  if (blind ? !COORDINATOR_RELAY.test(prompt) : !COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
   const origin = await projectsOrigin()
-  if (!coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
+  if (!blind && !coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
   const context = relayContext(prompt, transcript, origin)
   const text = unfix(stripTags([prompt, context].join('\n')))
   const wasLocked = existsSync(lockFile(session))
+  if (blind) { // only the stamp, never a lock lift: a routine relay is never brief-checked or locked; the Role line must open the note and the brief must pass briefCheck
+    const first = prompt.replace(/<cited\b[\s\S]*?<\/cited>/g, '').match(/<note>\s*([^\n]*)/)?.[1] ?? '', found = /^[*_`\s-]*Role:/.test(first) && !wasLocked && !BAD_BRIEF.test(await briefCheck(text, cwd, model, true)) ? roleOf(first, read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))) : null
+    const f = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+    if (found && !read(f).trim()) writeFileSync(f, found.name)
+    return ''
+  }
   updateLock(session, await briefCheck(text, cwd, model, true))
   await countRelay(session)
   const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
@@ -2054,6 +2061,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
           // locked (Reviewer thread 2026-11-12: the lookup found only the bare spawn wake and locked a working thread).
           const midWork = transcriptPath && existsSync(transcriptPath) && /reason=\\?"spawn[\s\S]*"type":"assistant"/.test(read(transcriptPath)) // answered after its spawn
+          const hasTranscript = !!(transcriptPath && existsSync(transcriptPath))
           const spawned = !midWork && /reason=\\?"spawn/.test(prompt)
           const lookup = session && !midWork && !spawned && !existsSync(briefOnce) && transcriptPath && existsSync(transcriptPath)
           const brief = lookup ? spawnPrompt(prompt, read(transcriptPath)) : prompt
@@ -2062,7 +2070,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (COORDINATOR_RELAY.test(prompt) && (existsSync(lockFile(session)) || (!hasTranscript && !read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim()))) relayNote = await relayRebrief(session, prompt, cwd, model, hasTranscript ? read(transcriptPath) : '', !hasTranscript)
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
