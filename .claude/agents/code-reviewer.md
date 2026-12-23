@@ -3,6 +3,7 @@ name: code-reviewer
 description: "Code review for quality, security and maintainability. Use after changing code."
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: xhigh
 ---
 
 ## Prompt Defense Baseline

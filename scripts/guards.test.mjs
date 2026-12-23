@@ -130,7 +130,7 @@ test('installed hooks: narrow matchers, no double firing, fast, never blocking',
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-test('check.mjs fails on an untagged never rule, a long description and an agent without maxTurns', () => {
+test('check.mjs fails on an untagged never rule, a long description and an agent without maxTurns or effort', () => {
   const copy = mkdtempSync(join(tmpdir(), 'guards-repo-'))
   try {
     cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
@@ -141,10 +141,10 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     const skill = join(copy, '.claude/skills/watch/SKILL.md')
     writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^description: [^\r\n]*/m, `description: "Use when ${'x'.repeat(220)}"`))
     const agent = join(copy, '.claude/agents/evaluator.md')
-    writeFileSync(agent, readFileSync(agent, 'utf8').replace(/^maxTurns: [^\r\n]*\r?\n/m, ''))
+    writeFileSync(agent, readFileSync(agent, 'utf8').replace(/^maxTurns: [^\r\n]*\r?\n/m, '').replace(/^effort: [^\r\n]*\r?\n/m, ''))
     const r = run()
     assert.equal(r.status, 1)
-    for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
+    for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns', 'effort "" is not one of']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
   } finally { rmSync(copy, { recursive: true, force: true }) }
 })
 
@@ -983,8 +983,11 @@ test('team guard: an Agent call cannot run a gate agent below its file model', a
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer', model: 'opus' }, dirs).block, undefined)
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer' }, dirs).block, undefined, 'the file model applies')
   assert.equal(decide('Agent', { subagent_type: 'build-error-resolver', model: 'opus' }, dirs).block, undefined, 'a higher tier passes')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'opus' }, dirs), null, 'Opus takes Fable when it is out of credits')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'fable')
+  const fable = mkdtempSync(join(tmpdir(), 'fable-agent-')) // no agent file is on Fable since 2026-12-23; the rule still holds for one
+  writeFileSync(join(fable, 'judge.md'), '---\nname: judge\nmodel: fable\n---\n')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'opus' }, [fable]), null, 'Opus takes Fable when it is out of credits')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'sonnet' }, [fable]), 'fable')
+  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'opus')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'sonnet', prompt: 'yskills named sonnet' }, dirs), null, 'a model yskills named')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'inherit' }, dirs), null, 'no tier, nothing to compare')
   assert.equal(downgraded({ subagent_type: 'no-such-agent', model: 'haiku' }, dirs), null, 'no agent file')
@@ -1174,17 +1177,17 @@ test('team guard #761: a loose stamp line passes, only judgment gaps block, the 
   assert.ok(stamped('Role · Kit · Size: Reviewer · setup · M') && !stamped('Make a bee video.'))
   // (d) (d2) recoverable and derived gaps no longer block
   assert.equal(dec('Role: Reviewer · Kit: setup · Size: M', without('Model', 'Skills', 'Start')), '', 'Model, Skills and Start are the thread\'s to fill')
-  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer' }), '', 'Done when, Stop when, Threads are recoverable')
+  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer', model: 'opus' }), '', 'Done when, Stop when, Threads are recoverable')
    // (e) (f) (g) (h) (i) (j): what stays a block
   const game = (role, lines) => dec(`Role: ${role} · Kit: game · Size: M`, lines, { role, model: 'opus' })
   assert.match(game('Game Designer', without('Level')), /Level:/, 'a game-kit Game Designer needs Level')
   assert.match(dec('Role: Reviewer · Kit: nonsense · Size: M', base), /no kit/, 'Kit: nonsense')
   const sheetLines = ['Target image: lib/characters/CH_x/approval/A.png', 'Source: lib/characters/CH_x/source/A.blend', 'Level: n/a fixture, this slice changes no level']
   assert.match(game('Programmer', [...base, ...sheetLines]), /Sheet:/, 'a game Programmer needs Sheet')
-  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer' }), new RegExp(`${key}:`), `size M needs ${key}`)
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer' }), /Acceptance:/, 'Acceptance or Done when')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer' }), /Prior art:/, 'Prior art stays')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'fable' }), /Tester:/, 'size L Programmer needs Tester')
+  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer', model: 'opus' }), new RegExp(`${key}:`), `size M needs ${key}`)
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer', model: 'opus' }), /Acceptance:/, 'Acceptance or Done when')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer', model: 'opus' }), /Prior art:/, 'Prior art stays')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'opus' }), /Tester:/, 'size L Programmer needs Tester')
 })
 
 // #761 follow-up: rule-guard's own readers (role card, skill list, start log row) read the loose stamp too; both normStamp copies are one function.
@@ -1242,8 +1245,8 @@ test('team guard #761: Acceptance still blocks at size M and L next to a filled 
   assert.equal(dec('M', base, 'opus'), '', 'fixture passes')
   assert.match(dec('M', noAcc, 'opus'), /Acceptance:/, 'no Acceptance line at M, Done when filled')
   assert.match(dec('M', [...noAcc, 'Acceptance: <what counts as accepted>'], 'opus'), /Acceptance:/, 'placeholder at M')
-  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'fable'), '', 'size L fixture passes')
-  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'fable'), /Acceptance:/, 'no Acceptance at L')
+  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'opus'), '', 'size L fixture passes')
+  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'opus'), /Acceptance:/, 'no Acceptance at L')
   // size S: no Item, Plan or Acceptance needed
   const small = ['Model: claude-x-1', 'Prior art: none, because a test brief', 'Fix the typo in the README.']
   assert.equal(dec('S', small, 'sonnet'), '', 'size S starts')
@@ -1869,7 +1872,7 @@ test('team guard (S5): the Roster model cells, table-driven', async () => {
     ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'sonnet', '', true],
     ['Reviewer', 'M', 'opus', '', false], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'sonnet', '', true],
     ['Researcher', 'M', 'sonnet', '', true], ['Researcher', 'M', 'opus', '', false],
-    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', false], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
+    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', true], ['Programmer', 'L', 'fable', '\nModel: fable (stuck twice)', false], ['Programmer', 'L', 'fable', '\nModel: fable (xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (effort: xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (at effort xhigh)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (xhigh effort)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (effort medium)', true], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
   ]
   for (const [role, size, model, extra, refused] of rows) assert.equal(!!wrongModel(brief(role, size, extra), model, teams), refused, `${role} ${size} on ${model}${extra ? ' with a reason' : ''}`)
 })

@@ -40,6 +40,8 @@ function check(kind, file, expected) {
   if (!fm.description) errors.push(`${file}: missing description`)
   if (fm.name && fm.name !== expected) errors.push(`${file}: name "${fm.name}" does not match "${expected}"`)
   if (kind === 'agent' && fm.model && !MODELS.has(fm.model)) errors.push(`${file}: model "${fm.model}" is not one of ${[...MODELS].join(', ')}`)
+  // Without `effort` an agent runs at its model's default; a sync from ECC (scripts/sync-ecc.mjs) drops the line.
+  if (kind === 'agent' && !/^(low|medium|high|xhigh|max)$/.test(fm.effort ?? '')) errors.push(`${file}: effort "${fm.effort ?? ''}" is not one of low, medium, high, xhigh, max (docs/TEAMS.md, Models line)`)
   if (seen[kind].has(expected)) errors.push(`${kind} "${expected}" defined twice: ${seen[kind].get(expected)} and ${file}`)
   seen[kind].set(expected, file)
 }
