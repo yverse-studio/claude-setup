@@ -18,6 +18,7 @@ ones its slice needs:
 | `threejs-game-skills/threejs-gameplay-systems` | Vite + TypeScript scaffold (`assets/threejs-vite-game`), physics choice, genre notes |
 | [`game-ux`](../../game-ux/SKILL.md) (ours), [`controls-baseline`](../../game-ux/refs/controls-baseline.md) | controls floor, mouse look, HUD, onboarding, idle NPCs |
 | `refs/low-poly.md`, `refs/asset-sources.md` (ours) | sourced low-poly budgets, shading, rigging and glTF rules; the pick-the-best-source table with licence checks (2026-10-25) |
+| `refs/realism-terms.md` (ours) | shader terms: what each changes, cheap version, when to skip (2026-12-23, costs estimated) |
 | `threejs-game-skills/threejs-aaa-graphics-builder` | `references/visual-scorecard.md`: the 10-point look check the design critic uses with the references |
 | `threejs-game-skills/threejs-qa-release` | Playwright canvas inspector, bot playtest, release checks |
 
