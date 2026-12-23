@@ -566,7 +566,7 @@ test('rule guard: the spawn brief names a role, the thread gets its Roster row a
   const wake = (reason, body) => `<wake reason="${reason}">\n<relay>\n  <note>\n      ${body}\n  </note>\n</relay>\n</wake>`
   assert.doesNotMatch(run(wake('mention', 'Role: Tester · Kit: app · Size: L')).stdout, /you are the/, 'a later wake quoting a brief is not this thread\'s role')
   const out = JSON.parse(run(wake('spawn', 'Role: Reviewer · Kit: setup · Size: S\nModel: sonnet')).stdout).hookSpecificOutput.additionalContext
-  assert.match(out, /you are the Reviewer[\s\S]*Model: Fable[\s\S]*# Reviewer/)
+  assert.match(out, /you are the Reviewer[\s\S]*Model: Opus[\s\S]*# Reviewer/)
   assert.ok(out.length < 10_000, 'hook output over 10,000 characters is cut to a preview')
   assert.doesNotMatch(run(wake('spawn', 'Role: Reviewer · Kit: setup · Size: S')).stdout, /you are the/, 'once per session')
   const { roleOf } = await import('../global/rule-guard.mjs')
@@ -998,8 +998,8 @@ test('team guard: a thread start runs its role on the tier its Roster row names'
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size) => `Role: ${role} · Kit: setup · Size: ${size}${FULL}\nPrior art: claude-setup/global guards checked -> adapt, because they exist`
   assert.ok(wrongModel(brief('Planner', 'M'), 'sonnet', teams))
-  assert.ok(wrongModel(brief('Planner', 'M'), 'opus', teams), 'S5: the Planner thread is Fable; Opus only when Fable is unavailable')
-  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row names Fable')
+  assert.equal(wrongModel(brief('Planner', 'M'), 'opus', teams), null, 'yskills 2026-12-23: the Planner thread is Opus 5.6')
+  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row still names Fable for a hard task')
   assert.ok(wrongModel(brief('Programmer', 'M'), 'sonnet', teams), 'an M lead is not a Sonnet thread (yskills 2026-11-22)')
   assert.equal(wrongModel(brief('Programmer', 'M'), 'opus', teams), null, 'the M lead is Opus')
   // gate.md Rounds 2: the Fable gate director runs as a Designer thread (11-12: that start was refused for lack of a row).
@@ -1072,13 +1072,13 @@ test('team guard: a Roster exception passes with its reason in the brief', async
 })
 
 // #650 (gate of #647): a generated brief writes the model id (`Model: <model id>`), so the row's fallback ("Opus when Fable is unavailable") must pass with its reason on that line too.
-test('#650: a Reviewer on Opus passes with its reason on a Model line that holds a model id, not without it, and Sonnet never', async () => {
+test('#650: a Reviewer on Opus passes with or without a reason on a Model line that holds a model id, and Sonnet never', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = 'Role: Reviewer · Kit: setup · Size: M'
   const [opus, sonnet] = ['Opus', 'Sonnet'].map((t) => teams.match(new RegExp(`${t} \\((claude-[\\w.-]+)\\)`))[1]) // the ids come from the Models line: check.mjs allows no second copy
   assert.equal(wrongModel(`${brief}\nModel: ${opus} (Fable is unavailable)`, opus, teams), null)
-  assert.ok(wrongModel(`${brief}\nModel: ${opus}`, opus, teams), 'no reason, still a guess')
+  assert.equal(wrongModel(`${brief}\nModel: ${opus}`, opus, teams), null, 'Opus is the Reviewer row since 2026-12-23')
   assert.ok(wrongModel(`${brief}\nModel: ${sonnet} (Fable is unavailable)`, sonnet, teams), 'a tier the row never names stays blocked')
 })
 
@@ -1847,15 +1847,15 @@ test('team guard (M30): a brief without Item, Plan or Acceptance names each miss
   assert.deepEqual(missingLines(brief.replace(/\nItem:[^\n]*/, '\nItem: new')), [])
 })
 
-test('team guard (M30): a Planner at size L runs on Fable only; M needs Fable too; a stated reason passes', async () => {
+test('team guard (M30): a Planner runs on Opus 5.6, Fable stays allowed for a hard task; Sonnet never', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const id = (tier) => teams.match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`, 'i'))[1]
   const brief = (size) => `Role: Planner · Kit: setup · Size: ${size}`
-  assert.ok(wrongModel(brief('L'), id('Opus'), teams), 'Opus is refused for a Planner at L')
+  assert.equal(wrongModel(brief('L'), id('Opus'), teams), null, 'Opus 5.6 is the Planner at L (yskills 2026-12-23)')
   assert.equal(wrongModel(brief('L'), id('Fable'), teams), null)
   assert.ok(wrongModel(brief('L'), id('Sonnet'), teams))
-  assert.ok(wrongModel(brief('M'), id('Opus'), teams), 'S5: M is Fable too')
+  assert.equal(wrongModel(brief('M'), id('Opus'), teams), null, 'M is Opus too')
   assert.equal(wrongModel(`${brief('M')}\nModel: opus (Fable unavailable)`, id('Opus'), teams), null, 'S5: the way out at M')
   assert.equal(wrongModel(`${brief('L')}\nModel: opus (Fable is out of credits)`, id('Opus'), teams), null, 'the Models line lets Opus take over, said in the brief')
 })
@@ -1866,8 +1866,8 @@ test('team guard (S5): the Roster model cells, table-driven', async () => {
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size, extra = '') => `Role: ${role} · Kit: setup · Size: ${size}${extra}`
   const rows = [
-    ['Planner', 'M', 'opus', '', true], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'opus', '\nModel: opus (Fable unavailable)', false],
-    ['Reviewer', 'M', 'opus', '', true], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'opus', '\nModel: opus (Fable unavailable)', false],
+    ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'sonnet', '', true],
+    ['Reviewer', 'M', 'opus', '', false], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'sonnet', '', true],
     ['Researcher', 'M', 'sonnet', '', true], ['Researcher', 'M', 'opus', '', false],
     ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', false], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
   ]

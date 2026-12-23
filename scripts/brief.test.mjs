@@ -231,8 +231,8 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
     }
     assert.match(briefFileName(role), /^[a-z0-9-]+\.md$/)
   }
-  assert.equal(modelFor('Planner', 'L', teams), teams.match(/Fable \((claude-[\w.-]+)\)/)[1])
-  assert.match(briefFile('Planner', teams), /^Model: claude-fable[\w.-]*$/m, 'S5: the Planner file names Fable, one model for every size')
+  assert.equal(modelFor('Planner', 'L', teams), teams.match(/Opus \((claude-[\w.-]+)\)/)[1])
+  assert.match(briefFile('Planner', teams), /^Model: claude-opus[\w.-]*$/m, 'yskills 2026-12-23: the Planner file names Opus 5.6, one model for every size')
 })
 
 test('#689: an Animator or Character TD brief is generated only with --pre-gate, and carries the line', () => {
