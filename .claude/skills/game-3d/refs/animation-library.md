@@ -1,6 +1,6 @@
 # Our animation library (check it before searching the web)
 
-Lives on the laptop at `C:\Studio\lib\anims`, index
+Lives on the laptop at `lib/anims` under `STUDIO_ROOT`, index
 `catalog.json`; clips live in `sfw/solo/{idle,locomotion,gesture}/` as `AN_<pack>-<job>` (`AN_rb-*` Rocketbox, `AN_mx-*`
 Mixamo). Search by job (idle, walk, crouch, sit, talk, shrug, deny, hold bag) in `catalog.json`, then check the fit
 rows before use. Packs: Rocketbox (MIT, credit text kept with the clips, 471 more FBX in `microsoft/Microsoft-Rocketbox`
