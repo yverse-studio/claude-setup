@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectFromBranch, projectConfig, projectFromEnv, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
+import { projectFromBranch, projectConfig, projectFromEnv, syncsDeploy, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
 
 test('names are workers.dev safe', () => {
   assert.ok(validName('duo-test'))
@@ -429,4 +429,20 @@ test('deploy commands are synced only for a game with D1, other projects keep th
   const again = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : {}))
   await syncBuildCommands(again.cf, 't', commands, { previews_base_config: { build_command: commands.previews.build_command, deploy_command: 'npm run deploy:preview' } }, { deploy: true })
   assert.equal(again.calls.filter((c) => c.init?.method === 'PATCH').length, 0)
+})
+
+test('only a game with D1 syncs deploy commands, and ensureBuilds forwards the flag', async () => {
+  assert.equal(syncsDeploy({ kind: 'game', d1: true }), true)
+  for (const p of [{ kind: 'game', d1: false }, { kind: 'site', d1: true }, { kind: 'site', d1: false }, { kind: 'repo', d1: false }]) assert.equal(syncsDeploy(p), false)
+  const ok = (result) => ({ ok: true, status: 200, json: { success: true, result }, text: '' })
+  const commands = buildCommands(true)
+  const run = async (syncDeploy) => {
+    const triggers = [{ trigger_uuid: 'p', build_command: commands.production.build_command, deploy_command: 'npx wrangler deploy' }]
+    const { cf, calls } = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : { previews_base_config: { build_command: commands.previews.build_command, deploy_command: 'npx wrangler preview' } }))
+    await ensureBuilds(cf, { tag: 't', git: {}, org: 'o', name: 'n', branch: 'main', d1: true, buildTokenUuid: 'b', commands, syncDeploy })
+    return calls.filter((c) => c.init?.method === 'PATCH')
+  }
+  assert.ok((await run(true)).some((c) => c.init.body.deploy_command === 'npm run deploy'))
+  assert.equal((await run(false)).length, 0)
+  assert.equal((await run(undefined)).length, 0)
 })
