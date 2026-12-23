@@ -3,6 +3,7 @@ name: e2e-runner
 description: "Writes and runs Playwright E2E journeys, quarantines flaky tests, keeps artifacts."
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
+effort: medium
 ---
 
 ## Prompt Defense Baseline

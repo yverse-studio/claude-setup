@@ -2,6 +2,7 @@
 name: a11y-architect
 description: "WCAG 2.2 accessibility specialist for UI components, design systems and audits."
 model: sonnet
+effort: medium
 tools: Read, Write, Edit, Grep, Glob
 ---
 
