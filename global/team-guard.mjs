@@ -184,14 +184,14 @@ export function rulesCard(claude) {
 // The coordinator's slice of docs/TEAMS.md (Spawn rule, Models line, Sizes, one line per role and kit):
 // enough to start every thread with the right role and model; the rest of TEAMS.md and MAP.md only on demand.
 export function coordinatorCard(teams) {
-  const roster = teams.split('\n').filter((l) => /^\| [A-Z][\w ]* \(\[`/.test(l)).map((l) => { const c = cells(l); return `- ${c[1].replace(/ \(\[.*$/, '')}: ${c[4]}; ${c[5]}` })
+  const roster = teams.split('\n').filter((l) => /^\| [A-Z][\w ]* \(\[`/.test(l)).map((l) => { const c = cells(l); return `- ${c[1].replace(/ \(\[.*$/, '')}: ${c[5]}; ${c[4]}` })
   const kits = section(teams, 'Kits', 'Models for tasks').split('\n').filter((l) => /^\| `/.test(l)).map((l) => { const c = cells(l); return `- ${c[1]}: ${c[3]}` })
   const sizes = section(teams, 'Sizes', 'Pipeline').split('\n').filter((l) => l.startsWith('|'))
   if (!roster.length || !kits.length) return ''
   return [
     'Coordinator card (claude-setup docs/TEAMS.md, fresh from main): you are the coordinator here. Route every task with it; read the full TEAMS.md, MAP.md or a role file only when a task needs a part this card lacks, and roles/project-manager.md (Session start) at your first start.',
     section(teams, 'Spawn rule', 'Sizes'), `## Sizes\n\n${sizes.join('\n')}`,
-    `## Roster (role: runs as; model)\n\n${roster.join('\n')}`, `## Kits (team at size L)\n\n${kits.join('\n')}`,
+    `## Roster (role: model; runs as)\n\n${roster.join('\n')}`, `## Kits (team at size L)\n\n${kits.join('\n')}`,
   ].filter(Boolean).join('\n\n')
 }
 
@@ -290,9 +290,9 @@ export function needsTester(text) {
 // The model tiers a brief's role may run on, from its Roster row: the first tier named, Fable where
 // the row names it, and a tier the row gives "on L" for a size L brief (`Sonnet; Opus on L`). A thread start whose `model` is another tier was a guess (yskills 2026-10-27); a model yskills named passes when the brief says so.
 const TIERS = ['fable', 'opus', 'sonnet', 'haiku']
-// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Programmer leads on Opus at M and Fable at L;
-// Sonnet builds as its subagent. `hard` (the brief says Model: fable (<why>)) passes through the Fable-is-allowed rule below.
-export const LEAD_TIER = { Programmer: { M: 'opus', L: 'fable' } }
+// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Planner and the Programmer lead run on Opus
+// (yskills 2026-12-23), Sonnet builds as the lead's subagent. Another tier the row names needs the written why (`Model: fable (<why>)`), checked first below.
+export const LEAD_TIER = { Planner: { M: 'opus', L: 'opus' }, Programmer: { S: 'sonnet', M: 'opus', L: 'opus' } }
 export function wrongModel(text, model, teams) {
   const role = teams && roleOf(text, teams)
   if (!role?.row || !model || /yskills (named|asked|set|chose)/i.test(text)) return null
@@ -304,9 +304,8 @@ export function wrongModel(text, model, teams) {
   // The first tier is the thread's own; a later one only for Fable or a size L exception ("Opus on L"), never a subagent's.
   const allowed = TIERS.filter((t, _i, all) => parts.some((p, i) => p.includes(t) && (i === 0 ? all.filter((x) => p.includes(x)).indexOf(t) === 0 : t === 'fable' || (sizeL && /\bon l\b/.test(p)))))
   const size = text.replace(/[*_`]/g, '').match(/\bSize:[ \t]*([SML])\b/i)?.[1]?.toUpperCase()
-  // A lead at M or L is not a Sonnet thread: Sonnet there needs the written why above; Opus and Fable pass.
-  if (LEAD_TIER[role.name] && LEAD_TIER[role.name][size]) allowed.splice(0, allowed.length, 'opus', 'fable')
-  else if (LEAD_TIER[role.name] && size) allowed.splice(0, allowed.length, 'sonnet') // size S: Fable or Opus needs `Model: <tier> (<why>)`
+  const lead = LEAD_TIER[role.name]?.[size]
+  if (lead) allowed.splice(0, allowed.length, lead)
   const tier = TIERS.find((t) => String(model).toLowerCase().includes(t))
   return allowed.length && tier && !allowed.includes(tier) ? { role: role.name, allowed, tier } : null
 }

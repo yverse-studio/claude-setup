@@ -998,8 +998,8 @@ test('team guard: a thread start runs its role on the tier its Roster row names'
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size) => `Role: ${role} · Kit: setup · Size: ${size}${FULL}\nPrior art: claude-setup/global guards checked -> adapt, because they exist`
   assert.ok(wrongModel(brief('Planner', 'M'), 'sonnet', teams))
-  assert.ok(wrongModel(brief('Planner', 'M'), 'opus', teams), 'S5: the Planner thread is Fable; Opus only when Fable is unavailable')
-  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row names Fable')
+  assert.equal(wrongModel(brief('Planner', 'M'), 'opus', teams), null, 'the Planner thread is Opus (yskills 2026-12-23)')
+  assert.ok(wrongModel(brief('Planner', 'M'), 'fable', teams), 'Fable plans only with a why')
   assert.ok(wrongModel(brief('Programmer', 'M'), 'sonnet', teams), 'an M lead is not a Sonnet thread (yskills 2026-11-22)')
   assert.equal(wrongModel(brief('Programmer', 'M'), 'opus', teams), null, 'the M lead is Opus')
   // gate.md Rounds 2: the Fable gate director runs as a Designer thread (11-12: that start was refused for lack of a row).
@@ -1174,17 +1174,17 @@ test('team guard #761: a loose stamp line passes, only judgment gaps block, the 
   assert.ok(stamped('Role · Kit · Size: Reviewer · setup · M') && !stamped('Make a bee video.'))
   // (d) (d2) recoverable and derived gaps no longer block
   assert.equal(dec('Role: Reviewer · Kit: setup · Size: M', without('Model', 'Skills', 'Start')), '', 'Model, Skills and Start are the thread\'s to fill')
-  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer' }), '', 'Done when, Stop when, Threads are recoverable')
+  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer', model: 'opus' }), '', 'Done when, Stop when, Threads are recoverable')
    // (e) (f) (g) (h) (i) (j): what stays a block
   const game = (role, lines) => dec(`Role: ${role} · Kit: game · Size: M`, lines, { role, model: 'opus' })
   assert.match(game('Game Designer', without('Level')), /Level:/, 'a game-kit Game Designer needs Level')
   assert.match(dec('Role: Reviewer · Kit: nonsense · Size: M', base), /no kit/, 'Kit: nonsense')
   const sheetLines = ['Target image: lib/characters/CH_x/approval/A.png', 'Source: lib/characters/CH_x/source/A.blend', 'Level: n/a fixture, this slice changes no level']
   assert.match(game('Programmer', [...base, ...sheetLines]), /Sheet:/, 'a game Programmer needs Sheet')
-  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer' }), new RegExp(`${key}:`), `size M needs ${key}`)
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer' }), /Acceptance:/, 'Acceptance or Done when')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer' }), /Prior art:/, 'Prior art stays')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'fable' }), /Tester:/, 'size L Programmer needs Tester')
+  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer', model: 'opus' }), new RegExp(`${key}:`), `size M needs ${key}`)
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer', model: 'opus' }), /Acceptance:/, 'Acceptance or Done when')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer', model: 'opus' }), /Prior art:/, 'Prior art stays')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'opus' }), /Tester:/, 'size L Programmer needs Tester')
 })
 
 // #761 follow-up: rule-guard's own readers (role card, skill list, start log row) read the loose stamp too; both normStamp copies are one function.
@@ -1242,8 +1242,8 @@ test('team guard #761: Acceptance still blocks at size M and L next to a filled 
   assert.equal(dec('M', base, 'opus'), '', 'fixture passes')
   assert.match(dec('M', noAcc, 'opus'), /Acceptance:/, 'no Acceptance line at M, Done when filled')
   assert.match(dec('M', [...noAcc, 'Acceptance: <what counts as accepted>'], 'opus'), /Acceptance:/, 'placeholder at M')
-  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'fable'), '', 'size L fixture passes')
-  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'fable'), /Acceptance:/, 'no Acceptance at L')
+  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'opus'), '', 'size L fixture passes')
+  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'opus'), /Acceptance:/, 'no Acceptance at L')
   // size S: no Item, Plan or Acceptance needed
   const small = ['Model: claude-x-1', 'Prior art: none, because a test brief', 'Fix the typo in the README.']
   assert.equal(dec('S', small, 'sonnet'), '', 'size S starts')
@@ -1833,7 +1833,7 @@ test('gate folder: files under gate/<asset>/ are free to write, the ledger and g
   assert.match(step('Bash', { command: 'rm /mnt/project-files/gate/o_r_7.json' }) ?? '', /written only by gate-rounds/)
 })
 
-// M30: a brief names its Masterplan item, its plan and what counts as accepted; the Planner of a size L task runs on Fable; Reviewer and Researcher serve every kit.
+// M30: a brief names its Masterplan item, its plan and what counts as accepted; the Planner runs on Opus; Reviewer and Researcher serve every kit.
 test('team guard (M30): a brief without Item, Plan or Acceptance names each missing line', async () => {
   const { missingLines } = await import('../global/team-guard.mjs')
   const brief = `Role: Programmer · Kit: setup · Size: M${FULL}`
@@ -1847,29 +1847,29 @@ test('team guard (M30): a brief without Item, Plan or Acceptance names each miss
   assert.deepEqual(missingLines(brief.replace(/\nItem:[^\n]*/, '\nItem: new')), [])
 })
 
-test('team guard (M30): a Planner at size L runs on Fable only; M needs Fable too; a stated reason passes', async () => {
+test('team guard (M30): a Planner runs on Opus at M and L (yskills 2026-12-23); Fable only with a stated reason', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const id = (tier) => teams.match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`, 'i'))[1]
   const brief = (size) => `Role: Planner · Kit: setup · Size: ${size}`
-  assert.ok(wrongModel(brief('L'), id('Opus'), teams), 'Opus is refused for a Planner at L')
-  assert.equal(wrongModel(brief('L'), id('Fable'), teams), null)
+  for (const size of ['M', 'L']) {
+    assert.equal(wrongModel(brief(size), id('Opus'), teams), null, size)
+    assert.ok(wrongModel(brief(size), id('Fable'), teams), size)
+  }
   assert.ok(wrongModel(brief('L'), id('Sonnet'), teams))
-  assert.ok(wrongModel(brief('M'), id('Opus'), teams), 'S5: M is Fable too')
-  assert.equal(wrongModel(`${brief('M')}\nModel: opus (Fable unavailable)`, id('Opus'), teams), null, 'S5: the way out at M')
-  assert.equal(wrongModel(`${brief('L')}\nModel: opus (Fable is out of credits)`, id('Opus'), teams), null, 'the Models line lets Opus take over, said in the brief')
+  assert.equal(wrongModel(`${brief('M')}\nModel: fable (plan rejected twice)`, id('Fable'), teams), null, 'the row names Fable for that')
 })
 
-// S5 (#546, yskills 2026-11-13, decision 3): Planner and Reviewer threads run on Fable, a Researcher on Opus, a Programmer on Sonnet; only the Model cells of the Roster changed.
+// S5 (#546, yskills 2026-11-13, decision 3): Reviewer threads run on Fable, a Researcher on Opus, a Programmer on Sonnet; yskills 2026-12-23: Planner and lead on Opus; only the Model cells of the Roster changed.
 test('team guard (S5): the Roster model cells, table-driven', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size, extra = '') => `Role: ${role} · Kit: setup · Size: ${size}${extra}`
   const rows = [
-    ['Planner', 'M', 'opus', '', true], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'opus', '\nModel: opus (Fable unavailable)', false],
+    ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', true], ['Planner', 'L', 'fable', '\nModel: fable (plan rejected twice)', false],
     ['Reviewer', 'M', 'opus', '', true], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'opus', '\nModel: opus (Fable unavailable)', false],
     ['Researcher', 'M', 'sonnet', '', true], ['Researcher', 'M', 'opus', '', false],
-    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', false], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
+    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', true], ['Programmer', 'L', 'fable', '\nModel: fable (stuck twice)', false], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
   ]
   for (const [role, size, model, extra, refused] of rows) assert.equal(!!wrongModel(brief(role, size, extra), model, teams), refused, `${role} ${size} on ${model}${extra ? ' with a reason' : ''}`)
 })

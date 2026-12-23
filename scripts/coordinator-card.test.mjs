@@ -328,7 +328,7 @@ test('the hook writes the count: a spawn prompt with a refused brief logs refuse
 // Gate round 1 of #501: the outcome is read from REAL briefCheck results, not from hand-written texts.
 const ROOT = join(import.meta.dirname, '..')
 const modelId = (tier) => readFileSync(join(ROOT, 'docs/TEAMS.md'), 'utf8').match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`))[1]
-const [SONNET_ID, FABLE_ID] = [modelId('Sonnet'), modelId('Fable')]
+const [SONNET_ID, OPUS_ID] = [modelId('Sonnet'), modelId('Opus')]
 const spawned = (brief) => `<wake reason="spawn"><relay>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</relay></wake>` // #872: stamped like a rendered brief
 const BODY = '\nItem: M50\nPlan: #714\nAcceptance: tests pass\nModel: x\nSkills: x\nDone when: tests pass\nStop when: 3 rounds\nStart: read MEMORY.md first\nThreads: list_threads checked, none open on this topic'
 test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is repaired, a wrong model next to another gap is wrong-model', async () => {
@@ -343,7 +343,7 @@ test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is re
   const mixed = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, SONNET_ID)
   assert.match(mixed, /^Brief check[\s\S]*in 2 places[\s\S]*restart it on that model/, mixed)
   assert.equal(startOutcome(mixed).outcome, 'wrong-model', 'the restart text among the items decides')
-  const plain = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, FABLE_ID)
+  const plain = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, OPUS_ID)
   assert.equal(startOutcome(plain).outcome, 'refused')
 })
 
