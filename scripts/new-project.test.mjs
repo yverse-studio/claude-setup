@@ -205,6 +205,8 @@ test('a game project is a static Vite + three.js Worker without a database or lo
   assert.equal(pkg.scripts.play, 'node scripts/play.mjs')
   assert.equal(pkg.scripts.shots, 'node scripts/shots.mjs')
   assert.equal(pkg.scripts.phone, 'node scripts/phone.mjs')
+  assert.equal(pkg.scripts.people, 'node scripts/people-check.mjs')
+  for (const file of ['scripts/people-check.mjs', 'scripts/people-page.js', 'scripts/people-verdict.mjs', 'test/people-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} films the people for the World life row`)
   for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'scripts/phone-frame.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
   assert.ok(pkg.devDependencies['playwright-core'])
   // A game's check (`node --test test/*.test.mjs`, vitest) and its Workers Builds have no Chromium: no browser test may sit in that glob (#861).
