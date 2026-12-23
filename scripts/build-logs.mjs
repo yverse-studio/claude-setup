@@ -6,7 +6,7 @@
 // BUILD_ID=<uuid> reads that one build (metadata and log) instead of the latest. Calls: reads, plus two writes: CANCEL=true cancels builds stuck for over 10 minutes; BUILD_BRANCH=<branch> starts a Workers Builds build of that branch (a Worker Preview) when the push webhook missed it, waits for it, then prints its log tail, which carries the preview URL. Only registered projects (`projects/<name>.json` on main). Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { validName, redact, describe, projectConfig } from './new-project.mjs'
+import { validName, redact, describe, projectConfig, syncsDeploy } from './new-project.mjs'
 
 export const TAIL = 120
 
@@ -125,6 +125,11 @@ export function triggerFix(trigger, wanted, branch, wantedDeploy) {
   return Object.keys(patch).length ? patch : null
 }
 
+// The preview deploy command FIX_TRIGGER sets: only a game with D1 (its npm script applies the migrations); every other project keeps its own.
+export function wantedPreviewDeploy(project) {
+  return syncsDeploy(project) ? project.commands.previews.deploy_command : undefined
+}
+
 // One scrubbed line naming the trigger a build ran under: name, commands (cut at 200 characters), branches; never ids.
 export function triggerLine(t) {
   const list = (v) => (Array.isArray(v) ? v : []).join(',')
@@ -180,7 +185,7 @@ async function main() {
   if (process.env.FIX_TRIGGER === 'true') {
     if (!wanted) throw new Error('FIX_TRIGGER needs BUILD_ID')
     const project = projectConfig(name, JSON.parse(readFileSync(`projects/${name}.json`, 'utf8')))
-    const wantedDeploy = project.kind === 'game' && project.d1 ? project.commands.previews.deploy_command : undefined
+    const wantedDeploy = wantedPreviewDeploy(project)
     const patch = triggerFix(build.trigger, project.commands.previews.build_command, meta.branch, wantedDeploy)
     if (patch) { await cf(`/builds/triggers/${build.trigger.trigger_uuid}`, 'PATCH', patch); console.log(scrub(`[build-logs] fixed: the trigger of ${meta.branch || 'this branch'} now has ${JSON.stringify(patch)}`)) }
     else console.log('[build-logs] fix: the trigger already has the registered commands')
