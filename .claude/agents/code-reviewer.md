@@ -321,3 +321,7 @@ When reviewing AI-generated changes, prioritize:
 Cost-awareness check:
 - Flag workflows that escalate to higher-cost models without clear reasoning need.
 - Recommend defaulting to lower-cost tiers for deterministic refactors.
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. A report without them does not count.

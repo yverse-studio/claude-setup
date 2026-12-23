@@ -136,9 +136,9 @@ test('hands off: a Social Lead does not write the script or the hook itself, the
 
 // Security review 2026-11-12 (re-land of #450): the gate role is the exact Roster name from the role stamp, never a prefix.
 test('only an exact gate role counts as the verdict author', async () => {
-  const { authorProblem } = await import('../global/gate-rounds.mjs')
-  for (const role of ['Reviewer', 'tester', 'Evaluator']) assert.equal(authorProblem('Gate 5/5 (S, round 1)', { role }), null, role)
-  for (const role of ['Reviewer-ish', 'Testers', 'gate', 'Reviewer · x', 'Programmer']) assert.match(authorProblem('Gate 5/5 (S, round 1)', { role }) ?? '', /builder cannot pass/, role)
+  const { GATE_ROLE } = await import('../global/gate-rounds.mjs')
+  for (const role of ['Reviewer', 'tester', 'Evaluator']) assert.ok(GATE_ROLE.test(role), role)
+  for (const role of ['Reviewer-ish', 'Testers', 'gate', 'Reviewer · x', 'Programmer']) assert.ok(!GATE_ROLE.test(role), role)
 })
 
 // Reviewer thread 2026-11-12: a subagent hand-back mid-work fired the brief lookup, which found only the bare spawn wake (the brief

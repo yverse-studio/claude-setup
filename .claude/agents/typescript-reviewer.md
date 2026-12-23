@@ -122,3 +122,7 @@ This repo does not yet ship a dedicated `typescript-patterns` skill. For detaile
 ---
 
 Review with the mindset: "Would this code pass review at a top TypeScript shop or well-maintained open-source project?"
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. A report without them does not count.

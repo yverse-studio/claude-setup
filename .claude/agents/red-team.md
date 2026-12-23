@@ -45,7 +45,7 @@ attack so it can be rerun.
 
 ## Report
 
-Final message only:
+Final message only, below the two opening lines (last section):
 
 ```
 RED TEAM on <url>: PASS | FAIL (<n> findings)
@@ -57,3 +57,7 @@ Not judged: <routes, roles or attacks you did not or could not try, and why>
 Each finding quotes the request and the response line it is about; say whether a test would fail if it were fixed wrongly ([`reviewer.md`](../skills/operator/roles/reviewer.md), Report).
 
 CRITICAL and HIGH fail the 5/5 gate and block launch. Do not fix code yourself.
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. PASS is `Gate 5/5 (<size>)`, FAIL is `Gate fail (<size>)`. A report without them does not count.

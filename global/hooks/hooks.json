@@ -75,6 +75,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/claude-setup/gate-rounds.mjs\" seen",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -94,6 +104,16 @@
           {
             "type": "command",
             "command": "node \"$HOME/.claude/claude-setup/attempt-guard.mjs\" ok",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/claude-setup/gate-rounds.mjs\" seen",
             "timeout": 5
           }
         ]
@@ -139,6 +159,18 @@
           {
             "type": "command",
             "command": "node \"$HOME/.claude/claude-setup/rule-guard.mjs\" stop",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/claude-setup/gate-rounds.mjs\" seen",
             "timeout": 5
           }
         ]

@@ -204,3 +204,7 @@ Verdict: BLOCK — HIGH issues must be fixed before merge.
 ---
 
 Review with the mindset: "Would this code pass review on the Vue.js core team or a well-maintained open-source Vue project?"
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. A report without them does not count.

@@ -40,7 +40,7 @@ A result that goes to a gate carries a rows block in its report (`PREGATE.md` or
 
 A brief or relay line `Owner correction: <link of his message>` (put there by the coordinator whenever yskills corrects a result; the chat has no hook, so that step is advisory) means the fix thread posts no `Done:` until the list holds an active row whose `Source` carries that message id and whose `Old files` cell is filled (hashes, or `none, <why>`); a line with no message link is refused too. [guard: hook global/rule-guard.mjs, test scripts/owner-correction.test.mjs]
 
-A verdict that would be counted as a pass (the comment tool, `post` and `record`) in a project with the list carries `Owner rows: <path>` (or its `Pre-gate:` or `Build check:` line; a path below the project files) and that report's rows block is green at its stage, or the pass is not counted and no merge follows. The report is the verdict's pre-gate file (then `Pre-gate: plan|gate <path>` names it, it needs its pre-gate `Type:`, it is read at the stage that line names, and no other file counts), the build report (`Build check: <path>` works the same), or for a code or docs PR and a plan review a file of its own under `gate/<asset>/` with `Rows type: code` or `Rows type: plan` (a plan review is read at stage `plan`). A FAIL and a project with no list are unchanged. [guard: hook global/rule-guard.mjs, test scripts/gate-rounds.test.mjs]
+A verdict that would be counted as a pass (`post` and `record`) in a project with the list carries `Owner rows: <path>` (or its `Pre-gate:` or `Build check:` line; a path below the project files) and that report's rows block is green at its stage, or the pass is not counted and no merge follows. The report is the verdict's pre-gate file (then `Pre-gate: plan|gate <path>` names it, it needs its pre-gate `Type:`, it is read at the stage that line names, and no other file counts), the build report (`Build check: <path>` works the same), or for a code or docs PR and a plan review a file of its own under `gate/<asset>/` with `Rows type: code` or `Rows type: plan` (a plan review is read at stage `plan`). A FAIL and a project with no list are unchanged. [guard: hook global/rule-guard.mjs, test scripts/gate-rounds.test.mjs]
 
 ## Build check
 
@@ -54,7 +54,7 @@ Reviewers run after code; `security-reviewer` on auth, payments and user input (
 
 ## Gate size
 
-The PR's size decides which checks run; the headline names it: `Gate 5/5 (S, round <n>)`.
+The PR's size decides which checks run; the headline names it: `Gate 5/5 (S)`.
 Security never drops: any PR touching user input, auth, money or secrets runs check 4.
 
 | Size | PR | Checks |
@@ -63,11 +63,11 @@ Security never drops: any PR touching user input, auth, money or secrets runs ch
 | M | code without UI; a garment move or refit with no new look (Asset PRs) | 1, 2, 3; 4 when user input, auth, money or secrets are touched |
 | L | UI, auth, payments, data, migrations, launch | the full table |
 
-Who runs it (yskills, 2026-10-18: a gate thread starts at ~114k tokens and every call re-reads it, `docs/WORKFLOW.md` Token budget): S and M run in the author thread: CI, one fresh Reviewer subagent (tier: Models line, `docs/TEAMS.md`; never the author's own pass) and the merge (Merge policy below), with the table headline in the PR. The author does not pick the size: the table does, and anything touching user input, auth, money, data or UI is L. The reviewer gets the diff itself (`git diff <base>...<head>`), never the author's summary of it, plus the acceptance goals and the earlier findings, and the thread that runs the gate (the author at S and M, the gate thread at L) posts the Reviewer's verdict in full and unedited as a PR comment; a finding the author disputes goes to the coordinator, not to a second reviewer. L keeps a fresh gate thread, because it runs the preview, security and design checks. A reviewer subagent still sees only the diff, the criteria and the previous round's table. The hook reads the newest 12 reviewer reports; an older one needs a fresh reviewer.
+Who runs it (yskills, 2026-10-18: a gate thread starts at ~114k tokens and every call re-reads it, `docs/WORKFLOW.md` Token budget): S and M run in the author thread: CI, one fresh Reviewer subagent (tier: Models line, `docs/TEAMS.md`; never the author's own pass) and the merge (Merge policy below), with the table headline in the PR. The author does not pick the size: the table does, and anything touching user input, auth, money, data or UI is L. The reviewer gets the diff itself (`git diff <base>...<head>`), never the author's summary of it, plus the acceptance goals and the earlier findings, and the thread that runs the gate (the author at S and M, the gate thread at L) posts the Reviewer's verdict in full and unedited with the counter's `post` (Rounds); a finding the author disputes goes to the coordinator, not to a second reviewer. L keeps a fresh gate thread, because it runs the preview, security and design checks. A reviewer subagent still sees only the diff, the criteria and the previous round's table.
 
 ## Owner-facing results
 
-Owner-facing results (an image, a sheet, a build or a page to look at) of a builder, designer or animator thread at size M or L get a PASS from a separate Reviewer thread (the asset's Director: one thread for all its rounds, Rounds item 7), started with its own brief from the coordinator and named in the brief's `Gate:` line, before yskills sees them (yskills 2026-11-12: unchecked outfit sheets and a self-briefed critic subagent reached him). A subagent passes the merge gate above, not this one; after a fix the result is gated again. A slice with no owner-facing result (a script, a CI check) says so in `Gate: n/a <why>`; the Designer's gallery and first proposals are the one exception, they go to him ungated first, so that brief's line reads `Gate: n/a owner picks first, gated only after his pick` and the gate starts on the look he picked (Design proposals reach yskills first, Rounds). [advisory] (a brief without the `Gate:` line: the start note tells the thread to ask for the Reviewer thread, as a fill at size M, as a repair at size L)
+Owner-facing results (an image, a sheet, a build or a page to look at) of a builder, designer or animator thread at size M or L get a PASS from a separate Reviewer thread (the asset's Director: one thread for all its rounds, Rounds), started with its own brief from the coordinator and named in the brief's `Gate:` line, before yskills sees them (yskills 2026-11-12: unchecked outfit sheets and a self-briefed critic subagent reached him). A subagent passes the merge gate above, not this one; after a fix the result is gated again. A slice with no owner-facing result (a script, a CI check) says so in `Gate: n/a <why>`; the Designer's gallery and first proposals are the one exception, they go to him ungated first, so that brief's line reads `Gate: n/a owner picks first, gated only after his pick` and the gate starts on the look he picked (Design proposals reach yskills first, Rounds). [advisory] (a brief without the `Gate:` line: the start note tells the thread to ask for the Reviewer thread, as a fill at size M, as a repair at size L)
 
 ## Asset PRs (models, garments, figures, scenes)
 
@@ -146,8 +146,8 @@ have no half points and stay at 5/5.
    the eligible version with the highest score goes on (render, bake, merge); on a tie the newer
    one. Nobody waits for yskills' OK: the check strip is posted to him, the
    pick is the go, his veto stops it at once and is final.
-8. **Under 4.5** the hard round counter below applies (3 rounds, a Fable director for 3, then a card); a
-   round after a PASS is numbered in the same counter but needs no director or card.
+8. **Under 4.5** the counter below applies (3 rounds, 3 more on a new plan, then a card); the two rounds
+   after a PASS are numbered in it too but need neither.
 
 The verdict names: round, rubric rows with numbers, hard checks, score (and the median runs, if
 any), PASS or not, regressions, the picked version and why.
@@ -164,7 +164,7 @@ whichever sees that payment first) switches it to `Mode: product`. Until someone
 | 4 | `security-reviewer` whenever the PR touches logins, payments, secrets or stores anything a user typed (emails, notes, journal entries); `red-team` only on the last PR before launch |
 | 5 | `legal-reviewer` when public pages, forms, tracking or embeds change; `design-critic` only on the probe slice and the last PR before launch |
 
-No `Mode:` line in `PLAN.md` means product mode. Product mode is the full table above. The headline names the mode: `Gate 5/5 (probe, round <n>)`.
+No `Mode:` line in `PLAN.md` means product mode. Product mode is the full table above. A report in probe mode says `Mode: probe` below its two opening lines.
 
 **Preview test:** check 2 opens the live preview. Screenshots are for UI only: the Programmer's
 390 px and 1440 px set from the preview is the one `design-critic` uses; the evaluator adds a
@@ -202,7 +202,7 @@ gate runs the PR's build locally (`wrangler dev`) for checks 2, 4 and 5.
 Under auto-run the gate merges (squash) every PR at 5/5: launch, live money and
 claude-setup PRs included (yskills, "merge everything", 2026-10-06). That merge is the approved
 production deploy. `global/settings.json` allows the merge and tells auto mode the gate review is
-the review (`docs/permissions.md`). The thread that ran the gate merges right after the PASS; yskills is asked to merge nothing (yskills 2026-11-22). If a merge is still refused, the gate reports it once in the
+the review (`docs/permissions.md`). The thread that ran the gate merges right after the PASS, with the counter's `merge` (Rounds), the one way to merge; yskills is asked to merge nothing (yskills 2026-11-22). If a merge is still refused, the gate reports it once in the
 thread and to the coordinator and goes on with the next PR; it tries no other way. Other files say
 this in one line and point here. A scene, figure or other asset PR judged by a scored gate
 merges once Scored gates has picked its version (after the fix rounds end); that pick counts as
@@ -220,91 +220,42 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 
 ## Rounds
 
-- **5/5:** with a `features.json` (apps), commit the evaluator's verdict into it (`passes`) on the PR
-  branch, wait for check 1 on that commit (a commit touching only `features.json` doesn't restart
-  checks 2-5); a repo without one (a game starter, claude-setup) skips that and only posts the table
-  below as a PR comment. Then:
-  - **Pull main first.** If main moved since the branch was cut, merge main into the branch and
-    wait for CI again before merging: in the HQ run six slices edited one `dashboard.html`, and a
-    merge without the pull would have dropped the previous slice's work.
-  - **One batch at the merge:** write the events (`pr-<repo>-<number>` `pr_merged`, `gate-<repo>-<number>` `gate_passed`) together with `projects/<id>`, the `team/*` rows and `phases`, every doc stamped `at`, so XP and rows never disagree.
-  - **Every PR**, launch, live money and claude-setup included: the gate merges it (squash). A
-    refused merge: Merge policy above.
-  - **Live check after the merge** (incident 2026-10-26: ~3 h of social merges never deployed):
-    the merge is not done until live serves it. Within 15 minutes, read live `/api/config`; its
-    `commit` must equal the merge commit on `main` (`send_later` for the wait, never a sleep). Not
-    there: run the `build-logs` workflow (`cancel` for builds stuck over 10 min), say so in the
-    thread and to the coordinator, and post no `Done:` line. `deploy-watch.yml` checks every
-    project every 15 minutes as the net behind this and opens a `deploy-drift` issue.
-  - **After the merge:** one lessons step (`docs/WORKFLOW.md`, Learning): save a lesson only if
-    the next thread would repeat the mistake, mechanical ones as a check, prune what a check covers.
-- **Last PR before launch:** the operator posts brief (c) with the table; the gate merges at 5/5
-  (auto-run, launch included). Live keys yskills has not set yet stay a key card; the site goes
-  live without them.
-- **Less:** post the blocking findings as one PR review and stop; the builder fixes them and the next round re-runs the failed checks with fresh agents on the new head.
-- **A head is frozen while its gate or playtest runs** (yskills 2026-11-10, vacation-game): the request names the head sha, the gate's report opens with the headline and names the sha it judged on the next line (the counter also reads a headline that follows one `Judged head <sha>` line; further down it is refused, "headline first"), and the builder pushes nothing to the PR branch until the verdict; two different shas mean a push in between, which is a new head and a new round. [advisory]
-- **Design proposals reach yskills first, ungated** (yskills 2026-12-01, anime-filter: design options went through gate rounds 5 to 6 before he saw any): the Designer's lettered gallery of existing projects and its own proposals (`roles/designer.md`, Gallery first) go to him directly, each as one card (gallery first, proposals after his letters), with no gate round, no score and no Director before his pick. A gate round on a design starts on the look he picked, never on options he has not seen. [guard: test scripts/guards.test.mjs]
-- **Plan reviews are pass/fail, once.** (yskills 2026-11-13, C1 card.) A plan is reviewed once against one pass/fail list; no score, no rounds, no Director. A second FAIL goes to him as one card. Scores, rounds 1 to 6 and the Director stay for pictures, looks and code.
-- **A PASS needs no OK from yskills** (yskills 2026-11-12 16:43: "Es braucht mein OK nicht wenn gate bestanden, nur wenn 3 mal
-  falsch und dann nochmal 3 mal mit Fable-Eingriff"). A passed gate (plan review, asset, scene or PR) is the go: the work goes on,
-  the PR merges, and he gets the PASS line with its report, as information. He is asked only by the round-7 card of the counter
-  below, for a taste call (a look, a body, a picture card) and for the `docs/permissions.md` ask-first list; his veto stops
-  anything at once. No thread or coordinator posts a "passt das?" or waits for a release after a PASS.
-- **Plan high, build cheap, gate high** (yskills 2026-11-15, CompanyXY): the Planner writes the step list and names, per known error, the script that already solved it in a gate-passed piece (adapt it); the builder executes only those steps; a fresh reviewer gates each piece at the score rule (4.5, 4.8 important); tiers: `docs/TEAMS.md`, Models line. A piece that fails twice is not sent to the same builder a third time: the hard step is done by the item's senior (the planner of that piece), and a fresh gate judges it; the reviewer only gates; the counter below still counts every round.
-- **The hard round counter** (yskills 2026-11-12, vacation-game: a shell PR ran 11 rounds instead of 6, nothing counted, the
-  coordinator released rounds itself, the gate asked to merge at 4.2; the one home of the round limit, every other file links
-  here; was "up to 6 rounds", 2026-10-26). A hook counts, not text: `global/gate-rounds.mjs` keeps one ledger per asset (a PR
-  `owner/repo#n` or a name) in `/mnt/project-files/gate/`, and `global/rule-guard.mjs` checks it on every gate post, merge and
-  thread brief, so no thread and no coordinator can release a round. Every gate post, pass or fail, starts with the headline
-  `Gate <score>/5 (<size>, round <n>)`, plus `[important]` for auth, payments, data or launch.
-  1. **Rounds 1 to 3** (pictures, looks and code only) run at the score rule: pass at 4.5, at 4.8 when the PR is important (5/5 for the pass/fail checks).
-  2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7) does it; when rounds 1 to 3 ran in an author thread and no Director exists yet, the coordinator starts one Fable thread, which then stays the Director for the asset. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
-     from a Fable session) and the builders follow its plan. A round 4 without it is refused.
-     The Director plans round 4 and then judges through fresh subagents (item 7), so no verdict is its own pass. A new Director's brief is `Role: Reviewer · Kit: <the project's kit> · Size: S` (a Designer on a kit that has one is also allowed) with the Fable `Model:` (`docs/TEAMS.md`, Roster and Models line), plus
-     `Round: 4` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
-     numbers, and what to stop doing.
-  3. **Round 7 and later** run only after **one card to yskills** (what it does, why it fails, 2 or 3 ideas, one recommended;
-     `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
-     posted that card. The card opens 3 more rounds; the thread goes on with the recommended option. Money, secrets, public
-     posts and deleting a live project or database still wait for his tap (operator `SKILL.md`, Cards).
-  4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
-     ledger or its last round is not a pass (4.5, 4.8 important). Only yskills' answer on a card frees a version under the threshold
-     (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first).
-  5. **Two doors for gh**, because the hook reads no gh comment text [guard: hook global/gate-rounds.mjs]: a merge is `mcp__github__merge_pull_request` or
-     `node ~/.claude/claude-setup/gate-rounds.mjs merge <owner/repo#n> [--squash|--merge|--rebase] [--auto] [--delete-branch]`;
-     a verdict is the comment tool or `gate-rounds.mjs post <owner/repo#n> --body-file <f>`; a named asset without a PR (a plan, a video, an
-     image set), or a round of one that the hook missed, is counted by `gate-rounds.mjs record <name> --body-file <f>` (rounds in order, no hand edit, #491), run by any gate role and never for a PR asset.
-     `gh pr merge` is refused in Bash; a `gh` comment is never refused and never counted, so it can never lead to a merge.
-  6. **Counting:** rounds go up by one per asset and never start over; a fresh thread goes on from the ledger, a brief that [guard: hook global/gate-rounds.mjs]
-     names a gate round carries `Round: <n>` and `Asset: <name>`. An asset that
-     ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. A defect that fails the same check twice still gets a diagnosis before the next fix
-     (`character-workflow.md`, step 4); three failed rounds on one asset still mean a re-plan, now the Fable director.
-  7. **One Director thread per asset** (yskills 2026-12-01, anime-filter: six threads ran one look; was "one reviewer thread, up to 3 rounds", #576): for owner-facing results and named assets, ONE Reviewer thread, the Director (tier: Models line, `docs/TEAMS.md`), carries every gate round of the asset, from round 1 to the PASS; the coordinator reaches it with `message_thread` and starts no new reviewer thread per round, also not for rounds 4 to 6 (the Director records `gate-rounds.mjs direct` itself, round 2 above) [guard: hook global/gate-rounds.mjs]
-     and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location. Round 7 and later still need the card (item 3).
-     (Only the count and the round-4 director wall are enforced; one thread per asset and the numbered fixes are not.)
-  Security review of 2026-11-12 (tests `bypass 1` to `bypass 3` in `scripts/gate-rounds.test.mjs`) closed the walk-arounds: the proofs sit in the CLI too, a counter call is only `node <path>/gate-rounds.mjs <verb>` or a plain read, and a verdict counts only from a gate role or a real reviewer agent of the session whose prompt did not already hold the gate headline (a builder cannot pass or merge its own work).
-  Round 2 of that review (tests `finding 1` to `finding 4`): a path is compared with its `..`, `./` and `//` collapsed; a `record` grant carries the sha256 of the body the
-  hook read and the CLI counts only that text; find, awk, `git -c`, a sed script and any redirect no longer pass as a plain read of the counter file; init, direct, card,
-  picture, waive, record, post and merge run only from the installed copy, and the hook checks a merge's pass itself; `HOME=` on a counter call is refused like `CLAUDE_SETUP_*`; MultiEdit and NotebookEdit are refused on the ledger.
-  Still open (follow-up): symlinked parents, `cd` plus a relative name, other merge doors (`gh api .../merges`, graphql, xargs), a reviewer proof that names no asset; the real lock for a builder with a gh token is a server-side required check.
-  Limits, said plainly: the ledger lives in the project's shared folder (one project's threads share it); a session without
-  hooks (the project chat) cannot be stopped itself, but every thread it starts checks its brief. `CLAUDE_SETUP_RULE_GUARD=off` is the one off switch; nobody sets it. It stops careless and honest-mistake
-  releases, not an agent that writes its own script around the hook (shell writes other than the literal ledger path are not stopped); a new PR for the same work is a new asset and starts at round 1; the hook does not know who posts a verdict (rounds 1 to 3 are free, so a poster can claim a pass); a PR merged by
-  a person in the GitHub UI is outside it. The next step is a counter a CI workflow writes (a required status or label) that the
-  hook only reads.
-- **Picture card first** (vacation-game 2026-11-12: a hub nobody asked for was built and nearly merged) [guard: hook global/gate-rounds.mjs]: a new hub, start
-  screen, main menu or art style is shown to yskills as ONE card of pictures (2 or 3 directions, references from current
-  games of that kind, per `roles/designer.md`, Vote cards) before any build. A PR (title or body) that names a hub, start screen, title screen, main menu or art or visual style must
-  carry a `Picture card: <cmsg link>` line, or `Picture card: none, because <reason>` for work on one that exists; `create_pull_request` without it is refused. A thread brief that names one without the line is never
-  stopped for this, it gets a note.
+- **Pass:** with a `features.json` (apps) commit the evaluator's verdict into it (`passes`); merge main into the branch if it moved; wait for CI; merge. Neither commit costs a new round.
+- **One batch at the merge:** the events (`pr-<repo>-<number>` `pr_merged`, `gate-<repo>-<number>` `gate_passed`), `projects/<id>`, the `team/*` rows and `phases`, every doc stamped `at`.
+- **Live check after the merge:** within 15 minutes live `/api/config` names the merge commit (`send_later` for the wait). Not there: run the `build-logs` workflow (`cancel` for builds stuck over 10 min), tell the thread and the coordinator, post no `Done:` line. Then one lessons step (`docs/WORKFLOW.md`, Learning).
+- **Last PR before launch:** the operator posts brief (c) with the table; live keys yskills still owes stay a key card, the site goes live anyway.
+- **Below the bar:** the blocking findings go into the verdict comment; the next round re-runs the failed checks with fresh agents on the new head.
+- **A head is frozen while its gate or playtest runs:** the request names the head sha, the gate's report opens with the headline and names the sha it judged on the next line, and the builder pushes nothing to the PR branch until the verdict; two different shas mean a new head and a new round. [advisory]
+- **Design proposals reach yskills first, ungated** (yskills 2026-12-01): the Designer's gallery and first proposals (`roles/designer.md`, Gallery first) go to him directly, each as one card, with no gate round, no score and no Director before his pick. Rounds start on the look he picked. [guard: test scripts/guards.test.mjs]
+- **Plan reviews are pass/fail, once.** (yskills 2026-11-13) One list, no score, no rounds, no Director; a second FAIL goes to him as one card. [guard: test scripts/guards.test.mjs]
+- **A PASS needs no OK from yskills** (yskills 2026-11-12): the work goes on, the PR merges, he gets the PASS line with its report as information. He is asked only by the round-7 card, for a taste call and for the ask-first list (`docs/permissions.md`).
+- **Plan high, build cheap, gate high** (yskills 2026-11-15): the Planner names per known error the script that already solved it, the builder executes only those steps, a fresh reviewer gates each piece. A piece that fails twice goes to the item's senior (its planner), and a fresh gate judges it.
+- **One Director thread per asset** (yskills 2026-12-01): for owner-facing results and named assets ONE Reviewer thread, the Director (`docs/TEAMS.md`, Models line), carries every gate round of the asset, its re-plan included, reached with `message_thread`; no new reviewer thread per round. Fresh judges are `Agent` subagents inside it, given the rubric, the frames and the last table, never the earlier verdicts' prose. Every FAIL lists numbered fixes, each with tile and location. [guard: test scripts/guards.test.mjs]
+- **Picture card first** (yskills 2026-11-12): a new hub, start screen, main menu or art style is shown to him as ONE card of 2 or 3 directions with references from current games (`roles/designer.md`, Vote cards) before any build. A PR that names one carries `Picture card: <cmsg link>`, or `Picture card: none, because <reason>` for work on one that exists. [guard: hook global/gate-rounds.mjs]
+- **Bar:** 4.5, at 4.8 when important; a PR that changes the check itself (`global/`, `cloud/`, workflows) is important. Rounds 1 to 3 are free. [guard: test scripts/gate-rounds.test.mjs]
+- **Who posts:** a session that built nothing in the PR, or any session with the unedited report of a reviewer agent it called. A prompt that names the score spoils the report; one without the two opening lines holds every pass back. [guard: test scripts/gate-rounds.test.mjs]
+- **Fit:** a merge of main or a changed `passes` keeps the pass, any other change of the PR needs a new round. [guard: test scripts/gate-rounds.test.mjs]
+- **By hand:** a typed pass is not read, a typed fail counts, an edited verdict is a fail. [guard: test scripts/gate-rounds.test.mjs]
+- **Limits:** it stops mistakes, not intent (the sum is no secret, a deleted verdict is not noticed); the lock is GitHub's (#1014). No waiver: only yskills merges a version below the bar, on GitHub.
 
-**Important or hard PRs** (auth, payments, database migrations, secrets, anything that can lose
-data or money, the last PR before launch, any PR that needed a second gate round) merge at 5/5
-like every other under auto-run, but their table comes with three plain lines for yskills to read
-afterwards: what changed, what could break, how to undo it.
+### The counter
+
+`node ~/.claude/claude-setup/gate-rounds.mjs <verb> <owner/repo#n>` reads the verdicts from the PR's own comments, the same in every session, and is the one way to merge. [guard: hook global/gate-rounds.mjs]
+
+| Verb | Does |
+|---|---|
+| `status` | whether the newest verdict passes on this head, and what the next round needs |
+| `post --body-file <f>` | posts the report ([`reviewer.md`](roles/reviewer.md), Report) and writes the round and a check sum; `[important]` for auth, payments, data or launch |
+| `merge [--squash, --merge or --rebase] [--delete-branch]` | merges when the newest verdict passes and fits the head |
+| `replan --plan <file>` | opens rounds 4 to 6: goal, what changes with numbers, what to stop. From another session than the builder's; `--why "<reason>"` on another model than Fable |
+| `card --ref <cmsg id>` | opens three more rounds after ONE card to yskills: why it fails, 2 or 3 ideas, one recommended, which the work goes on with |
+| `record --body-file <f>` | the same count for a named asset (a video, an image set) |
+
+**Important or hard PRs** (auth, payments, migrations, secrets, the last one before launch, a second round) come with three plain lines for yskills to read afterwards: what changed, what could break, how to undo it.
 
 ```
-Gate 5/5 (round <n>), merging | launch: brief (c) below   [risky: auth | payments | migration | secrets]
+Gate <score>/5 (<size>)
+Judged head <40 hex>
 1 CI + Workers Builds .. pass  <run links>
 2 Evaluator ............ pass  <n>/<n> criteria
 3 Code review .......... pass

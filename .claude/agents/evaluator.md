@@ -52,7 +52,7 @@ survive (it was lost once, duo-test 2026-10-06).
 - You edit nothing. The gate records your verdict verbatim in `features.json` (`passes`) on the PR
   branch, exactly as you report it.
 
-Return this as your final message, nothing else:
+Return this as your final message, below the two opening lines (last section), nothing else:
 
 ```
 EVALUATOR slice <id> on <url>: PASS | FAIL (<n passed>/<n total>)
@@ -63,3 +63,7 @@ Console/network: <errors or "clean">
 
 You run once per gate round. Do not fix code, do not retry until it passes, do not soften a fail
 because the rest looks good.
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. PASS is `Gate 5/5 (<size>)`, FAIL is `Gate fail (<size>)`. A report without them does not count.

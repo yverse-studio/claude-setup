@@ -1,24 +1,24 @@
 #!/usr/bin/env node
-// Hard gate round counter (yskills 2026-11-12, vacation-game: a PR ran 11 gate rounds instead of 6, nothing counted, the
-// coordinator released rounds itself, a gate asked to merge at 4.2). The one home of the rule is operator/gate.md (Rounds).
-// The counter is a ledger file per asset (a PR or any named asset) in the project's shared folder, so a fresh thread goes on
-// from it. rule-guard calls gateStep (PreToolUse) and gateBrief (UserPromptSubmit); this file is also the CLI threads use.
-//   rounds 1-3: judged at 4.5 (4.8 when important)   rounds 4-6: only with a Fable director   round 7+: only with a card to yskills
-// CLI: gate-rounds.mjs status|check|init|direct|card|picture|waive <asset> ...   (usage text below)
-// Fail closed: a gate-shaped call whose check throws is refused. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
+// Hard gate round counter; the one home of the rule is operator/gate.md (Rounds). #1013: a PR's rounds are read from the PR's own comments,
+// the ones `post` wrote, so any session on any machine counts the same. An asset without a PR keeps a JSON file in the project's shared
+// folder. This file is the CLI threads use; rule-guard calls gateStep (PreToolUse, no network) and gateBrief (UserPromptSubmit), and the
+// hook step `seen` notes what reviewer agents report.
+//   rounds 1-3: judged at 4.5 (4.8 when important)   rounds 4-6: only after a re-plan   round 7+: only with a card to yskills
+// Fail closed: a gate-shaped call whose check throws is refused, no answer from GitHub is no merge. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, join, normalize, posix } from 'node:path'
-import * as rules from './rule-guard.mjs' // ownerRows, ownerRowProblems (#867); a namespace, so an older rule-guard without them only skips the rows check
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import * as rules from './rule-guard.mjs' // a namespace, so an older rule-guard without a name still loads and the CLI refuses with a reason
 
+export const SINCE = '2026-12-23T16:00:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
 export const FREE_ROUNDS = 3 // rounds 1-3 need nothing
-export const DIRECTED_ROUNDS = 6 // rounds 4-6 need a Fable director; 7+ need a card
+export const DIRECTED_ROUNDS = 6 // rounds 4-6 need a re-plan; 7+ need a card
 export const CARD_ROUNDS = 3 // a card to yskills opens three more rounds
-export const DIRECTOR = 'fable' // the tier; the id is in docs/TEAMS.md (Models line)
+const CLI = 'node ~/.claude/claude-setup/gate-rounds.mjs'
 
 const read = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 export const threshold = (important) => (important ? IMPORTANT_THRESHOLD : THRESHOLD)
@@ -27,8 +27,8 @@ export function ledgerDir(env = process.env) {
   if (env.CLAUDE_SETUP_GATE_DIR) return env.CLAUDE_SETUP_GATE_DIR
   return existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
 }
-const fileOf = (dir, asset) => join(dir, `${String(asset).toLowerCase().replace(/#0+(?=\d)/, '#').replace(/[^\w.-]+/g, '_')}.json`) // one key for the CLI, the brief check and the hook
-const blank = (asset) => ({ asset, rounds: [], important: false, passed: false, director: null, card: null, picture: null, waived: null })
+const fileOf = (dir, asset) => join(dir, `${String(asset).toLowerCase().replace(/[^\w.-]+/g, '_')}.json`)
+const blank = (asset) => ({ asset, rounds: [], important: false, passed: false, director: null, card: null })
 
 // A missing file is a new asset; a file that exists but does not parse throws (never a silent reset of the counter).
 export function readLedger(dir, asset) {
@@ -44,11 +44,9 @@ export function writeLedger(dir, ledger) {
 }
 export const lastRound = (l) => l.rounds.at(-1)?.n ?? 0
 
-// ---- who sent a transcript row (M53, gate round 11 of #474): the text says who wrote it, the origin says who delivered it. A thread can
-// schedule its own prompt (CronCreate, ScheduleWakeup, send_later); the harness then writes that text as an isMeta user row, word for word.
-// Nothing a thread can schedule or type carries the projects server's origin. One definition each; rule-guard uses these.
-// A scheduled or notification-driven row: a cron or wakeup (turnOrigin scheduled, wakeupSource), or a send_later notification (live 2026-11-12:
-// turnOrigin task_notification, origin task-notification with no projects-relay subkind). None of them is a person or the coordinator.
+// ---- who sent a transcript row (M53): the text says who wrote it, the origin says who delivered it. One definition each; rule-guard uses these.
+// A thread can schedule its own prompt (a cron or wakeup: turnOrigin scheduled, wakeupSource; send_later: a task notification without the
+// projects-relay subkind). None of them is a person or the coordinator, and nothing a thread can schedule or type carries that origin.
 export const selfScheduled = (r) => r?.turnOrigin === 'scheduled' || r?.turnOrigin === 'task_notification' || !!r?.wakeupSource
   || (r?.origin?.kind === 'task-notification' && r.origin.subkind !== 'projects-relay')
 export const fromProjects = (r) => {
@@ -56,72 +54,21 @@ export const fromProjects = (r) => {
   return o?.kind === 'task-notification' && o?.subkind === 'projects-relay' && !selfScheduled(r)
 }
 // yskills' "stop", "stopp", "pause", "halt" (the stop note of the prompt hook, and no answer to a card).
-// yskills' own message: the app writes it with origin {kind: 'human'} (real row, M53 slice 2: a tap on a card, scripts/fixtures/m53/real-human-rows.jsonl).
-// A thread's scheduled prompt carries none; the scheduled markers veto even a row that claims it.
-// A tap that arrives while a turn runs is stored as a queued_command attachment (real row 2026-12-20): origin human at attachment.origin, commandMode prompt, no isMeta,
-// and the platform's verifiedSlackHumanTurn or projectsUserTurn flag. A scheduled prompt that lands mid-turn carries none of these.
-export const fromHuman = (r) => !selfScheduled(r) && (r?.type === 'user'
-  ? r.origin?.kind === 'human' && r.turnOrigin === 'human'
-  : r?.type === 'attachment' && r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human' && r.attachment.commandMode === 'prompt' && r.attachment.isMeta !== true
-    && (r.attachment.verifiedSlackHumanTurn === true || r.attachment.projectsUserTurn === true))
 export const STOP_WORD = /^\W*(stop+|stopp+|pause|halt)\W*$/i
 
-// ---- grants (security review 2026-11-12, finding 1): the proofs for init, direct, card, picture and waive are read by the hook, and the
-// CLI refuses those verbs without the short grant the hook leaves after it checked them. A call that bypasses the hook (a copy of this
-// file, node -e, an import) reaches the CLI without a grant and is refused there too, so the filename in argv is no longer the lock.
-export const GRANTED = ['init', 'direct', 'card', 'picture', 'waive', 'record', 'post']
-const BODIED = ['record', 'post'] // the grant carries the digest of the body the hook read (#508)
-// A named asset is plain word characters: no slash, space or #, so it cannot spell a PR ledger (owner/repo#n and "owner/repo n" share one file key).
-export const namedProblem = (asset) => /^[\w.-]+$/.test(String(asset)) && !/_\d+$/.test(String(asset)) ? null : 'record: only a plain named asset (letters, digits, - . _; not ending in _<number>, no owner/repo#n); a PR verdict goes through "post" or the comment tool (gate.md, Rounds)'
-const grantRef = (verb, rest, ref) => verb === 'init' ? rest[rest.indexOf('--round') + 1] : verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : BODIED.includes(verb) ? rest[rest.indexOf('--body-file') + 1] : ref
-export const GRANT_SECONDS = 120
-const grantFile = (dir, verb, asset) => join(dir, 'grants', `${verb}.${basename(fileOf(dir, asset))}`)
-// The hook reads the command before the shell expands it, the CLI after: both sides key the grant on the same form (gate round 1 of the #450 re-land).
-export const grantKey = (ref, home = homedir()) => { const v = String(ref ?? '').trim().replace(/^(['"])(.*)\1$/, '$2'); return v ? normalize(v.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home)) : '' }
-// A record grant also carries the sha256 of the body the hook read (security review 2026-11-12, round 2, finding 2): the path alone let a body be
-// swapped between the hook and the CLI. The CLI hashes the one read it counts; a record grant without a digest opens nothing.
-export const digest = (text) => createHash('sha256').update(String(text)).digest('hex')
-export function issueGrant(dir, verb, asset, ref, now = Date.now(), body = null) {
-  mkdirSync(join(dir, 'grants'), { recursive: true })
-  writeFileSync(grantFile(dir, verb, asset), `${JSON.stringify({ verb, asset: String(asset).toLowerCase(), ref: grantKey(ref), exp: now + GRANT_SECONDS * 1000, ...(body === null ? {} : { sha: digest(body) }) })}\n`)
-}
-export function takeGrant(dir, verb, asset, ref, now = Date.now(), body = null) {
-  const f = grantFile(dir, verb, asset)
-  let g
-  try { g = JSON.parse(readFileSync(f, 'utf8')) } catch { return false }
-  try { unlinkSync(f) } catch { /* already taken */ }
-  const sameBody = !BODIED.includes(verb) ? true : typeof g.sha === 'string' && body !== null && g.sha === digest(body)
-  return g.exp > now && g.verb === verb && g.asset === String(asset).toLowerCase() && g.ref === grantKey(ref) && sameBody
-}
+// A named asset is plain word characters: no slash, space or #, so it cannot spell a PR.
+export const namedProblem = (asset) => /^[\w.-]+$/.test(String(asset)) && !/_\d+$/.test(String(asset)) ? null : 'record: only a plain named asset (letters, digits, - . _; not ending in _<number>, no owner/repo#n); a PR verdict goes through "post" (gate.md, Rounds)'
 
-// ---- who may post a verdict (finding 2): a verdict is counted only from a gate session (a gate role: Tester, Reviewer, Evaluator, Critic ...) or when the
-// headline came out of a fresh reviewer subagent of this session (gate.md: S and M run in the author thread with one fresh code-reviewer).
-// A Programmer that types its own "Gate 5/5" has neither, so it can neither pass nor merge itself.
-const norm = (t) => String(t).replace(/[*_`#>\s]+/g, ' ').trim().toLowerCase()
-// The headline line of a report: its first non-empty line, or the one after a single "Judged head" / "Head judged" sha line (gate.md, Rounds).
+// ---- a verdict's opening. "Gate 4.2/5 (L, round 3) [important]", "Gate 5/5 (S, round 1)" or "Gate fail, round 2"; "the gate flagged ... round 1" is talk.
+// The headline is the first non-empty line, or the one after a single "Judged head" / "Head judged" sha line (gate.md, Rounds).
 const SHA_LINE = /^[\s*_#>-]*(?:judged\s+head|head\s+judged)\b/i
-export const leadLine = (t) => { const ls = String(t).split('\n').filter((l) => l.trim()); return (SHA_LINE.test(ls[0] ?? '') && ls.length > 1 ? ls[1] : ls[0]) ?? '' }
-const HEADLINE_FIRST = 'headline first: "Gate <score>/5 (<size>, round <n>)" is the first line of the report, or the line right after one "Judged head <sha>" line; move it up'
-export const GATE_ROLE = /^(tester|reviewer|security|legal|playtester|hook checker|critic|story editor|evaluator)$/i // the list of rule-guard's GATE_ROLES (a test keeps them equal); exact Roster name from the role stamp, never a prefix (security review 2026-11-12)
-// Real reviewer agents only (an invented subagent_type does not vouch), the verdict must open the reviewer's own result, and the prompt the
-// builder gave it must not already contain that verdict (security review 2026-11-12, finding 2: a self-attested proof).
-export const REVIEWER = /^(code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team)$/
-export function reviewerProof(body, calls = []) {
-  const line = norm(leadLine(body))
-  const lead = (t) => norm(leadLine(t))
-  return !!line && calls.some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && (lead(c.result) === line || (c.report && lead(c.report) === line)) && !norm(c.input?.prompt ?? '').includes(line))
-}
-export function authorProblem(body, ctx = {}) {
-  if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
-  const line = norm(leadLine(body))
-  const scripted = !!line && (ctx.calls ?? []).some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && [c.result, c.report].some((t) => norm(leadLine(t ?? '')) === line) && norm(c.input?.prompt ?? '').includes(line))
-  return `gate verdict: a verdict counts only from a gate session (a gate role: Tester, Reviewer, Critic ..., docs/TEAMS.md) or when its headline came out of a fresh reviewer subagent of this session (code-reviewer or evaluator). This session is ${ctx.role ? `the ${String(ctx.role).slice(0, 30)}` : 'not a gate role'} and no reviewer subagent returned this headline, so a builder cannot pass or merge its own work (gate.md, Rounds).${scripted ? ' A reviewer did return this headline, but the prompt you gave it already contained it; ask for the format with placeholders, never the finished headline.' : ''}${(ctx.calls ?? []).find((c) => c.unread) ? ` This session has more reviewer reports than the hook reads: only the newest ${(ctx.calls ?? []).find((c) => c.unread).unread} are read, so a verdict from an older reviewer is not seen. Run a fresh reviewer subagent, then post its headline.` : ''}`
-}
-
-// "Gate 4.2/5 (L, round 3) [important]" or "Gate 5/5 (S, round 1)" or "Gate fail, round 2".
-// Only a line that STARTS with "Gate <score>/5", "Gate fail" or "Gate pass" is a verdict; "the gate flagged ... round 1" is talk.
+const filled = (t) => String(t).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+export const leadLine = (t) => { const ls = filled(t); return (SHA_LINE.test(ls[0] ?? '') && ls.length > 1 ? ls[1] : ls[0]) ?? '' }
+const HEADLINE_FIRST = 'headline first: "Gate <score>/5 (<size>)" is the first line of the report, or the line right after one "Judged head <sha>" line; move it up'
+export const GATE_ROLE = /^(tester|reviewer|security|legal|playtester|hook checker|critic|story editor|evaluator)$/i // rule-guard's GATE_ROLES (a test keeps them equal); the exact Roster name, never a prefix
+export const REVIEWER = /^(code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team)$/ // also in hooks.json and install.mjs (a test keeps them equal)
 const HEADLINE = /^[\s*_#-]*Gate\s+(?:(\d(?:[.,]\d+)?)\s*\/\s*5|(fail(?:ed)?)|(pass(?:ed)?))\b(?:[^\n]*?\b(?:round|runde)\s+(\d+))?/i
-// A verdict opens the post (the first non-empty line, never a quoted older one); without a number it is the next round (parseHeadline's round null).
+// A verdict opens the post (never a quoted older one); without a round it is the next one (round null), "Gate pass" without a number is a 5 with text null.
 export function parseHeadline(text) {
   const line = leadLine(text)
   const m = line.match(HEADLINE)
@@ -129,38 +76,233 @@ export function parseHeadline(text) {
   const score = m[1] !== undefined ? Number(m[1].replace(',', '.')) : m[3] ? 5 : null
   return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /\b(important|risky|wichtig)\b/i.test(line) }
 }
+const exact = (text) => /^\d[.,]\d\d$/.test(text ?? '')
+const scoreProblem = (head, bar) => head.score > 5 ? `gate round counter: a score is out of 5, "${head.text}" is not a verdict`
+  : head.text && head.score < 5 && head.score >= bar && !exact(head.text) ? `gate round counter: a pass below 5 is written as the exact mean with two decimals, never rounded (4.46 is a fail, 4.50 a pass); "${head.text}" is refused (gate.md, Scored gates).` : null
+
 const lastPass = (l) => !!l.rounds.at(-1)?.pass
 // The first round of the passing run that ends the ledger: polish rounds count from there, not from an older pass.
 const firstPass = (l) => { let n = null; for (const r of [...l.rounds].reverse()) { if (!r.pass) break; n = r.n } return n }
 export const POLISH_ROUNDS = 2 // after a PASS at most 2 more rounds toward 5/5 (gate.md, Scored gates)
 
-// null = the round may happen; else the reason. A round right after a passing round needs no director or card (a mergeable
+// What the next round of an asset waits for: 'replan', 'card' or null. A round right after a passing round needs neither (a mergeable
 // version exists), for 2 rounds; a round after a fall-back below the threshold is a normal round again.
+function due(l, round = lastRound(l) + 1) {
+  if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
+  if (round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && !l.director) return 'replan'
+  return round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS) ? 'card' : null
+}
+// null = the round may happen; else the reason.
 export function roundProblem(l, round) {
   const last = lastRound(l)
   if (!Number.isInteger(round) || round < 1) return `round "${round}" is not a number`
-  if (round > last + 1) return `round ${round} skips ahead: ${l.asset} stands at round ${last} in its ledger. Rounds count up by one per asset and never start over, a fresh thread goes on from the ledger (gate.md, Rounds).`
-  if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
-  if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
-  if (round <= FREE_ROUNDS) return null
-  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
-  if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
+  if (round > last + 1) return `round ${round} skips ahead: ${l.asset} stands at round ${last}. Rounds count up by one per asset and never start over (gate.md, Rounds).`
+  if (round < last) return `round ${round} is behind the count (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
+  const need = due(l, round)
+  if (need === 'replan') return `round ${round} of ${l.asset} needs a new plan: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "${CLI} replan ${l.asset} --plan <file>" (on Fable, or on Opus with --why "<reason>"). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
+  if (need === 'card') return `round ${round} of ${l.asset} needs a card to yskills: ${round - 1} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "${CLI} card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
 
-export function recordRound(l, { round, score, important }, at = new Date().toISOString()) {
+// `no` marks a round that is never a pass, whatever its number says (a changed or typed verdict).
+export function recordRound(l, { round, score, important, no = false, ...more }, at = new Date().toISOString()) {
   const imp = l.important || !!important
-  const pass = score !== null && (score >= 5 || score >= threshold(imp))
-  const rounds = [...l.rounds.filter((r) => r.n !== round), { n: round, score, pass, at }]
+  const pass = !no && score !== null && (score >= 5 || score >= threshold(imp))
+  const rounds = [...l.rounds.filter((r) => r.n !== round), { n: round, score, pass, at, ...more }]
   return { ...l, important: imp, rounds, passed: rounds.some((r) => r.pass) }
 }
 
 export function mergeProblem(l) {
-  if (l.waived) return null
-  if (!l.rounds.length) return `${l.asset}: no gate round is counted for this PR, so it cannot merge (a merge cannot be taken back). The gate posts its verdict first, as "Gate <score>/5 (<size>, round <n>)" with the comment tool; then the merge works (gate.md, Rounds).`
+  if (!l.rounds.length) return `${l.asset}: no verdict is counted on this PR${l.typed ? ' (a pass typed by hand is not read)' : ''}. Post it with "${CLI} post ${l.asset} --body-file <f>" first; a merge cannot be taken back (gate.md, Rounds).`
   if (lastPass(l)) return null
   const r = l.rounds.at(-1)
-  return `${l.asset}: the last gate round (${r.n}) scored ${r.score ?? 'no score'}, under ${threshold(l.important)}: no merge below the threshold, no exception. Fix it (next round ${r.n + 1}), or put ONE card to yskills; only his answer on it frees a merge (gate-rounds.mjs waive).`
+  return `${l.asset}: the last gate round (${r.n}) ${r.why ?? `scored ${r.score ?? 'no score'}, under ${threshold(l.important)}`}: no merge below the threshold, no exception. Fix it and have it judged again (round ${r.n + 1})${l.typed ? `; a pass typed by hand is not read, post it with "${CLI} post"` : ''}. Only yskills merges it anyway, on GitHub.`
+}
+
+// ---- the PR's comments (#1013). `post`, `replan` and `card` sign what they write with a sum over the PR and the opening lines. It is no secret: it
+// tells what the counter wrote from what was typed or changed by hand, and one PR from another.
+export const sumOf = (ref, text) => createHash('sha256').update(`${ref}\n${text}`).digest('hex').slice(0, 12)
+const signed = (ref, text) => `${text}, sum ${sumOf(ref, text)}`
+const JUDGED = /^Judged head ([0-9a-f]{40}) into (\S+), by (.+?) in session[_ ](\w+), sum [0-9a-f]{12}$/
+const REPLAN = /^Re-plan after round (\d+), on (.+?) in session[_ ]\w+(?:, because .+)?, sum [0-9a-f]{12}$/
+const CARD = /^Card (cmsg_\w+) after round (\d+), in session[_ ]\w+, sum [0-9a-f]{12}$/
+const fits = (ref, text) => { const m = text.match(/^([^]*), sum ([0-9a-f]{12})$/); return !!m && sumOf(ref, m[1]) === m[2] }
+
+// The same ledger object readLedger gives, built from the PR's comments. `writes(user)` says whether an account may write to the repo.
+export function prLedger(ref, comments, writes) {
+  let l = { ...blank(ref), typed: 0 }
+  const cards = new Set(), posted = new Set()
+  for (const c of [...comments].sort((a, b) => a.id - b.id)) {
+    const lines = filled(c.body), head = parseHeadline(c.body), last = lastRound(l), opens = /^(?:Re-plan|Card) /.test(lines[0] ?? '')
+    if (!(head || opens) || !(Date.parse(c.created_at) >= Date.parse(SINCE)) || !writes(c.user)) continue
+    if (opens) { // counted where it was due; a copy or a typed one opens nothing
+      const replan = lines[0].match(REPLAN), card = lines[0].match(CARD)
+      if (!(replan || card) || !fits(ref, lines[0]) || due(l) !== (replan ? 'replan' : 'card') || Number(replan ? replan[1] : card[2]) !== last) continue
+      if (replan) l.director = { model: replan[2], round: last, at: c.created_at }
+      else if (!cards.has(card[1])) { cards.add(card[1]); l.card = { ref: card[1], round: last, at: c.created_at } }
+      continue
+    }
+    const second = /^Judged head\b.*\bsum\b/i.test(lines[1] ?? ''), m = lines[1]?.match(JUDGED), numberless = head.score === 5 && head.text === null
+    if (second && !(m && fits(ref, `${lines[0]}\n${lines[1]}`))) { l = recordRound(l, { ...head, round: last + 1, no: true, why: 'was changed after it was posted, or copied from another PR' }, c.created_at); continue }
+    if (!second) { // typed by hand: a fail counts, a pass is not read
+      if (head.score !== null && head.score >= threshold(l.important || head.important)) l.typed++
+      else l = recordRound(l, { ...head, round: last + 1, no: true }, c.created_at)
+      continue
+    }
+    const no = numberless || !!scoreProblem(head, threshold(l.important || head.important)), copy = posted.has(lines[1])
+    posted.add(lines[1])
+    if (!(head.round > last)) { // a copy of an older verdict is not read; a second reviewer's fail posted at the same moment is no copy
+      if (!copy && !(head.score >= threshold(l.important || head.important))) l = recordRound(l, { ...head, round: last + 1, no: true }, c.created_at)
+      continue
+    }
+    l = recordRound(l, { round: head.round, score: head.score, important: head.important, no, head: m[1], base: m[2], by: m[3], session: m[4], ...(no ? { why: 'has no exact score' } : {}) }, c.created_at)
+  }
+  return { ...l, cards: [...cards] }
+}
+
+// What a PR changes, file by file, without the line numbers: a merge of main moves lines, not the change. null = cannot be told (a cut list, an unknown commit).
+// A changed file mode shows nowhere in GitHub's answer, so it is not seen.
+const FILES_CUT = 300 // compare names no more files than this
+function changeOf(files) {
+  if (!files || files.length >= FILES_CUT) return null
+  return files.map((f) => {
+    const lines = f.patch?.split('\n').map((l) => l.replace(/^@@ [^@]* @@/, '@@')) ?? [], edits = lines.filter((l) => /^[+-]/.test(l))
+    let body = f.patch !== undefined && edits.length === f.changes ? lines : null // no patch, or a cut one: the file itself
+    if (body && /(?:^|\/)features\.json$/.test(f.filename)) {
+      body = withoutPasses(edits)
+      if (!body.length && f.status === 'modified') return null
+    }
+    return JSON.stringify([f.filename, f.previous_filename ?? '', f.status, body ?? `blob ${f.sha}`])
+  }).filter(Boolean).sort().join('\n')
+}
+// The gate writes `passes` after a pass (gate.md), so its value is no change: two lines that differ only there drop out, every other line loses the value.
+function withoutPasses(edits) {
+  const flat = (l) => l.replace(/("passes"\s*:\s*)(?:true|false)/g, '$1_'), rest = edits.map(flat)
+  for (const out of edits.filter((l) => l[0] === '-' && l.includes('"passes"')).map(flat)) {
+    const put = rest.indexOf(`+${out.slice(1)}`)
+    if (put >= 0) { rest.splice(put, 1); rest.splice(rest.indexOf(out), 1) }
+  }
+  return rest
+}
+// The files that decide whether a PR may merge: a PR that touches them is important (gate.md, Rounds).
+const THE_CHECK = /^(?:(?:global|cloud|\.github\/workflows)\/|(?:install\.mjs|scripts\/gate-status\.mjs|config\/ruleset-main\.json)$)/
+
+const GH = (env) => (args, input) => execFileSync('gh', ['api', ...args], { env, input: input ?? '', encoding: 'utf8', maxBuffer: 1 << 28, timeout: 60_000, stdio: ['pipe', 'pipe', 'pipe'] })
+const ghText = (e) => (String(e?.stderr || e?.message || e).trim().split('\n').at(-1) ?? '').slice(0, 200)
+// One PR as GitHub answers it. Every read that fails throws, so no caller takes silence for an answer; only a 404 is one.
+function pullRequest(gh, repo, n) {
+  const ref = `${repo}#${n}`
+  const get = (path) => JSON.parse(gh([`repos/${repo}/${path}`]))
+  const known = (path) => { try { return get(path) } catch (e) { if (/HTTP 404/.test(`${e?.stderr ?? ''}${e?.message ?? ''}`)) return null; throw e } }
+  const pages = (path, want, what) => { // gh --paginate can stop early without an error, so the pages are counted
+    const all = []
+    for (let page = 1; ; page++) { const rows = get(`${path}?per_page=100&page=${page}`); all.push(...rows); if (rows.length < 100) break }
+    if (all.length < want) throw new Error(`only ${all.length} of ${want} ${what} could be read`)
+    return all
+  }
+  const memo = (fn) => { const seen = new Map(); return (k) => { if (!seen.has(k)) seen.set(k, fn(k)); return seen.get(k) } }
+  const pr = get(`pulls/${n}`)
+  const mayWrite = memo((login) => /^(admin|maintain|write)$/.test(known(`collaborators/${encodeURIComponent(login)}/permission`)?.permission ?? ''))
+  const base = pr.base.ref.split('/').map(encodeURIComponent).join('/')
+  const touches = (f) => THE_CHECK.test(f.filename) || THE_CHECK.test(f.previous_filename ?? '')
+  const files = memo((sha) => known(`compare/${base}...${sha}?per_page=1`)?.files ?? null)
+  return {
+    ref, repo, n, pr, send: (method, path, body) => gh(['-X', method, `repos/${repo}/${path}`, ...(body ? ['--input', '-'] : [])], body && JSON.stringify(body)),
+    ledger: () => prLedger(ref, pages(`issues/${n}/comments`, pr.comments, 'comments'), (user) => !!user?.login && user.type !== 'Bot' && mayWrite(user.login)),
+    commits: memo(() => { if (pr.commits > 250) throw new Error(`${ref} has ${pr.commits} commits and GitHub lists only 250: split it, or squash it on a new branch`); return pages(`pulls/${n}/commits`, pr.commits, 'commits') }),
+    touchesCheck: memo(() => pr.changed_files > 3000 || pages(`pulls/${n}/files`, pr.changed_files, 'files').some(touches)), // GitHub lists no more than 3000
+    // The verdict still fits: judged into the same base, and on this head or on a commit with the same change.
+    fitsHead: (r) => { if (r.base !== pr.base.ref) return false; if (r.head === pr.head.sha) return true; const now = changeOf(files(pr.head.sha)); return now !== null && now === changeOf(files(r.head)) },
+  }
+}
+// Where a PR stands: { l, short, why }; why is null when its newest verdict is a pass that fits the head.
+function standing(hub) {
+  const l = hub.ledger(), r = l.rounds.at(-1), why = mergeProblem(l)
+  if (!r) return { l, short: 'no verdict on this head', why }
+  if (why) return { l, short: 'no pass on this head', why }
+  if (r.score < IMPORTANT_THRESHOLD && hub.touchesCheck()) return { l, short: 'no pass on this head', why: `${l.asset}: this PR changes the check itself, or more files than GitHub lists, so it needs ${IMPORTANT_THRESHOLD}; round ${r.n} scored ${r.score}.` }
+  if (!hub.fitsHead(r)) return { l, short: 'no verdict on this head', why: `${l.asset}: the pass of round ${r.n} judged ${r.head.slice(0, 7)} into ${r.base}, and the PR's change is another one now (head ${hub.pr.head.sha.slice(0, 7)} into ${hub.pr.base.ref}). Have the new head judged (round ${r.n + 1}).` }
+  return { l, short: 'pass on this head', why: null }
+}
+
+// ---- who judges. A gate role or a session that built nothing here judges itself; every other session posts what a reviewer agent reported to it.
+const stamp = (kind, env) => { const id = String(env.CLAUDE_CODE_SESSION_ID ?? '').replace(/\W/g, ''); return id ? join(env.CLAUDE_SETUP_TMP || tmpdir(), `claude-setup-${kind}-${id}`) : null }
+const noted = (kind, env) => { const f = stamp(kind, env); return f ? read(f).trim() : '' }
+const sessionId = (env) => String(env.CLAUDE_CODE_REMOTE_SESSION_ID ?? '').match(/^(?:cse|session)_(\w+)$/)?.[1] ?? null // the laptop has none
+const sessionText = (env) => { const id = sessionId(env); return id ? `session_${id}` : 'session unknown' }
+const namedBy = (commit) => [...String(commit.commit?.message ?? '').matchAll(/^Claude-Session:\s*https:\/\/claude\.ai\/code\/session_(\w+)/gm)].map((m) => m[1])
+// null = this session may judge the PR; else why not. `also`: a role beside the gate roles (a Designer re-plans).
+function judgeProblem(hub, env, also = null) {
+  const role = noted('role', env), me = sessionId(env), own = me && hub.commits().some((c) => namedBy(c).includes(me))
+  if (own) return 'the PR\'s commits name this session, and a builder never passes its own work'
+  if (role) return GATE_ROLE.test(role) || also?.test(role) ? null : `this session is a ${role.slice(0, 30)}, not a gate role`
+  if (!me) return 'this session has no role stamp and does not know its id'
+  return hub.commits().every((c) => c.parents?.length > 1 || namedBy(c).length) ? null : 'a commit of the PR names no session, so nobody can tell who built it'
+}
+
+// ---- the reviewer agents' reports (#1013). The hook step `seen` notes them; the session that called the agent cannot write the file (STAMP).
+const reportsFile = (env) => { const f = stamp('reports', env); return f && `${f}.jsonl` }
+const headOf = (text) => filled(text).slice(0, 3).map((l) => l.match(/^[*_`#>\s]*(?:judged\s+head|head\s+judged)\W+([0-9a-f]{40})\b/i)?.[1]).find(Boolean)?.toLowerCase() ?? null
+const sizeOf = (text) => leadLine(text).match(/\(\s*([SML])\b/)?.[1] ?? null
+const TOLD = /\bGate\s+(\d(?:[.,]\d+)?)\s*\/\s*5\b(?:[^\n]{0,60}?\b(?:round|runde)\s+(\d+))?|(?:^|["'`*])[ \t]*Gate pass(?:ed)?\b/gim // "a counted gate pass" in a sentence is talk
+const rowsIn = (f) => (f ? read(f) : '').split('\n').flatMap((x) => { try { return [JSON.parse(x)] } catch { return [] } })
+// Hook input in, at most one line out: { t: 'sent' } the headlines a reviewer's prompt held, { t: 'report' } what it answered.
+export function seen(input, env = process.env, now = Date.now()) {
+  const session = String(input?.session_id ?? '')
+  if (!session.replace(/\W/g, '')) return
+  const f = reportsFile({ ...env, CLAUDE_CODE_SESSION_ID: session }), at = new Date(now).toISOString(), by = String(input.agent_type ?? ''), t = input.tool_input ?? {}
+  const note = (row) => appendFileSync(f, `${JSON.stringify({ at, ...row })}\n`)
+  if (input.hook_event_name === 'PreToolUse') { // what a reviewer is sent; what a reviewer itself sends is its report
+    const type = String(t.subagent_type ?? ''), message = input.tool_name === 'SendMessage'
+    const told = [...String(t.prompt ?? t.message ?? '').matchAll(TOLD)].map((m) => ({ score: m[1] ? Number(m[1].replace(',', '.')) : 5, round: m[2] ? Number(m[2]) : null }))
+    if (!REVIEWER.test(by) && (message ? told.length : REVIEWER.test(type))) note({ t: 'sent', type, told })
+    return
+  }
+  const text = String((input.tool_name === 'SubagentHandback' ? t.message : input.last_assistant_message) ?? '').replace(/^\s*(?:```\w*[ \t]*\r?\n)?[\s`]*/, '') // a report in a code fence is one
+  if (!text || !REVIEWER.test(by)) return
+  const h = parseHeadline(text), row = { t: 'report', type: by, agent: String(input.agent_id ?? ''), read: !!h, score: h?.score ?? null, text: h?.text ?? null, head: headOf(text), important: !!h?.important }
+  const rows = rowsIn(f), own = rows.filter((r) => r.t === 'report' && r.agent === row.agent), last = rows.findLast((r) => r.t === 'posted' || own.includes(r))
+  if (last?.t === 'report' && last.read === row.read && last.score === row.score && last.head === row.head) return // both routes can carry one report
+  if (!h && own.some((r) => r.read)) return // talk after the report
+  note(row)
+}
+// The reports on this asset that no verdict has used up yet, oldest first. `told`: the prompt had named the score, and that agent stays spoiled for it.
+function openReports(l, heads, env) {
+  const rounds = l.rounds, last = rounds.at(-1), over = (x, at) => rounds.some((r) => r.n === x.round && r.score === x.score && Date.parse(r.at) <= Date.parse(at)) // the headline of a round that is over is history
+  const sent = [], met = new Set(), spoiled = new Set()
+  let open = [], mine = null
+  for (const r of rowsIn(reportsFile(env))) {
+    if (r.t === 'sent') sent.push({ type: r.type, told: r.told.filter((x) => !over(x, r.at)).map((x) => x.score) })
+    else if (r.t === 'posted' && (heads ? r.ref === l.asset : !r.ref.includes('#'))) { mine = r.round; open = open.slice(open.findLastIndex((x) => x.head === r.head) + 1) } // the posted commit's reports are used up, and all before them
+    else if (r.t === 'report') { // each report answers one prompt: the one that named its score, else one that named none
+      const asked = (s) => !s.type || s.type === r.type, named = sent.findIndex((s) => asked(s) && s.told.includes(r.score)), plain = sent.findIndex((s) => asked(s) && !s.told.length)
+      const at = named >= 0 ? named : met.has(r.agent) ? -1 : plain >= 0 ? plain : sent.findIndex(asked)
+      if (at >= 0) sent.splice(at, 1)
+      if (named >= 0) spoiled.add(`${r.agent} ${r.score}`)
+      met.add(r.agent)
+      if (heads ? !r.head || heads.has(r.head) : !r.head) open.push({ ...r, told: spoiled.has(`${r.agent} ${r.score}`) })
+    }
+  }
+  return open.filter((r) => !last || mine === last.n || Date.parse(r.at) > Date.parse(last.at)) // another session posted since
+}
+// The report that decides for this asset, or why none does. `heads`: the PR's commits (null for a named asset, whose reports name no commit). A report
+// that cannot count holds every pass back until its agent type gives one that does, so a fail nobody could read is never lost.
+function decided(l, heads, important, env) {
+  const open = openReports(l, heads, env), bar = threshold(important || l.important || open.some((r) => r.important)), passes = (r) => r.score !== null && r.score >= bar
+  const flaw = (r) => !r.read || (heads && r.score === 5 && r.text === null) ? 'does not open with "Gate <score>/5 (<size>)"'
+    : heads && !r.head ? 'has no line "Judged head <40 hex>" below its headline'
+    : passes(r) && r.told ? 'gives the score its prompt had already named; ask a new reviewer for the format with placeholders, never the finished headline'
+    : passes(r) && scoreProblem(r, bar) ? `is rounded to ${r.text}; a pass below 5 is the exact mean with two decimals` : null
+  const good = open.filter((r) => !flaw(r)), held = open.findLast((r) => flaw(r) && !good.some((x) => x.type === r.type))
+  const hold = held && { why: `the ${held.type}'s report cannot count: it ${flaw(held)}` }
+  if (!good.length) return hold ?? { why: 'no reviewer report on this PR is noted since the last verdict' }
+  const low = (rows) => [...rows].sort((a, b) => (a.score ?? -1) - (b.score ?? -1))
+  const perHead = [...new Set(good.map((r) => r.head))].map((head) => low([...new Set(good.map((r) => r.type))].flatMap((type) => {
+    const rows = low(good.filter((r) => r.head === head && r.type === type))
+    return rows.length ? [rows.length === 3 && new Set(rows.map((r) => r.agent)).size === 3 ? rows[1] : rows[0]] : [] // median of three (gate.md, Scored gates)
+  }))[0])
+  const report = perHead.find((r) => !passes(r)) ?? perHead.at(-1) // a fail on an older commit is posted before the pass on a newer one
+  return hold && passes(report) ? hold : { report, fail: !passes(report) }
 }
 
 // ---- picture card: a hub, start screen, main menu or art/visual style is shown as pictures from current games before anything is built. The hook does not
@@ -169,51 +311,22 @@ const THING = /\b(?:hubs?|start[\s_-]*(?:screens?|bildschirm\w*)|(?:title|titel)
 export const namesLook = (text) => THING.test(String(text).replace(/docker[\s_-]*hub|github[\s_-]*hub|hub\.docker\.com/gi, ''))
 const PICTURE_LINE = /^[ \t>*_-]*Picture card:[ \t*_`]*(?:\[[^\]]*\]\()?(#?cmsg_\w+|https?:\/\/[^\s)]*cmsg_\w+[^\s)]*)/im
 const PICTURE_NONE = /^[ \t>*_-]*Picture card:[ \t*_`]*none,[ \t]*because[ \t]+(?![<.\s])\S/im
-export const pictureRef = (text) => String(text).match(PICTURE_LINE)?.[1] ?? null // a real card id, not any URL
-export const pictureOk = (text) => !!pictureRef(text) || PICTURE_NONE.test(String(text))
+export const pictureOk = (text) => PICTURE_LINE.test(String(text)) || PICTURE_NONE.test(String(text)) // a real card id, not any URL
 const PICTURE_ASK = 'a `Picture card: <cmsg link>` line, or `Picture card: none, because <reason>` (gate.md, Picture card first)'
+const pictureProblem = (pr) => { const text = `${pr.title ?? ''}\n${pr.body ?? ''}`; return namesLook(text) && !pictureOk(text) ? `gate check: this PR names a hub, start screen, main menu or art/visual style but its body has no ${PICTURE_ASK}. A new one is shown to yskills as pictures with references from current games BEFORE the build; for work on an existing one write the "none, because" line.` : null }
 
-const num = (brief, key) => { const m = String(brief).replace(/[*_`]/g, '').match(new RegExp(`^[ \\t>-]*${key}:[ \\t]*([^\\n]*)`, 'im')); return m ? m[1].trim() : null }
-
-// Thread side (UserPromptSubmit): the spawn brief's Round / Asset / Picture card lines against the ledger. '' = fine.
-export function gateBrief(brief, { model = null, dir = ledgerDir() } = {}) {
-  const roundText = num(brief, 'Round')
-  const asset = num(brief, 'Asset')?.toLowerCase() ?? null
-  const out = []
-  if (roundText !== null) { // an Asset: line alone is fine
-    const round = Number(roundText?.match(/^\d+/)?.[0])
-    if (!roundText || !round) out.push('a gate-round brief needs a `Round: <n>` line')
-    else if (!asset) out.push('`Round:` needs an `Asset: <owner/repo#pr | name>` line, the count belongs to the asset')
-    else {
-      const l = readLedger(dir, asset)
-      const why = l.rounds.length ? roundProblem(l, round) : round > 1 ? `${asset} has no ledger: import its history first with "gate-rounds.mjs init ${asset} --round ${round - 1}"` : null
-      // The Fable Designer or Reviewer thread (the setup kit has no Designer) that becomes the director is the one start allowed to name a directed round before the director exists; a Fable Planner is not.
-      const directorStart = /fable/i.test(model ?? '') && /^[ \t>-]*Role:[ \t]*(Designer|Reviewer)\b/im.test(String(brief).replace(/[*_`]/g, '')) && round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && round === lastRound(l) + 1 && !l.director && !lastPass(l)
-      if (why && !directorStart) out.push(why)
-    }
-  }
-  const block = out.length ? `Gate check (.claude/skills/operator/gate.md, Rounds): ${out.join('; ')}. Do no work: send this reason to the coordinator (message_coordinator), then stop.` : ''
-  // The picture rule never stops a thread: the brief names a hub, start screen, main menu or art/visual style without the line, so the thread decides which it is.
-  const note = namesLook(brief) && !pictureOk(brief) ? `Picture check (gate.md, Picture card first): this brief names a hub, start screen, main menu or art/visual style without ${PICTURE_ASK}. If it introduces a new one, do no work and tell the coordinator (message_coordinator); if it works on an existing one, go on and say so in your first reply.` : ''
-  return [block, note].filter(Boolean).join('\n')
-}
-
-// ---- proofs the hook reads from the session's transcript
-const cmsg = /#?(cmsg_\w+)/
-export function cardProof(ref, calls) {
-  const id = String(ref).match(cmsg)?.[1]
-  return !!id && calls.some((c) => /request_decision|post_widget/.test(c.name) && c.result.includes(id))
-}
+// Thread side (UserPromptSubmit). The picture rule never stops a thread: the brief names a hub, start screen, main menu or art/visual style without the line, so the thread decides which it is.
+export const gateBrief = (brief) => namesLook(brief) && !pictureOk(brief) ? `Picture check (gate.md, Picture card first): this brief names a hub, start screen, main menu or art/visual style without ${PICTURE_ASK}. If it introduces a new one, do no work and tell the coordinator (message_coordinator); if it works on an existing one, go on and say so in your first reply.` : ''
 
 // ---- #867 owner rows: a verdict that would be counted as a pass needs a green rows report when the project files hold OWNER-REGRESSIONS.md (gate.md, Owner regression rows).
 // `Owner rows: <path>` (or `Build check: <path>`, slice 4) names the report; a verdict that names a `Pre-gate:` file takes its rows from that file. The list is read from the first root only, as in pregateCheck.
 const ROWS_LINE = /^[ \t>*_-]*(?:Owner rows|Build check):[ \t*_`]*(\S+?)[ \t*_`]*$/im
 const PREGATE_LINE = /^[ \t>*_-]*Pre-gate:[ \t*_`]*(?:(plan|gate)\s+)?(\S+?)[ \t*_`]*$/im
 export function rowsProblem(body, env = process.env) {
-  if (typeof rules.ownerRows !== 'function' || typeof rules.ownerRowProblems !== 'function') return null
   const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
   const listFile = roots[0] && join(roots[0], 'OWNER-REGRESSIONS.md')
   if (!listFile || !existsSync(listFile)) return null // no list, no rows check
+  if (typeof rules.ownerRows !== 'function' || typeof rules.ownerRowProblems !== 'function') return 'gate owner rows: the installed rule-guard.mjs is older than the counter and cannot read the rows; refresh the installed guards (node install.mjs, or a new cloud thread).'
   const list = rules.ownerRows(read(listFile))
   if (list.problems.length) return `gate owner rows: OWNER-REGRESSIONS.md is red (${list.problems[0]}); fix the list first (gate.md, Owner regression rows).`
   const ask = 'a counted PASS in a project with OWNER-REGRESSIONS.md carries a line `Owner rows: <path>` naming a report whose `## Owner rows` block is green (`Rows type: code|plan|build`, or the pre-gate file; gate.md, Owner regression rows)'
@@ -237,22 +350,7 @@ export function rowsProblem(body, env = process.env) {
   return bad.length ? `gate owner rows: ${path} is red, first problem: ${bad[0]}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}. A pass is not counted until its rows block is green (gate.md, Owner regression rows).` : null
 }
 
-function verdictProblem(dir, asset, head, dry, body = '', env = process.env) {
-  const l = readLedger(dir, asset)
-  if (head.score > 5) return `gate round counter: a score is out of 5, "${head.text}" is not a verdict`
-  if (head.text && head.score < 5 && head.score >= threshold(l.important || head.important) && !/^\d[.,]\d\d$/.test(head.text)) return `gate round counter: a pass below 5 is written as the exact mean with two decimals, never rounded (4.46 is a fail, 4.50 a pass); "${head.text}" is refused (gate.md, Scored gates).`
-  const round = head.round ?? lastRound(l) + 1
-  const bad = roundProblem(l, round)
-  if (bad) return `gate round counter: ${bad}`
-  const same = l.rounds.find((r) => r.n === round)
-  if (same && same.score !== head.score) return `gate round counter: round ${round} of ${asset} is already in the ledger with score ${same.score ?? 'none'}; a round is scored once (gate.md, Rounds). The next verdict is round ${round + 1}.`
-  const next = recordRound(l, { ...head, round })
-  if (next.rounds.find((r) => r.n === round)?.pass) { const why = rowsProblem(body, env); if (why) return why }
-  if (!dry) writeLedger(dir, next)
-  return null
-}
-// ---- Bash, decided by command position (Fable director, gate round 4: regexes over the raw string cannot tell a command from quoted
-// text, and each fix moved the line). One small tokenizer gives argv lists; text inside quotes, a commit message or an echo is data.
+// ---- Bash, decided by command position: one small tokenizer gives argv lists; text inside quotes, a commit message or an echo is data.
 const base = (p) => String(p).split(/[\\/]/).pop().replace(/\.exe$/i, '')
 const WRAPPERS = new Set(['env', 'command', 'sudo', 'time', 'nohup', 'exec', 'builtin'])
 const WRITERS = new Set(['rm', 'unlink', 'shred', 'mv', 'tee', 'truncate', 'dd', 'ln', 'install', 'touch', 'chmod', 'chown', 'rsync', 'cp', 'curl', 'wget', 'patch', 'split', 'unzip', 'set-content', 'add-content', 'out-file', 'remove-item', 'new-item', 'copy-item', 'move-item', 'del', 'ri'])
@@ -346,14 +444,14 @@ const needsValue = (f, opts) => { if (!/^-[A-Za-z]/.test(f)) return false; for (
 const WRAP_VALUE = { sudo: 'ugCDRThprtU', env: 'uCS' } // one-letter options of a wrapper that take a value
 const SETUP_VAR = /^(?:CLAUDE_SETUP_[A-Z_]+|HOME|USERPROFILE)=/ // HOME moves the CLI's default ledger dir just like the CLAUDE_SETUP_* ones
 function simple(c) {
-  let a = [...c.argv], env = false
+  let a = [...c.argv], env = false, wrapped = false // wrapped: env in front of the command (#1013: env -i clears what the counter reads)
   const sets = [] // NAME=value prefixes (#946: GIT_DIR and GIT_WORK_TREE point git at another tree)
   let chdir = null // env -C / sudo -D: the folder the command runs in (#946)
   for (;;) {
     while (a.length && /^[A-Za-z_]\w*=/.test(a[0])) { env ||= SETUP_VAR.test(a[0]); sets.push(a.shift()) }
     const w = a.length ? base(a[0]) : ''
     if (KEYWORDS.has(w)) { a.shift(); continue }
-    if (WRAPPERS.has(w)) { a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); const k = /^-[A-Za-z]/.test(f) ? [...f.slice(1)].findIndex((ch) => (WRAP_VALUE[w] ?? '').includes(ch)) + 1 : 0; if (k > 0 && f[k] === ({ env: 'C', sudo: 'D' })[w]) chdir = f.slice(k + 1) || a[0]; else if (f === '--chdir') chdir = a[0]; else if (f.startsWith('--chdir=')) chdir = f.slice(8); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
+    if (WRAPPERS.has(w)) { wrapped ||= w === 'env'; a.shift(); while (a.length && (a[0].startsWith('-') || /^[A-Za-z_]\w*=/.test(a[0]))) { env ||= SETUP_VAR.test(a[0]); if (/^[A-Za-z_]\w*=/.test(a[0])) sets.push(a[0]); const f = a.shift(); const k = /^-[A-Za-z]/.test(f) ? [...f.slice(1)].findIndex((ch) => (WRAP_VALUE[w] ?? '').includes(ch)) + 1 : 0; if (k > 0 && f[k] === ({ env: 'C', sudo: 'D' })[w]) chdir = f.slice(k + 1) || a[0]; else if (f === '--chdir') chdir = a[0]; else if (f.startsWith('--chdir=')) chdir = f.slice(8); if (needsValue(f, WRAP_VALUE[w] ?? '') || LONG_VALUE.has(f)) a.shift() } continue }
     if (w === 'timeout' || w === 'nice') { // own flags (some take a value), timeout also its duration
       a.shift()
       while (a.length && a[0].startsWith('-')) { const v = /^-[ksn]$/.test(a[0]) || LONG_VALUE.has(a[0]) || a[0] === '--adjustment'; a.shift(); if (v) a.shift() }
@@ -363,7 +461,7 @@ function simple(c) {
     break
   }
   if (a.length && ['export', 'declare', 'typeset'].includes(base(a[0]))) env ||= a.some((x) => SETUP_VAR.test(x))
-  return { a0: a.length ? base(a[0]) : '', args: a.slice(1), redirs: c.redirs, env, sets, chdir, body: c.body ?? c.ref?.body }
+  return { a0: a.length ? base(a[0]) : '', args: a.slice(1), redirs: c.redirs, env, wrapped, sets, chdir, body: c.body ?? c.ref?.body }
 }
 // Every simple command of the text, also what sits in $( ), backticks and bash -c '...'.
 export function simpleCommands(text, depth = 0) {
@@ -382,33 +480,28 @@ export function simpleCommands(text, depth = 0) {
 }
 
 const GUARD_FILE = /\.claude[\\/]claude-setup[\\/](?:rule-guard|team-guard|gate-rounds|task-ledger|card-render)\.mjs$/
-const CLI_VERBS = ['status', 'check', 'init', 'direct', 'card', 'picture', 'waive', 'merge', 'post', 'record']
 const MERGE_DOOR = /pulls\/[^\s/]*\/(?:ccr\/auto_)?merge|repos\/[^\s/]+\/[^\s/]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge/ // the PR merge, its auto route and the branch merge (POST .../merges)
 const flat = (a) => posix.normalize(a.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))) // %-escapes (each on its own), doubled slashes, /./ and /../ read as the route they reach
 
-// gh decided by command position only: a merge goes through the counter. Comments are never read here: a verdict posted through plain gh
-// is not counted, so it can never lead to a merge (the comment tool or `post` counts it).
+// A merge goes through the counter. Comments are not read here: a verdict posted through plain gh carries no sum, so it never leads to a merge.
 function ghProblem(s, ctx = {}) {
   const w = [] // the subcommand words: flags and the value of -R/--repo dropped
   for (let j = 0; j < s.args.length; j++) { const x = s.args[j]; if (/^(-R|--repo)$/.test(x)) j++; else if (!x.startsWith('-')) w.push(x) }
   const gh = s.a0.toLowerCase() === 'gh'
   const merge = (gh && w[0] === 'pr' && w[1] === 'merge') || ((!gh || w[0] === 'api') && s.args.some((a) => MERGE_DOOR.test(a) || MERGE_DOOR.test(flat(a)))) // gh api, curl and wget reach the same routes
   if (merge && finderProblem(ctx.role)) return finderProblem(ctx.role)
-  return merge ? 'gate ledger: a merge goes through the counter (gate.md, Rounds): the merge tool mcp__github__merge_pull_request, or "node ~/.claude/claude-setup/gate-rounds.mjs merge <owner/repo#n> [--squash|--merge|--rebase] [--auto] [--delete-branch]". It refuses a PR without a counted pass.' : null
+  return merge ? 'gate ledger: a merge goes through the counter (gate.md, Rounds): "' + CLI + ' merge <owner/repo#n> [--squash|--merge|--rebase] [--delete-branch]". It refuses a PR without a counted pass.' : null
 }
 
-// The literal ledger or guard path only: a word that holds the ledger dir (or .claude/claude-setup/gate, project-files/gate) or an installed
-// guard file, as a redirect target or an argument of a writer. Shell tricks around it are a named Limit (gate.md, Rounds).
-// The session stamps the guards write in the temp dir: the role (who may post a verdict, hands-off) and the brief lock.
-const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts)-/
+// The session files the guards write in the temp dir: the role (who may judge), the brief lock and the reviewer reports.
+const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|reports)-/
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
-// A path compared lexically (security review 2026-11-12, round 2, finding 1): .., ./ and // collapse and backslashes read as slashes, so
-// <dir>/x/../ledger.json is the ledger. A NAME= prefix of a word is kept.
+// A path compared lexically: .., ./ and // collapse and backslashes read as slashes, so <dir>/x/../ledger.json is the ledger. A NAME= prefix stays.
 const lexical = (p) => posix.normalize(String(p).replace(/\\/g, '/'))
 const lexicalWord = (w) => { const m = String(w).match(/^([-\w]*=)?([\s\S]*)$/); return `${m[1] ?? ''}${lexical(m[2])}` }
-// What may name the counter file without being the counter (finding 3): plain reads only. find, awk and sed (as a script) can run code or write
-// a copy, so they are out; git and sed stay for the checkout's own work, but only in their safe forms below, and no read writes through a redirect.
+// What may name the counter file without being the counter: plain reads only (find and awk can run code or write a copy); git and sed only in
+// their safe forms below, and no read writes through a redirect.
 const READ_ONLY = new Set(['cat', 'grep', 'rg', 'ls', 'head', 'tail', 'wc', 'diff', 'stat', 'file', 'less', 'echo', 'printf', 'test', 'cd'])
 const EXEC_ARG = /^(?:-exec(?:dir)?|-ok(?:dir)?|-delete|-fprint\w*|--in-place\S*|--pre(?:-glob)?(?:=.*)?|--output(?:=.*)?|--ext-diff|--textconv|--(?:log|LOG)-file(?:=.*)?|--compile|--open-files-in-pager(?:=.*)?|-O\S*)$/
 const GIT_SAFE = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'ls-files', 'rev-parse', 'checkout', 'restore', 'grep']) // the subcommand must be the first word: no -c, no -C
@@ -428,15 +521,13 @@ const isCounterCall = (s) => s.a0 === 'node' && !s.args.some((a) => /^(-e|-p|--e
 function bashProblem(cmd, dir, ctx) {
   const { list, bad } = simpleCommands(cmd)
   if (bad && /\bgh\b|gate/.test(cmd)) return 'gate ledger: this command has unbalanced quotes and mentions gh or gate, so it cannot be read; write it plainly (gate.md, Rounds).'
-  // Only the ledger itself is protected: the dir, a file directly in it and grants/. Files below gate/<asset>/ (images, PLAN-REVIEW.md) are free (transition rule 6).
-  const dirRe = dir ? new RegExp(`^(?:[-\\w]*=)?${lexical(dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\/+$/, '')}(?:/(?:grants(?:/.*)?|[^/]*))?$`) : null
-  // each word is tested as typed and with its .., ./ and // collapsed (finding 1): <dir>/x/../ledger.json names the ledger
-  const named = (w) => !/\s/.test(w) && [w, lexicalWord(w)].some((x) => STAMP.test(x) || dirRe?.test(x) || /^(?:[-\w]*=)?(?:.*\/)?(?:project-files|\.claude\/claude-setup)\/gate(?:\/(?:grants(?:\/.*)?|[^/]*))?$/.test(x) || GUARD_FILE.test(x) || TRANSCRIPT.test(x))
-  const msg = 'gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; the installed guards change only through a claude-setup PR, and a session transcript (~/.claude/projects/**/*.jsonl) is never written by hand (M53).'
-  if (list.some((s) => s.env) && list.some((s) => s.a0 === 'node' && s.args.some((a) => base(a) === 'gate-rounds.mjs'))) return 'gate ledger: CLAUDE_SETUP_* variables (the ledger dir, the guard switch) are not set in a call that runs the counter; they would point it at another ledger (gate.md, Rounds).'
-  // Finding 1: the counter is run as `node <path>/gate-rounds.mjs <verb>` and nothing else. Any other command that names the file and is
-  // not a plain read (a copy, node -e, an import, a symlink) is refused, so the proofs cannot be walked around by renaming the script.
-  if (/gate-rounds\.mjs/.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); copying it, importing it or running it through node -e is refused, because the proofs live in this hook and in the CLI. To read the file use the Read or Grep tool.'
+  // Only the ledger itself is protected: the dir and a file directly in it. Files below gate/<asset>/ are free.
+  const dirRe = dir ? new RegExp(`^(?:[-\\w]*=)?${lexical(dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\/+$/, '')}(?:/[^/]*)?$`) : null
+  const named = (w) => !/\s/.test(w) && [w, lexicalWord(w)].some((x) => STAMP.test(x) || dirRe?.test(x) || /^(?:[-\w]*=)?(?:.*\/)?(?:project-files|\.claude\/claude-setup)\/gate(?:\/[^/]*)?$/.test(x) || GUARD_FILE.test(x) || TRANSCRIPT.test(x))
+  const msg = 'gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; nor are the installed guards (a claude-setup PR) or a session transcript (~/.claude/projects/**/*.jsonl, M53).'
+  if (list.some((s) => s.env) && list.some((s) => s.a0 === 'node' && s.args.some((a) => base(a) === 'gate-rounds.mjs'))) return 'gate ledger: variables such as CLAUDE_SETUP_* or HOME are not set in a call that runs the counter; they would point it at other files (gate.md, Rounds).'
+  // Any other command that names the counter and is no plain read (a copy, node -e, an import, a symlink) is refused, so a renamed script cannot judge.
+  if (/gate-rounds\.mjs/.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); a changed copy would judge by its own rules. To read the file use the Read or Grep tool.'
   const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
   let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
@@ -446,32 +537,19 @@ function bashProblem(cmd, dir, ctx) {
     if (s.redirs.some((r) => !/\s/.test(r) && (named(r) || GUARD_FILE.test(r)))) return msg
     const script = s.a0 === 'node' ? s.args.find((a) => base(a) === 'gate-rounds.mjs') ?? s.args.find((a) => !a.startsWith('-')) : null
     if (script && base(script) === 'gate-rounds.mjs') {
-      const at = s.args.indexOf(script)
-      const verb = s.args[at + 1]
-      if (!CLI_VERBS.includes(verb) || ['status', 'check'].includes(verb)) continue
-      // Round 2, finding 4 of the review: only the installed copy is the counter. A file of that name in a checkout or /tmp can be edited, and merge needs no grant.
-      if (!GUARD_FILE.test(script)) return `gate ledger: "${verb}" runs only from the installed copy, "node ~/.claude/claude-setup/gate-rounds.mjs ${verb} ..."; a file of that name anywhere else is not the counter (gate.md, Rounds).`
-      if (verb === 'merge') { const why = finderProblem(ctx.role) ?? mergeProblem(readLedger(dir, s.args[at + 2])); if (why) return why } // the hook checks the pass itself, not only the CLI
-      if (list.length !== 1 || /\$\(|`/.test(cmd)) return `gate ledger: "${verb}" runs as the only command of the call, without substitution, so its proof can be read (gate.md, Rounds).`
-      const ref = s.args[s.args.indexOf('--ref') + 1]
-      if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
-      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '')) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).`
-      if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
-      if (verb === 'waive' && !(ctx.humanAfter?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
-      if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
-      let body = null // the content this check read: a record grant carries its digest (finding 2)
-      if (verb === 'post' || verb === 'record') {
-        body = read(grantKey(s.args[s.args.indexOf('--body-file') + 1] ?? ''))
-        const why = authorProblem(body, ctx)
-        if (why) return why
-      }
-      if (!ctx.dry && GRANTED.includes(verb)) issueGrant(dir, verb, s.args[at + 2], grantRef(verb, s.args, ref), Date.now(), BODIED.includes(verb) ? body : null)
+      const verb = s.args[s.args.indexOf(script) + 1]
+      if (verb === 'status' || verb === undefined) continue
+      if (verb === 'seen') return 'gate ledger: "seen" is the hook step that notes what reviewer agents report; it is never run by hand (gate.md, Rounds).'
+      if (!GUARD_FILE.test(script)) return `gate ledger: "${verb}" runs only from the installed copy, "${CLI} ${verb} ..."; a file of that name anywhere else is not the counter (gate.md, Rounds).`
+      if (verb === 'merge' && finderProblem(ctx.role)) return finderProblem(ctx.role)
+      if (list.length !== 1 || /\$\(|`/.test(cmd)) return `gate ledger: "${verb}" runs as the only command of the call, without substitution, so it can be read (gate.md, Rounds).`
+      if (s.sets.length || s.wrapped || s.args[0] !== script) return `gate ledger: "${verb}" runs without variables, env or a node option (--env-file) in front of it: a session id, PATH or a temp dir set for the call would change what the counter reads (gate.md, Rounds).`
       continue
     }
     const writes = WRITERS.has(s.a0.toLowerCase()) || (s.a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (s.a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (s.a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
     const toCp = /^(cp|copy-item|rsync)$/i.test(s.a0) && !s.args.some((x) => /^-[a-zA-Z]*t|^--t/.test(x)) // only the destination is written
     if (writes && (toCp ? s.args.slice(-1) : s.args).some(named)) return msg
-    // #880 (gate round 3, Director plan): the mirror verb by command position, like the ledger above; the plugin record is setWrite's (#946).
+    // #880: the mirror verb copies a guard set into ~/.claude/claude-setup
     const a0 = base(s.a0).toLowerCase()
     if (a0 === 'node') {
       const at = s.args.findIndex((a) => !a.startsWith('-'))
@@ -481,13 +559,10 @@ function bashProblem(cmd, dir, ctx) {
   }
   return null
 }
-// #880: installed_plugins.json names the root the guards are mirrored from; the mirror verb copies a guard set into ~/.claude/claude-setup.
-const MIRROR_MSG = 'rule-guard: the installed guard set (~/.claude/claude-setup) and the plugins dir (~/.claude/plugins: the plugin record installed_plugins.json and every plugin root, setup-guards among them) are written only by plugins-refresh.sh and cloud/setup.sh (team-guard.mjs mirror from the recorded setup-guards root), never by hand (#880, #946); a guard change goes through a claude-setup PR.'
+const MIRROR_MSG = 'rule-guard: the installed guard set (~/.claude/claude-setup) and the plugins dir (~/.claude/plugins: the plugin record and every plugin root) are written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880, #946); a guard change goes through a claude-setup PR.'
 
-// #946: a write is judged by the path it reaches, not by the words it names. ~ and $HOME expand to the home and a relative word is read
-// from the cwd (the hook's, moved by each cd before it in the same call), so a directory as destination, `.` after a cd and a bare file
-// name in the plugins dir all count. Guarded: everything in ~/.claude/claude-setup but gate/ (the ledger rules above own it), and the
-// whole ~/.claude/plugins (the record, the marketplaces and every plugin root the start mirrors from or runs hooks out of).
+// #946: a write is judged by the path it reaches: ~ and $HOME expand, a relative word is read from the cwd (moved by each cd before it in the
+// same call). Guarded: everything in ~/.claude/claude-setup but gate/ (the ledger rules above own it), and the whole ~/.claude/plugins.
 const SETUP_TREE = /(?:^|\/)\.claude\/claude-setup(?:\/(?!gate(?:\/|$))[^]*)?$/
 const PLUGINS_TREE = /(?:^|\/)\.claude\/plugins(?:\/[^]*)?$/
 const trim = (p) => lexical(p).replace(/(?:\/\.)+$/, '').replace(/(.)\/+$/, '$1')
@@ -571,151 +646,187 @@ function setWrite(s, cwd, home) {
   return !remote && holds(d, home) && (s.args.some((x) => /^(-[a-zA-Z]*T[a-zA-Z]*|--no-target-directory)$/.test(x)) || srcs.some((x) => /(?:^|\/)\.$/.test(x) || (a0 === 'rsync' && /\/$/.test(x))))
 }
 
-// #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step, so a gated PR is not left
-// with no one to merge it. Nothing gets looser: a Researcher is now refused on every merge route, with or without a counted pass; every other role is unchanged.
+// #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step.
 export const FINDER_ROLE = /^researcher$/i
 export const finderProblem = (role) => FINDER_ROLE.test(role ?? '') ? `gate ledger: a ${String(role).slice(0, 30)} finds and reports, it does not merge. Send the fix to the coordinator (message_coordinator): it starts a \`Programmer · fix <what>\` thread at size S (docs/TEAMS.md, Sizes row S).` : null
 
 const POSTS = /^mcp__github__(add_issue_comment|pull_request_review_write|update_pull_request|add_reply_to_pull_request_comment|add_comment_to_pending_review)$/
 const MERGES = /^mcp__github__(merge_pull_request|enable_pr_auto_merge)$/
-const assetOf = (input) => {
-  const pr = Number(input.pullNumber ?? input.issue_number ?? input.pull_number)
-  return input.owner && input.repo && Number.isInteger(pr) && pr > 0 ? `${String(input.owner).toLowerCase()}/${String(input.repo).toLowerCase()}#${pr}` : null
-}
+const assetOf = (input) => `${String(input.owner ?? 'owner').toLowerCase()}/${String(input.repo ?? 'repo').toLowerCase()}#${input.pullNumber ?? input.issue_number ?? input.pull_number ?? 'n'}`
 
-// PreToolUse. ctx: { dir, model, calls (the session's tool calls), humanAfter(ref), dry }. Returns a reason or null. dry: check only; the
-// hook runs it first and commits (dry false) only when no other guard refused, so a refused post is never counted.
-// A Write or Edit target that is the ledger: a file directly in the ledger dir (or the project-files/gate folder) or under grants/.
-// The path is read lexically first (finding 1): <dir>/x/../ledger.json, <dir>/./l.json and <dir>//l.json are the ledger, not a file below x/.
+// A Write or Edit target that is the ledger of a named asset: a file directly in the ledger dir (or the project-files/gate folder).
 const ledgerFile = (file, dir) => {
   const f = lexical(file)
   return [dir, '/mnt/project-files/gate'].some((d) => {
     const root = `${lexical(d).replace(/\/+$/, '')}/`
     const rel = f.startsWith(root) ? f.slice(root.length) : f.includes('project-files/gate/') ? f.split('project-files/gate/').pop() : null
-    return rel !== null && (!rel.includes('/') || rel.startsWith('grants/'))
+    return rel !== null && !rel.includes('/')
   })
 }
+// PreToolUse, without a network: the doors around the counter. ctx: { dir, role, cwd, home }. Returns a reason or null.
 export function gateStep(tool, input = {}, ctx = {}) {
   const dir = ctx.dir ?? ledgerDir()
-  const file = String(input.file_path ?? '')
-  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && STAMP.test(file)) return 'gate ledger: the role stamp and the brief lock of a session are written only by the hooks (security review 2026-11-12), never by hand.'
-  const target = file || String(input.notebook_path ?? '')
-  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && TRANSCRIPT.test(lexical(target))) return 'gate ledger: a session transcript (~/.claude/projects/**/*.jsonl) is never written by hand: the origin proofs of the role lock, waive and approve read it (M53, plan section 7).'
-  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && ledgerFile(file, dir)) return 'gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; a verdict the hook missed is counted by its gate role with "gate-rounds.mjs record <name> --body-file <f>" (a PR: "gate-rounds.mjs post <owner/repo#n> --body-file <f>").'
-  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && /\.claude[\\/]claude-setup[\\/](gate-rounds|task-ledger|card-render|rule-guard|team-guard)\.mjs$/.test(file)) return 'gate ledger: the installed guards are changed only through claude-setup (a PR), never in place.'
-  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && target && guardedPath(reach(target, ctx.cwd ?? process.cwd(), ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())))) return MIRROR_MSG
-  if (tool === 'Bash' || tool === 'PowerShell') return bashProblem(String(input.command ?? ''), dir, ctx)
-  if (tool === 'mcp__github__create_pull_request') {
-    const text = `${input.title ?? ''}\n${input.body ?? ''}`
-    return namesLook(text) && !pictureOk(text) ? `gate check: this PR names a hub, start screen, main menu or art/visual style but its body has no ${PICTURE_ASK}. A new one is shown to yskills as pictures with references from current games BEFORE the build; for work on an existing one write the "none, because" line.` : null
+  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
+    const file = String(input.file_path || input.notebook_path || '')
+    if (STAMP.test(file)) return 'gate ledger: the role stamp, the brief lock and the reviewer reports of a session are written only by the hooks (security review 2026-11-12), never by hand.'
+    if (TRANSCRIPT.test(lexical(file))) return 'gate ledger: a session transcript (~/.claude/projects/**/*.jsonl) is never written by hand: the origin proofs of the role lock read it (M53).'
+    if (ledgerFile(file, dir)) return `gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; a verdict is counted with "${CLI} record <name> --body-file <f>" (a PR: "post <owner/repo#n> --body-file <f>").`
+    if (GUARD_FILE.test(file)) return 'gate ledger: the installed guards are changed only through claude-setup (a PR), never in place.'
+    if (file && guardedPath(reach(file, ctx.cwd ?? process.cwd(), ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())))) return MIRROR_MSG
   }
-  const asset = assetOf(input)
-  if (!asset) return null
-  if (MERGES.test(tool)) return finderProblem(ctx.role) ?? mergeProblem(readLedger(dir, asset))
-  if (!POSTS.test(tool)) return null
-  const text = input.body ?? input.comment ?? ''
-  const head = parseHeadline(text)
-  if (!head) return null
-  return authorProblem(text, ctx) ?? verdictProblem(dir, asset, head, ctx.dry, text, ctx.env ?? process.env)
+  if (tool === 'Bash' || tool === 'PowerShell') return bashProblem(String(input.command ?? ''), dir, ctx)
+  if (tool === 'mcp__github__create_pull_request') return pictureProblem(input)
+  if (MERGES.test(tool)) return finderProblem(ctx.role) ?? `gate ledger: a merge goes through the counter, which reads the PR's verdict first: "${CLI} merge ${assetOf(input)}" (gate.md, Rounds).`
+  if (POSTS.test(tool) && parseHeadline(input.body ?? input.comment ?? '')) return `gate ledger: a verdict typed into a comment is not counted. Write it to a file and run "${CLI} post ${assetOf(input)} --body-file <f>" (gate.md, Rounds).`
+  return null
 }
 
 // ---- CLI
-// After a verdict is counted: if the next round may not run, say so now, before any work on it (#598).
-const nextNote = (dir, asset) => { const l = readLedger(dir, asset); const why = roundProblem(l, lastRound(l) + 1); return why ? ` Next: ${why}` : '' }
-const USAGE = `usage: gate-rounds.mjs <cmd> <asset> [...]   asset = owner/repo#pr or a name
-  status                      print the ledger
-  check <round>               exit 2 with the reason if that round may not run
-  init --round <n>            import the rounds that ran before the ledger existed (once)
-  direct --plan <file>        record the Fable director (the hook allows it only from a Fable session)
-  card --ref <cmsg id>        record the card to yskills (the hook checks this session posted it)
-  picture --ref <cmsg id>     record the picture card for a new hub, start screen or style
-  waive --ref <cmsg id>       yskills answered the card: a below-threshold version may merge
-  merge [--squash|--merge|--rebase] [--auto] [--delete-branch]   merge owner/repo#n if its last round passed (runs gh)
-  post --body-file <f>        count the verdict headline at the top of <f>, then post it with gh
-  record --body-file <f>      count the verdict headline at the top of <f> for a named asset (no PR, no gh): a video, an image set`
-const flag = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] }
+const USAGE = `usage: gate-rounds.mjs <cmd> <asset> [...]   asset = owner/repo#pr, or the name of something that has no PR
+  status                      where it stands: "pass on this head", "no pass on this head" or "no verdict on this head", and what the next round needs
+  post --body-file <f>        post the verdict <f> opens with on the PR; the round, the judged commit and the sum are written for you
+  merge [--squash|--merge|--rebase] [--delete-branch]   merge the PR if its newest verdict passes and fits the head
+  replan --plan <file> [--why "<reason>"]   open rounds 4 to 6 with a new plan: on Fable, or on Opus with the reason
+  card --ref <cmsg id>        open three more rounds after a card to yskills
+  record --body-file <f>      count the verdict <f> opens with for a named asset: a video, an image set`
+const VERBS = ['status', 'post', 'merge', 'replan', 'card', 'record']
+const flag = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] ?? null }
+const fail = (text) => ({ code: 2, text })
+const done = (text) => ({ code: 0, text })
+const nextNote = (l) => { const n = lastRound(l) + 1; return `Next: ${roundProblem(l, n) ?? `round ${n} may run.`}` } // said when a round is counted, before any work on the next one (#598)
+const notePosted = (env, row) => { const f = reportsFile(env); if (f) try { appendFileSync(f, `${JSON.stringify({ t: 'posted', at: new Date().toISOString(), ...row })}\n`) } catch { /* the PR's own comment time cuts the reports then */ } }
+// The findings below the two opening lines: the typed headline goes, a sha line goes when it says nothing else.
+const findings = (body) => {
+  const ls = body.split(/\r?\n/), lead = leadLine(body)
+  ls.splice(ls.findIndex((l) => l.trim() === lead), 1)
+  const at = ls.findIndex((l) => l.trim())
+  if (at >= 0 && /^\W*(?:judged\s+head|head\s+judged)\W+[0-9a-f]{7,40}\W*$/i.test(ls[at])) ls.splice(at, 1)
+  return ls.join('\n').trim()
+}
 
-export function cli(argv, env = process.env) {
-  const [cmd, asset, ...rest] = argv
-  if (!cmd || !asset) return { code: 1, text: USAGE }
-  const dir = ledgerDir(env)
+const headsOf = (hub) => new Set([hub.pr.head.sha, ...hub.commits().map((c) => c.sha)])
+function postVerdict(hub, body, env) {
+  const { ref, pr } = hub, head = parseHeadline(body), size = sizeOf(body)
+  if (!head) return fail(`post: --body-file <f> must start with the verdict headline, ${HEADLINE_FIRST}`)
+  if (head.score === 5 && head.text === null) return fail('post: a verdict on a PR carries its score, "Gate <score>/5 (<size>)"; "Gate pass" counts only for an asset without a PR (gate.md, Rounds).')
+  if (!size) return fail('post: the headline names the size, "Gate <score>/5 (<S|M|L>)" (gate.md, Rounds).')
+  const l = hub.ledger(), round = lastRound(l) + 1, late = roundProblem(l, round)
+  if (late) return fail(`post: ${late}`)
+  const heads = headsOf(hub), notJudge = judgeProblem(hub, env)
+  let by = 'separate session', sha = headOf(body), important = head.important || l.important || hub.touchesCheck()
+  if (notJudge) {
+    const { report, why } = decided(l, heads, important, env)
+    if (!report) return fail(`post: ${why}. This session cannot judge ${ref} itself (${notJudge}), so it posts what a fresh reviewer agent (code-reviewer, security-reviewer, evaluator ...) reported to it; the report opens with "Gate <score>/5 (<size>)" and "Judged head <40 hex>". Or ask the coordinator for a separate Reviewer thread (gate.md, Rounds).`)
+    if (report.score !== head.score || (sha && sha !== report.head)) return fail(`post: the report that decides is the ${report.type}'s ${report.text ? `${report.text}/5` : 'fail'} on ${report.head.slice(0, 7)} (the lowest since the last verdict, of three by one agent type the median), and this body says ${head.text ? `${head.text}/5` : 'fail'}${sha ? ` on ${sha.slice(0, 7)}` : ''}. Post that report (gate.md, Rounds).`)
+    by = report.type; sha = report.head; important ||= report.important
+  } else {
+    if (!sha) return fail('post: the body names the judged commit in full, on the line after the headline: "Judged head <40 hex>" (git rev-parse HEAD).')
+    if (!heads.has(sha)) return fail(`post: ${sha} is no commit of ${ref}; its head is ${pr.head.sha}.`)
+    const last = l.rounds.at(-1)
+    if (last?.head === sha && last.score === head.score && last.by === by && last.session === (sessionId(env) ?? 'unknown')) return fail(`post: this verdict is already on the PR as round ${last.n}.`)
+  }
+  const bar = threshold(important), bad = scoreProblem(head, bar), pass = head.score !== null && head.score >= bar
+  if (bad) return fail(bad)
+  const red = pass ? rowsProblem(body, env) : null
+  if (red) return fail(red)
+  const score = head.text === null ? 'fail' : `${head.text.replace(',', '.')}/5`
+  const text = `Gate ${score} (${size}, round ${round})${important ? ' [important]' : ''}\nJudged head ${sha} into ${pr.base.ref}, by ${by} in ${sessionText(env)}`
+  const full = `${signed(ref, text)}\n\n${findings(body)}`.trim()
+  if (full.length > 65_000) return fail(`post: the body has ${full.length} characters, GitHub takes 65,536; shorten it.`)
+  const sent = JSON.parse(hub.send('POST', `issues/${hub.n}/comments`, { body: full }))
+  notePosted(env, { ref, round, head: sha })
+  return done(`posted: round ${round} of ${ref}, ${score}, ${pass ? 'a pass' : `no pass (the bar is ${bar})`}. ${sent.html_url ?? ''}\n${nextNote(recordRound(l, { round, score: head.score, important }))}`)
+}
+
+function mergePr(hub, flags, env) {
+  const kinds = ['--squash', '--merge', '--rebase'], { ref, pr } = hub
+  if (flags.includes('--auto')) return fail('merge: --auto is gone, because a push after it would not be checked again. Merge when CI is green.')
+  if (flags.some((f) => ![...kinds, '--delete-branch'].includes(f)) || flags.filter((f) => kinds.includes(f)).length > 1) return fail('merge: only one of --squash --merge --rebase, plus --delete-branch')
+  if (pr.merged) return fail(`merge: ${ref} is already merged.`)
+  if (pr.state !== 'open' || pr.draft) return fail(`merge: ${ref} is ${pr.draft && pr.state === 'open' ? 'a draft; mark it ready first' : 'closed'}.`)
+  const { l, why } = standing(hub)
+  if (why) return fail(why)
+  const late = decided(l, headsOf(hub), hub.touchesCheck(), env)
+  if (late.fail) return fail(`merge: the ${late.report.type} reported ${late.report.text ? `${late.report.text}/5` : 'a fail'} on ${late.report.head.slice(0, 7)} after the last verdict was posted. Post it first (gate.md, Rounds).`)
+  const picture = pictureProblem(pr)
+  if (picture) return fail(picture)
+  if (!rules.CONVENTIONAL?.test(pr.title)) return fail(`merge: the PR's title becomes the commit on ${pr.base.ref}, and "${String(pr.title).slice(0, 80)}" is no conventional commit ("fix: ...", "feat(scope): ..."). Change the title first.`)
+  const kind = (flags.find((f) => kinds.includes(f)) ?? '--squash').slice(2)
+  try { hub.send('PUT', `pulls/${hub.n}/merge`, { sha: pr.head.sha, merge_method: kind, commit_title: `${pr.title} (#${hub.n})` }) } catch (e) { return fail(`merge: GitHub did not merge ${ref} (${ghText(e)}). 409: the head moved since the check, run it again. 405: it is not mergeable yet, or a required check is missing.`) }
+  // Only the PR's own branch (a fork's branch of the same name is not this repo's), and a failed delete leaves a merged PR merged.
+  if (!flags.includes('--delete-branch') || pr.head.repo?.full_name?.toLowerCase() !== hub.repo) return done(`merged ${ref}`)
+  try { hub.send('DELETE', `git/refs/heads/${pr.head.ref.split('/').map(encodeURIComponent).join('/')}`) } catch { return done(`merged ${ref} (the branch was not deleted)`) }
+  return done(`merged ${ref}, branch deleted`)
+}
+
+// replan and card, the same for a PR and a named asset: `save(line, more, ledger)` writes the comment or the file. notJudge: why this session may not re-plan.
+function openRounds(cmd, l, rest, env, notJudge, save) {
+  const need = due(l), last = lastRound(l), notDue = `${cmd}: not due: ${l.asset} stands at round ${last}. ${nextNote(l)}`
+  if (cmd === 'card') {
+    const id = String(flag(rest, '--ref') ?? '').match(/cmsg_\w+/)?.[0]
+    if (!id) return fail('card: --ref <cmsg id> of the card to yskills is required')
+    if ((l.cards ?? []).includes(id)) return fail(`card: ${id} already opened rounds of ${l.asset}; a card counts once`)
+    if (need !== 'card') return fail(notDue)
+    return save(`Card ${id} after round ${last}, in ${sessionText(env)}`, '', { ...l, cards: [...(l.cards ?? []), id], card: { ref: id, round: last, at: new Date().toISOString() } })
+  }
+  if (need !== 'replan') return fail(notDue)
+  const plan = flag(rest, '--plan'), why = String(flag(rest, '--why') ?? '').replace(/\s+/g, ' ').trim().slice(0, 200), model = noted('model', env)
+  if (notJudge) return fail(`replan: ${notJudge}. The plan for rounds 4 to 6 comes from a session that did not build it: a gate role or a Designer (gate.md, Rounds).`)
+  if (!plan || read(plan).trim().length < 200) return fail('replan: --plan <file> with the new plan (goal, constraints, what changes, done-test) is required')
+  if (model && !/fable|opus/i.test(model)) return fail(`replan: a new plan is made on Fable, or on Opus while Fable has no credits; this session runs on ${model} (docs/TEAMS.md, Models line).`)
+  if (!/fable/i.test(model) && !why) return fail(`replan: this session runs on ${model || 'an unknown model'}; say why the plan is not made on Fable: --why "<reason>" (docs/TEAMS.md, Models line).`)
+  return save(`Re-plan after round ${last}, on ${model || 'an unknown model'} in ${sessionText(env)}${why ? `, because ${why}` : ''}`, `\nPlan: ${plan.split(/[\\/]/).slice(-2).join('/')}`, { ...l, director: { model: model || 'unknown', plan, round: last, at: new Date().toISOString() } })
+}
+
+// An asset without a PR: its rounds live in a JSON file (ledgerDir).
+function named(cmd, asset, rest, env) {
+  const dir = ledgerDir(env), role = noted('role', env)
   let l
-  try { l = readLedger(dir, asset) } catch (e) { return { code: 2, text: `the ledger of ${asset} is unreadable (${e.message}); not reset, ask the coordinator` } }
-  const save = (n) => { writeLedger(dir, n); return { code: 0, text: JSON.stringify(n) } }
-  const fail = (t) => ({ code: 2, text: t })
-  if (cmd === 'status') return { code: 0, text: JSON.stringify(l, null, 2) }
-  if (cmd === 'check') return roundProblem(l, Number(rest[0])) ? fail(roundProblem(l, Number(rest[0]))) : { code: 0, text: 'ok' }
-  const bodyText = BODIED.includes(cmd) ? read(flag(rest, '--body-file') ?? '') : null // read once: this text is hashed for the grant and then counted
-  if (GRANTED.includes(cmd)) {
-    const key = cmd === 'init' ? flag(rest, '--round') : cmd === 'direct' ? flag(rest, '--plan') : BODIED.includes(cmd) ? flag(rest, '--body-file') : flag(rest, '--ref')
-    if (!takeGrant(dir, cmd, asset, key, Date.now(), bodyText)) return fail(`${cmd}: refused: the hook (global/rule-guard.mjs) checks the proof for this verb and leaves a short grant; none was found for this call (a record or post body that changed after the hook read it counts as none). Run it as "node ~/.claude/claude-setup/gate-rounds.mjs ${cmd} <asset> ..." in a session where the hook is on (gate.md, Rounds).`)
+  try { l = readLedger(dir, asset) } catch (e) { return fail(`the ledger of ${asset} is unreadable (${e.message}) and is not reset: tell the coordinator, the count stays closed until the file is repaired`) }
+  if (cmd === 'status') return done(JSON.stringify(l, null, 2))
+  if (cmd === 'post' || cmd === 'merge') return fail(`${cmd}: the asset must be owner/repo#n`)
+  if (namedProblem(asset)) return fail(namedProblem(asset))
+  if (cmd !== 'record') return openRounds(cmd, l, rest, env, !role || GATE_ROLE.test(role) || /^designer$/i.test(role) ? null : `this session is a ${role.slice(0, 30)}`, (line, more, next) => { writeLedger(dir, next); return done(`${line}${more}\n${nextNote(next)}`) })
+  const body = read(flag(rest, '--body-file') ?? ''), head = parseHeadline(body)
+  if (!head) return fail(`record: --body-file <f> must start with the verdict headline, ${HEADLINE_FIRST}`)
+  const round = head.round ?? lastRound(l) + 1, bad = scoreProblem(head, threshold(l.important || head.important)), late = roundProblem(l, round), same = l.rounds.find((r) => r.n === round)
+  if (bad || late) return fail(bad ?? `record: ${late}`)
+  if (same && same.score !== head.score) return fail(`record: round ${round} of ${asset} is already in the ledger with score ${same.score ?? 'none'}; a round is scored once (gate.md, Rounds). The next verdict is round ${round + 1}.`)
+  const next = recordRound(l, { round, score: head.score, important: head.important })
+  if (next.rounds.find((r) => r.n === round).pass) {
+    if (!GATE_ROLE.test(role)) {
+      const { report, why } = decided(l, null, head.important, env)
+      if (report?.score !== head.score) return fail(`record: a pass counts from a gate role (Tester, Reviewer, Critic ...) or from a reviewer agent's report to this session: ${report ? `the report that decides says ${report.text ?? 'fail'}` : why}. A builder never passes its own work (gate.md, Rounds).`)
+    }
+    const red = rowsProblem(body, env)
+    if (red) return fail(red)
   }
-  if (cmd === 'init') {
-    const n = Number(flag(rest, '--round'))
-    if (l.rounds.length || !(n >= 1)) return fail('init: only for an asset without a ledger, with --round <n> (1 or more: the rounds that already ran)')
-    return save({ ...l, rounds: Array.from({ length: n }, (_, i) => ({ n: i + 1, score: null, pass: false, at: 'imported' })) })
-  }
-  if (cmd === 'direct') {
-    const plan = flag(rest, '--plan')
-    if (lastRound(l) < FREE_ROUNDS) return fail(`direct: a director comes after round ${FREE_ROUNDS}, the ledger stands at ${lastRound(l)}`)
-    if (!plan || read(plan).trim().length < 200) return fail('direct: --plan <file> with the Fable plan (goal, constraints, what changes, done-test) is required')
-    return save({ ...l, director: { model: DIRECTOR, plan, round: lastRound(l), at: new Date().toISOString() } })
-  }
-  if (cmd === 'record') {
-    if (namedProblem(asset)) return fail(namedProblem(asset))
-    const file = flag(rest, '--body-file')
-    const head = file ? parseHeadline(bodyText) : null
-    if (!head) return fail('record: --body-file <f> must start with the verdict headline, ' + HEADLINE_FIRST)
-    const bad = verdictProblem(dir, asset, head, false, bodyText, env)
-    return bad ? fail(bad) : { code: 0, text: `recorded: ${asset} stands at round ${lastRound(readLedger(dir, asset))}${nextNote(dir, asset)}` }
-  }
-  if (cmd === 'merge' || cmd === 'post') {
-    const m = String(asset).match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
-    if (!m) return fail(`${cmd}: the asset must be owner/repo#n`)
-    try {
-      if (cmd === 'merge') {
-        const why = mergeProblem(l)
-        if (why) return fail(why)
-        const kinds = ['--squash', '--merge', '--rebase']
-        const flags = rest
-        if (flags.some((f) => ![...kinds, '--auto', '--delete-branch'].includes(f)) || flags.filter((f) => kinds.includes(f)).length > 1) return fail('merge: only one of --squash --merge --rebase, plus --auto and --delete-branch')
-        const kind = flags.find((f) => kinds.includes(f)) ?? '--squash', cloud = !!(env.CCR_AGENT_PROXY_ENABLED || env.CLAUDE_CODE_REMOTE_SESSION_ID), repo = `repos/${m[1]}/pulls/${m[2]}`
-        // #466: in the cloud gh's pr commands (GraphQL) get a 403, so REST; auto-merge has a REST route only at the cloud proxy, elsewhere gh pr merge stays.
-        if (flags.includes('--auto')) { // in the cloud the route deletes no branch; outside it gh pr merge gets --delete-branch as asked
-          execFileSync('gh', cloud ? ['api', '-X', 'PUT', `${repo}/ccr/auto_merge`, '-f', `merge_method=${kind.slice(2)}`] : ['pr', 'merge', m[2], '-R', m[1], kind, ...flags.filter((f) => f !== kind)], { stdio: 'inherit', env })
-          return { code: 0, text: 'auto-merge enabled' }
-        }
-        let head = []
-        if (flags.includes('--delete-branch')) try { head = execFileSync('gh', ['api', repo, '--jq', '[.head.repo.full_name, .head.ref] | @tsv'], { env, encoding: 'utf8' }).trim().split('\t') } catch { head = null }
-        execFileSync('gh', ['api', '-X', 'PUT', `${repo}/merge`, '-f', `merge_method=${kind.slice(2)}`], { stdio: 'inherit', env })
-        if (!head) return { code: 0, text: 'merged (the branch was not deleted: its head could not be read)' }
-        // Only the PR's own branch (a fork's branch of the same name is not this repo's), and a failed delete leaves a merged PR merged.
-        if (head[1] && head[0]?.toLowerCase() === m[1].toLowerCase()) try { execFileSync('gh', ['api', '-X', 'DELETE', `repos/${m[1]}/git/refs/heads/${head[1].split('/').map(encodeURIComponent).join('/')}`], { stdio: 'inherit', env }) } catch { return { code: 0, text: 'merged (the branch was not deleted)' } }
-        return { code: 0, text: 'merged' }
-      }
-      const file = flag(rest, '--body-file')
-      const head = file ? parseHeadline(bodyText) : null
-      if (!head) return fail('post: --body-file <f> must start with the verdict headline, ' + HEADLINE_FIRST)
-      const bad = verdictProblem(dir, asset, head, true, bodyText, env)
-      if (bad) return fail(bad)
-      execFileSync('gh', ['api', '-X', 'POST', `repos/${m[1]}/issues/${m[2]}/comments`, '-f', `body=${bodyText}`], { stdio: 'inherit', env })
-      verdictProblem(dir, asset, head, false, bodyText, env) // counted only once it is on the PR
-      return { code: 0, text: `posted${nextNote(dir, asset)}` }
-    } catch (e) { return fail(`${cmd}: gh failed (${String(e.message).slice(0, 120)})`) }
-  }
-  const ref = flag(rest, '--ref')
-  if (!ref || !cmsg.test(ref)) return fail(`${cmd}: --ref <cmsg id> is required`)
-  const at = new Date().toISOString()
-  if ([l.card?.ref, l.picture?.ref].includes(ref) && cmd !== 'waive') return fail(`${cmd}: ${ref} is already recorded as another card of this asset; one card, one purpose`)
-  if (cmd === 'card') return save({ ...l, card: { ref, round: lastRound(l), at } })
-  if (cmd === 'picture') return save({ ...l, picture: { ref, at } })
-  if (cmd === 'waive' && ref !== l.card?.ref) return fail('waive: --ref must be the card recorded with `card` for this asset (yskills answered that one)')
-  if (cmd === 'waive') return save({ ...l, waived: { ref, at } })
-  return { code: 1, text: USAGE }
+  writeLedger(dir, next)
+  notePosted(env, { ref: asset, round, head: null })
+  return done(`recorded: ${asset} stands at round ${lastRound(next)}. ${nextNote(next)}`)
+}
+
+export function cli(argv, env = process.env, gh = GH(env)) {
+  const [cmd, asset, ...rest] = argv
+  if (!VERBS.includes(cmd) || !asset) return { code: 1, text: USAGE }
+  const [, repo, n] = asset.toLowerCase().match(/^([\w.-]+\/[\w.-]+)#0*([1-9]\d*)$/) ?? []
+  if (!repo || cmd === 'record') return named(cmd, asset, rest, env)
+  if (cmd === 'merge' && finderProblem(noted('role', env))) return fail(finderProblem(noted('role', env)))
+  try {
+    const hub = pullRequest(gh, repo, n)
+    if (cmd === 'post') return postVerdict(hub, read(flag(rest, '--body-file') ?? ''), env)
+    if (cmd === 'merge') return mergePr(hub, rest, env)
+    if (cmd !== 'status') return openRounds(cmd, hub.ledger(), rest, env, cmd === 'replan' ? judgeProblem(hub, env, /^designer$/i) : null, (line, more) => { const sent = JSON.parse(hub.send('POST', `issues/${n}/comments`, { body: `${signed(hub.ref, line)}${more}` })); return done(`${line}. ${sent.html_url ?? ''}`) })
+    const { l, short, why } = standing(hub), r = l.rounds.at(-1)
+    return done(`${short}\n${why ?? `${hub.ref}: round ${r.n} scored ${r.score} by ${r.by}, judged ${r.head.slice(0, 7)}, head ${hub.pr.head.sha.slice(0, 7)}.`}\n${nextNote(l)}`)
+  } catch (e) { return fail(`${cmd}: GitHub did not answer in full (${ghText(e)}), so nothing counts and nothing is merged.`) }
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
-  const { code, text } = cli(process.argv.slice(2))
-  ;(code ? process.stderr : process.stdout).write(`${text}\n`)
-  process.exitCode = code
+  if (process.argv[2] === 'seen') { try { seen(JSON.parse(readFileSync(0, 'utf8'))) } catch { /* a note, never a reason to stop a call: without it a separate Reviewer thread still posts */ } }
+  else {
+    const { code, text } = cli(process.argv.slice(2))
+    ;(code ? process.stderr : process.stdout).write(`${text}\n`)
+    process.exitCode = code
+  }
 }

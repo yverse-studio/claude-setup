@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -18,7 +18,7 @@ const MARK = '# Working for yskills' // first line of claude-setup's CLAUDE.md
 const CARD_MAX = 9000 // under the 10,000-char cap on hook context
 export const REPLY_MAX_CHARS = 1500
 export const REPLY_MAX_LINES = 15
-const CONVENTIONAL = /^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([^)]*\))?!?: \S/
+export const CONVENTIONAL = /^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([^)]*\))?!?: \S/
 
 const names = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).map((s) => String(s).toLowerCase())
 
@@ -1102,7 +1102,7 @@ export function threadReceipt(role, brief, transcript, rules, status = { loaded:
 // #875: the first-reply phase ends with ANY delivered reply (the receipt is a note now, no longer forced), so the real-work checks never run on a second reply.
 const receiptSent = (transcript) => toolCalls(transcript).some((c) => c.name === 'mcp__hearthbot__post_message' && c.result && !/rule-guard:|hook error/i.test(c.result))
 
-let tcKey, tcVal // the last transcript read and its calls: a gate call runs its checks twice and 175 MB is parsed once (#976)
+let tcKey, tcVal // the last transcript read and its calls: several checks of one call read it, and 175 MB is parsed once (#976)
 export function toolCalls(transcript) {
   if (transcript === tcKey && tcVal) return tcVal
   const calls = []
@@ -1582,111 +1582,6 @@ const listProcs = () => {
 // A subagent's own tool calls live next to the session transcript: <session>/subagents/agent-<id>.jsonl.
 const agentTranscript = (transcriptPath, agentId) => (transcriptPath && agentId ? join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents', `agent-${String(agentId).replace(/[^\w-]/g, '')}.jsonl`) : '')
 
-
-// #503: an async Agent call returns only its launch note ("agentId: <id>"); the report is the last text of the agent's own transcript, which the
-// harness writes and a builder cannot (a typed or scheduled "hand-back" row is no proof). The id is a plain token, so it cannot leave subagents/.
-const AGENT_ID = /^\s*Async agent launched[^\n]*\n(?:[^\n]*\n)?\s*agentId:\s*([A-Za-z0-9-]+)\b/i // the harness's launch note opens the result; a report that merely mentions an id does not
-const rowText = (row) => { const c = row.message?.content; return typeof c === 'string' ? c : (c ?? []).map((x) => x?.text ?? '').join('\n') }
-// The report is the last assistant text of an agent transcript that was started with THIS call's prompt (it cannot be another agent's transcript).
-// Gate-hook timeout fix: a long session holds 100+ agent files (200 MB) and the hook has 5 s, so a file is read as its first row (the prompt) plus its last 512 KB,
-// the full file only when the tail holds no report; and the parse is memoised in the process.
-const rowReport = (line) => {
-  try {
-    const row = JSON.parse(line)
-    // Live shape (gate round 1 of #506): the agent's final report is a SubagentHandback tool_use (text in input.message); a plain text row is the fallback.
-    const parts = row.type === 'assistant' ? (row.message?.content ?? []) : []
-    const text = parts.filter((c) => c?.type === 'text').map((c) => c.text).join('\n').trim()
-    const hand = parts.filter((c) => c?.type === 'tool_use' && c.name === 'SubagentHandback').map((c) => String(c.input?.message ?? '').trim()).filter(Boolean).at(-1)
-    return hand || text
-  } catch { return '' /* not a JSON line */ }
-}
-const slice = (fd, at, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, at); return b.subarray(0, n) }
-const late = (deadline) => { if (Date.now() > deadline) throw Object.assign(new Error('gate reports too slow'), { code: 'GATE_SLOW' }) }
-// The prompt row of an agent file is its first user row, as the main transcript reader takes it: attachment rows, blank and non-JSON lines may come first (11 of 44 real files, gate r2 of #969).
-// 64 KB buffers are joined before they are decoded (a multi-byte character may straddle two); the scan stops at 4 MB.
-function firstUserText(fd, size) {
-  const bufs = []
-  let at = 0
-  let seen = 0
-  while (at < size && at < (1 << 22)) {
-    const b = slice(fd, at, 1 << 16)
-    if (!b.length) break
-    bufs.push(b)
-    at += b.length
-    const lines = Buffer.concat(bufs).toString('utf8').split('\n')
-    if (at < size) lines.pop() // a line still being read
-    for (; seen < lines.length; seen++) {
-      try { const row = JSON.parse(lines[seen]); if (row.type === 'user') return rowText(row) } catch { /* blank or not a JSON line */ }
-    }
-  }
-  return null
-}
-const TAIL = 1 << 19
-function agentReportRead(path, want, deadline) {
-  late(deadline)
-  let fd
-  try {
-    fd = openSync(path, 'r')
-    const size = statSync(path).size
-    const first = firstUserText(fd, size)
-    if (!want || first === null || !first.includes(want)) return ''
-    if (size > TAIL) {
-      const tail = slice(fd, size - TAIL, TAIL).toString('utf8').split('\n').slice(1) // the first line of the tail is cut
-      for (let i = tail.length - 1; i >= 0; i--) { const r = rowReport(tail[i]); if (r) return r }
-    }
-  } catch { return '' } finally { if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ } }
-  late(deadline)
-  let last = ''
-  for (const line of read(path).split('\n')) { const r = rowReport(line); if (r) last = r }
-  return last
-}
-// A parsed report is memoised in this process only (the dry and the committing check of one call read the same files). Never a file: a cache on disk
-// that a builder can write would be a forgeable proof, and a hit would skip the prompt check above.
-const reportMemo = new Map()
-function agentReport(path, prompt, deadline = Infinity) {
-  const want = String(prompt ?? '').trim()
-  let key
-  try { const st = statSync(path); key = `${path}|${st.size}|${st.mtimeMs}|${want}` } catch { return '' }
-  if (reportMemo.has(key)) return reportMemo.get(key)
-  const report = agentReportRead(path, want, deadline)
-  reportMemo.set(key, report)
-  return report
-}
-// #522: the harness's newer answer to an Agent call is only "report was delivered to you as a message from ..." (the report comes as a separate
-// SubagentHandback message). The report then still comes from the agent's own transcript, named by the note: the transcript of the
-// agent the note names (agentReport checks it was started with this call's prompt), never a row of the main transcript, which a builder can type.
-const DELIVERED = /^[^\n]{0,80}?\bdelivered to you as a message\b/i
-function deliveredReport(transcriptPath, prompt, note = '', deadline = Infinity) {
-  // The note names the agent ("... from agent-<id>", "agentId: <id>" or, in a foreground call, from "<id>" (#766, live 2026-11-22)): that one transcript only.
-  // No id: nothing counts (a scan by prompt could pick another agent that was started with a prompt that begins with this one, gate r1 of #525).
-  const first = String(note).trim().split('\n')[0] // the harness's note is the opening line; an id mentioned later in a report is nobody's note
-  // The quoted token could be a name the builder gave the call, so it counts only when the harness's own `agentId:` line of the same note carries the same value.
-  const quoted = /\bfrom\s+"([A-Za-z0-9][A-Za-z0-9-]*)"/i.exec(first)?.[1]
-  // #770: a call name with a newline could print a matching line, so every `agentId:` line of the note must carry the quoted value.
-  const idLines = [...String(note).matchAll(/^agentId:[ \t]*(\S*)/gm)].map((m) => m[1])
-  const sameId = quoted && idLines.length && idLines.every((v) => v === quoted) ? quoted : undefined
-  const id = /\bagent-?Id:\s*([A-Za-z0-9-]+)/i.exec(first)?.[1] ?? /\bfrom\s+agent-([A-Za-z0-9][A-Za-z0-9-]*)/i.exec(first)?.[1] ?? sameId
-  const path = id ? agentTranscript(transcriptPath, id) : ''
-  return path ? agentReport(path, prompt, deadline) : ''
-}
-// Only a reviewer agent's report is ever proof (gate-rounds REVIEWER), and only the newest REPORT_CALLS of them are read.
-// A call past `deadline` (ms epoch) throws GATE_SLOW instead of letting the hook time out, which would pass the call without a grant.
-const REPORT_CALLS = 12
-export function withReports(calls, transcriptPath, deadline = Infinity, reviewer = /./) {
-  const readable = (c) => AGENT_ID.test(c.result) || DELIVERED.test(String(c.result).trim()) // only a call that has an agent file to read counts toward the limit
-  const all = calls.filter((c) => /^(Agent|Task)$/.test(c.name) && reviewer.test(String(c.input?.subagent_type ?? '')) && readable(c))
-  const wanted = new Set(all.slice(-REPORT_CALLS))
-  const skipped = new Set(all.slice(0, -REPORT_CALLS)) // older readable calls are not read; `unread` lets the counter say so instead of "no reviewer returned this"
-  return calls.map((c) => {
-      if (skipped.has(c)) return { ...c, unread: REPORT_CALLS }
-      if (!wanted.has(c)) return c
-      const id = AGENT_ID.exec(c.result)?.[1]
-      const path = id ? agentTranscript(transcriptPath, id) : ''
-      if (path) return { ...c, report: agentReport(path, c.input?.prompt, deadline) }
-      return DELIVERED.test(String(c.result).trim()) ? { ...c, report: deliveredReport(transcriptPath, c.input?.prompt, String(c.result), deadline) } : c
-  })
-}
-
 // A thread whose brief breaks the team rules does not work (yskills 2026-11-12: threads started without a Role line ran anyway). The prompt hook
 // leaves a lock; until a corrected brief arrives, every tool except talking to the coordinator is refused.
 export const lockFile = (session) => join(tmpdir(), `claude-setup-badbrief-${String(session).replace(/\W/g, '')}`)
@@ -1836,43 +1731,11 @@ export function handsOff(tool, input = {}, role = '', root = '') {
   return hit ? `rule-guard: a ${hit[1]} does not write "${name}" itself: that is the ${hit[3]}'s work (docs/hands-off.md). Call the ${hit[3]} as its own subagent (docs/TEAMS.md, Roster) and use its output.` : null
 }
 
-// Gate round counter (global/gate-rounds.mjs, operator/gate.md Rounds): a gate post, a merge, a ledger write or a director/card record is
-// checked against the asset's ledger. Fail closed: a check that throws refuses the call (research 2026-11-12: a crashing hook does not block).
-// M53 slice 2: a waive needs yskills' own answer to that card: a row the app wrote with the human origin (fromHuman of the counter; a scheduled or
-// typed-by-a-thread row never has it) that opens with the principal wake and names the card in its decision_id note (the real tap row,
-// scripts/fixtures/m53/real-human-rows.jsonl). Any other message of yskills after the card, a stop or pause word included, answers nothing, and so does a tap on any option but the first:
-// a waive card lists the option that frees the gate first (gate.md, Rounds), so a "no" frees nothing.
-// `counter` is the loaded gate-rounds module.
-const humanAfter = (transcript, ref, counter) => {
-  const id = String(ref).match(/cmsg_\w+/)?.[0]
-  if (!id) return false
-  // A transcript can be 170 MB: no split, no full parse. Only the lines that name the card are parsed, then only the later lines that carry a human origin (found by indexOf).
-  const parse = (l) => { try { return JSON.parse(l) } catch { return null } }
-  let at = -1
-  for (let i = transcript.indexOf(id); i >= 0 && at < 0; i = transcript.indexOf(id, i + 1)) {
-    const [a, b] = lineAt(transcript, i)
-    if (JSON.stringify(parse(transcript.slice(a, b))?.message?.content ?? '').includes(id)) at = b
-    else i = b
-  }
-  // Finding 3: the principal tag counts only as the message the wake wraps (the wrapper opens the row, then project and thread tags), never
-  // as text quoted inside a relay, a cited message or a tool result. A queued tap is an attachment row (text: attachment.prompt).
-  const text = (r) => { const c = r.type === 'attachment' ? r.attachment?.prompt : r.message?.content; return typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x?.type === 'text' ? x.text ?? '' : '')).join('\n') : '') }
-  const WAKE = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")/
-  // The app writes one decision_id note and one option_index note per tap, after the wake's closing project tag (#517: nothing typed in the message counts). The notes are counted, not searched for: a label or question that
-  // carried a raw note (if the app ever stopped escaping `<`) would add a second one and the row would count for nothing (gate 515, finding 1).
-  const trailer = (r) => { const t = text(r), m = t.lastIndexOf('</message>'), p = t.indexOf('</project>', m), w = t.indexOf('</wake>', p); return p < 0 || w < 0 ? '' : t.slice(p, w) } // the first closing project tag after the last closing message tag up to the wake's closing tag (nothing typed in a message reaches it); without those two, nothing counts
-  const notes = (r, key) => [...trailer(r).matchAll(new RegExp(`<system-note>${key}=([^<]*)</system-note>`, 'g'))].map((m) => m[1])
-  const answer = (r) => counter.fromHuman(r) && !(Array.isArray(r.message?.content) && r.message.content.some((c) => c?.type === 'tool_result')) && WAKE.test(text(r)) && notes(r, 'decision_id').length === 1 && notes(r, 'decision_id')[0] === id && notes(r, 'option_index').length === 1 && notes(r, 'option_index')[0] === '0'
-  for (let i = at < 0 ? -1 : transcript.indexOf('"human"', at); i >= 0; i = transcript.indexOf('"human"', i + 1)) {
-    const [a, b] = lineAt(transcript, i), r = parse(transcript.slice(a, b))
-    if (r && answer(r)) return true
-    i = b
-  }
-  return false
-}
+// Gate round counter (global/gate-rounds.mjs, operator/gate.md Rounds). The hook keeps the doors: a merge, a typed verdict and a write to what the hooks
+// keep are refused with the counter's own command named; the counter reads the verdicts itself (#1013). Fail closed: a check that throws refuses the call (research 2026-11-12: a crashing hook does not block).
 // A cached cloud image can lack the counter (its pasted setup predates it) and its start hook, the old team-guard, never fetches it
 // (each session restarts from the cache): the first call that needs it installs it with the refresh that now sits in this dir (2026-11-12).
-// The counter's one origin check; a counter that cannot load means no row counts: the lock stays, a waive is refused (M53).
+// The counter's one origin check; a counter that cannot load means no row counts: the lock stays (M53).
 const stopWord = async () => { try { return (await loadCounter()).STOP_WORD } catch { return null } }
 // A counter that cannot load must not drop a stop word without a word (slice 1 gate): say the check was skipped.
 const stopNote = async (prompt) => {
@@ -1889,10 +1752,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-// The budget is counted from the start of this process (node start, the dry and the committing check share it): 3.3 s of the hook's 5 s.
-const gateBudget = () => { const v = Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS); return Number.isFinite(v) && v > 0 ? v : 3300 } // the env value is for tests; anything else is 3300
-const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
-export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
+export async function gateBlock(tool, input, role = '', cwd) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1901,12 +1761,9 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
     return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges and ledger calls are refused until it is installed (operator/gate.md, Rounds).` : null
   }
   try {
-    const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const why = mod.gateStep(tool, input, { role, cwd })
     return why ? `rule-guard: ${why}` : null
-  } catch (e) {
-    if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
-    return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
+  } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
 // The start proof of a thread names the guard version it runs and any guard file that is missing (plan M47); it first installs
 // what this team-guard lists and the disk lacks (M47 follow-up).
@@ -1955,8 +1812,8 @@ export async function countStart({ session, brief, checkNow, modelNote, guard, c
 async function countRelay(session) {
   try { (await import(new URL('./card-render.mjs', import.meta.url))).noteRelay(session, !existsSync(lockFile(session))) } catch { /* same */ }
 }
-export async function gateBriefContext(brief, model) {
-  try { return (await loadCounter()).gateBrief(brief, { model }) } catch { return '' }
+export async function gateBriefContext(brief) {
+  try { return (await loadCounter()).gateBrief(brief) } catch { return '' }
 }
 
 // S9 (#551): 18+ paths never reach GitHub. A path with a Private18 segment, a nacht-*.rpy or kontakt_sex* file, or under a prefix
@@ -1996,19 +1853,19 @@ async function logGuard(session, id, outcome) {
   try { (await import(new URL('./card-render.mjs', import.meta.url))).logDecision(entry) } catch { /* same */ }
 }
 // steps: [[id, () => block text | null]...], run in order, lazily; the first refusal wins. A form check past its cap passes and the chain goes on.
-export async function runChecks(steps, { session, probe = false } = {}) {
+export async function runChecks(steps, { session } = {}) {
   for (const [id, fn] of steps) {
     let text
     try { text = await fn() } catch (e) {
       // #885: a check that crashes. A form check is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
-      if (GUARD_CHECKS[id] === 'form') { if (session && !probe) await logGuard(session, id, 'crash-pass'); continue }
-      if (session && !probe) await logGuard(session, id, 'crash-block')
+      if (GUARD_CHECKS[id] === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
+      if (session) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
     }
     if (!text) continue
     if (!session) return text
-    if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { if (!probe) await logGuard(session, id, 'cap'); continue }
-    if (!probe) await logGuard(session, id, 'block')
+    if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
+    await logGuard(session, id, 'block')
     return text
   }
   return null
@@ -2071,7 +1928,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (isStart) await lap('deferStart', () => deferStart({ session, brief, checkNow, modelNote, guard, ms: Math.round(performance.now()) }))
           const roleCardText = await lap('roleContext', () => roleContext(brief, cwd, session))
           await lap('stamp', () => stampFromTranscript(session, () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''), cwd))
-          const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief, model)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
+          const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
           if (isStart && session) writeFileSync(startMark(session), '')
           lap('printed')
           if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }))
@@ -2110,7 +1967,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd)],
+          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd)],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
@@ -2130,16 +1987,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['settled-read', () => settledUnread(tool, tool === 'mcp__hearthbot__request_decision' ? transcript() : '')],
         ]
         const safetySteps = allSteps.filter(([id]) => GUARD_CHECKS[id] !== 'form'), formSteps = allSteps.filter(([id]) => GUARD_CHECKS[id] === 'form')
-        let block = null
-        block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session })
-        // Commit the gate round only now, when no other guard refused the post. The safety script cannot see the form script's verdict (a parallel process), so for a gate verdict
-        // post it asks the form checks without logging or capping (probe) and does not commit when one of them would refuse.
-        if (!block && doSafety) {
-          // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
-          const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
-          const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
-          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd)
-        }
+        const block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session })
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {

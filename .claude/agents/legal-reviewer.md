@@ -34,7 +34,7 @@ say so once; you check that what the law requires exists and is visible. The `le
 
 ## Report
 
-Return this as your final message:
+Return this as your final message, below the two opening lines (last section):
 
 ```
 LEGAL on <url>: PASS | FAIL
@@ -46,3 +46,7 @@ Not judged: <pages, services or cases you could not check, and why>
 ```
 
 Quote the offending line of the page for each failed item ([`reviewer.md`](../skills/operator/roles/reviewer.md), Report).
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. PASS is `Gate 5/5 (<size>)`, FAIL is `Gate fail (<size>)`. A report without them does not count.

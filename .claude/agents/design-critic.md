@@ -41,3 +41,7 @@ Judge, in this order:
 Answer with a list of findings, each marked **blocking** or **polish**, naming the screenshot and
 the specific fix (token, value, element). End with `Slop: <n> patterns` and one sentence: would a
 designer believe this is a real product screenshot? Do not praise; only list what to change. Quote the line or screenshot region for each finding and end with `Not judged:` (what you could not see) and, for code-level findings, whether a test would fail if it broke ([`reviewer.md`](../skills/operator/roles/reviewer.md), Report).
+
+## The two opening lines
+
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. A report without them does not count.
