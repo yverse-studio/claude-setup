@@ -13,6 +13,8 @@ ones its slice needs:
 | `threejs-api/threejs-<topic>` (fundamentals, geometry, materials, lighting, textures, animation, loaders, shaders, postprocessing, interaction, performance, asset-pipeline) | current three.js API, verified against `three@0.186.1` (cloudai-x/threejs-skills, 2026-11-30; replaces the three gamedev-skills `threejs-*` copies). Each ends in Common Mistakes: the outdated calls models still write |
 | [`game-study`](../../game-study/SKILL.md) (ours) | which official example and open-source game to open and copy from per system (animation, crowds, LOD, camera, NPC AI, vehicles, light) |
 | `gamedev-skills/camera-systems`, `game-feel`, `level-design`, `audio-design` | the follow camera, juice, pacing, adaptive music |
+| `gamedev-craft/character-animation` (MIT, 2026-12-23) | gait phase from distance over stride, planted feet, transitions matched by the supporting foot, foot-slide and bone-turn tests; read before any walk, idle or figure motion work |
+| `gamedev-skills/game-ai` (+ `references/pathfinding.md`, `fsm-perception-steering.md`) | NPC layers (perceive, decide, path, steer, animate), minimum time in a state, reaction delay, queued state changes, headless stuck check. It leans to enemies and combat: for walkers and talkers use the layers, the state-time and delay numbers and the stuck check |
 | `gamedev-skills/performance-optimization` | frame and asset budgets (engine-neutral) |
 | `gamedev-skills/steam-publish` | SteamPipe, depots, branches, store page (engine exports there are Godot/Unity; our Electron path is §5) |
 | `threejs-game-skills/threejs-gameplay-systems` | Vite + TypeScript scaffold (`assets/threejs-vite-game`), physics choice, genre notes |
