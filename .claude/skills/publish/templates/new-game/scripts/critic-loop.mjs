@@ -7,6 +7,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export const MAX_ROUNDS = 8 // the builder's cap; the gate's own limit is elsewhere and unchanged
 
@@ -106,4 +107,4 @@ function main(argv) {
   return 0
 }
 
-if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2))
