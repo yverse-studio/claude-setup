@@ -236,7 +236,7 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
 })
 
 test('the brief file of a role on xhigh names the effort, the others do not (yskills 2026-12-23)', async () => {
-  const { briefFile, modelFor } = await import('../global/card-render.mjs')
+  const { briefFile, modelFor } = await import('./brief.mjs')
   for (const size of ['M', 'L']) assert.equal(modelFor('Programmer', size, teams), OPUS, size)
   assert.match(briefFile('Programmer', teams), / at size M and L; size S [^)]*\), `effort` xhigh at M and L;/)
   for (const role of ['Planner', 'Reviewer']) assert.match(briefFile(role, teams), / at size M\), `effort` xhigh;/, role)
