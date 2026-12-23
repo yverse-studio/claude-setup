@@ -983,8 +983,11 @@ test('team guard: an Agent call cannot run a gate agent below its file model', a
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer', model: 'opus' }, dirs).block, undefined)
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer' }, dirs).block, undefined, 'the file model applies')
   assert.equal(decide('Agent', { subagent_type: 'build-error-resolver', model: 'opus' }, dirs).block, undefined, 'a higher tier passes')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'opus' }, dirs), null, 'Opus takes Fable when it is out of credits')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'fable')
+  const fable = mkdtempSync(join(tmpdir(), 'fable-agent-')) // no agent file is on Fable since 2026-12-23; the rule still holds for one
+  writeFileSync(join(fable, 'judge.md'), '---\nname: judge\nmodel: fable\n---\n')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'opus' }, [fable]), null, 'Opus takes Fable when it is out of credits')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'sonnet' }, [fable]), 'fable')
+  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'opus')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'sonnet', prompt: 'yskills named sonnet' }, dirs), null, 'a model yskills named')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'inherit' }, dirs), null, 'no tier, nothing to compare')
   assert.equal(downgraded({ subagent_type: 'no-such-agent', model: 'haiku' }, dirs), null, 'no agent file')

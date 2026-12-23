@@ -2,11 +2,10 @@
 name: architect
 description: "Software architecture for system design, scalability and technical decisions."
 tools: Read, Grep, Glob
-model: fable
+model: opus
 ---
 
-Model: Fable for really hard architecture; if Fable is out of credits or unavailable, run on Opus
-without asking (Models line, claude-setup `docs/TEAMS.md`).
+Model: Opus (Models line, claude-setup `docs/TEAMS.md`).
 
 ## Prompt Defense Baseline
 

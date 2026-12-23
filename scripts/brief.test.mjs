@@ -232,7 +232,7 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
     assert.match(briefFileName(role), /^[a-z0-9-]+\.md$/)
   }
   for (const role of ['Planner', 'Programmer']) for (const size of ['M', 'L']) assert.equal(modelFor(role, size, teams), OPUS, `${role} ${size} (yskills 2026-12-23)`)
-  for (const role of ['Planner', 'Programmer']) assert.match(briefFile(role, teams), /`effort` xhigh at M and L/, `${role}: the brief file names the effort`)
+  for (const role of ['Planner', 'Programmer']) assert.match(briefFile(role, teams), / at size M and L[^)]*\), `effort` xhigh at M and L/, `${role}: the brief file names the effort`)
   assert.doesNotMatch(briefFile('Reviewer', teams), /`effort`/)
   assert.match(briefFile('Planner', teams), /^Model: claude-opus[\w.-]*$/m, 'the Planner file names Opus (yskills 2026-12-23)')
 })
