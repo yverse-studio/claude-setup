@@ -110,16 +110,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 - **Moves are shared files**, not baked into models: VRMA from vrm.dev, or Mixamo FBX (free
   with an Adobe account, unmaintained) retargeted at load with `vrm-mixamo-retarget` or
   three-vrm's `loadMixamoAnimation` example; Quaternius Universal Animation Library is CC0.
-- **Our animation library (check it before searching the web)**: on the laptop at `C:\Studio\lib\anims`, index
-  `catalog.json`; clips live in `sfw/solo/{idle,locomotion,gesture}/` as `AN_<pack>-<job>` (`AN_rb-*` Rocketbox, `AN_mx-*`
-  Mixamo). Search by job (idle, walk, crouch, sit, talk, shrug, deny, hold bag) in `catalog.json`, then check the fit
-  rows before use. Packs: Rocketbox (MIT, credit text kept with the clips, 471 more FBX in `microsoft/Microsoft-Rocketbox`
-  `Assets/Animations`), Mixamo (free in games, never commit or ship the raw FBX), CMU mocap (free incl. commercial,
-  credit asked; raw takes, need a cut loop window). A clip counts only if it passes on every figure of the crowd
-  (feet on floor, loop seam, planted-foot slide); walks are the weak spot. **Gaps: no scooter riding, eating is only
-  drinking.** Open check before any sale: Rocketbox's README speaks of research use while its LICENSE file is MIT; settle it
-  before selling a game that ships those clips. Public repo: never commit raw clips here. Inventory and fit numbers
-  (2026-11-30): vacation-game project files `research/anim-inventory-2026-11-30.md`.
+- **Our animation library** (laptop `C:\Studio\lib\anims`, `catalog.json`; packs, licences, gaps): [`refs/animation-library.md`](refs/animation-library.md). Check it before searching the web.
 - **Places**: build from CC0 kits (Kenney, Quaternius, Poly Haven) in the project's DESIGN.md
   taste, with the photos as references. Shrink every .glb in CI with gltf-transform (meshopt or
   Draco, KTX2 textures at most 2048 px).
