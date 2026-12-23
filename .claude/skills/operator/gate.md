@@ -220,8 +220,6 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 
 ## Rounds
 
-The builder's critic loop for a moving game slice (`game-3d/refs/critic-loop.md`, at most 8 own passes) is not a gate round: no `Gate <score>/5` headline, no ledger, and the round limit above is unchanged.
-
 - **5/5:** with a `features.json` (apps), commit the evaluator's verdict into it (`passes`) on the PR
   branch, wait for check 1 on that commit (a commit touching only `features.json` doesn't restart
   checks 2-5); a repo without one (a game starter, claude-setup) skips that and only posts the table
