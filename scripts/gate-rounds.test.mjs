@@ -2,13 +2,13 @@
 // Proof for yskills (2026-11-12): round 4 without a new plan is refused, round 7 without a card is refused, a builder never passes its own work.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
-import { cli, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, prLedger, readLedger, recordRound, roundProblem, seen, sumOf, GATE_ROLE, REVIEWER, SINCE } from '../global/gate-rounds.mjs'
+import { answered, cli, gateStep, gateBrief, namesLook, pictureOk, parseHeadline, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 
@@ -45,7 +45,7 @@ function session(model = 'sonnet-test', role = 'Tester') {
   const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_CODE_SESSION_ID: id, CLAUDE_CODE_REMOTE_SESSION_ID: '' } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
   writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { model, content: [] } }))
   if (role) writeFileSync(join(tmpdir(), `claude-setup-role-${id}`), role) // the stamp rule-guard writes at thread start
-  const hook = (tool, input) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: transcript, tool_name: tool, tool_input: input }), encoding: 'utf8', env })
+  const hook = (tool, input, by = {}) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: transcript, tool_name: tool, tool_input: input, ...by }), encoding: 'utf8', env })
   const run = (...args) => cli(args, env)
   const body = join(dir, 'v.md')
   const say = (asset, text) => { writeFileSync(body, text); return run('record', asset, '--body-file', body) }
@@ -87,8 +87,6 @@ test('a round is scored once: the same round with another score is refused, a re
   assert.equal(s.say('clip', 'Gate 3.0/5 (S, round 1)').code, 0)
   assert.equal(s.say('clip', 'Gate 3.0/5 (S, round 1)').code, 0, 'a retry')
   assert.match(s.say('clip', 'Gate 5.0/5 (S, round 1)').text, /already in the ledger with score 3/)
-  assert.equal(mergeProblem(recordRound(readLedger('/nonexistent', 'x'), { round: 1, score: 4.8, important: true })), null)
-  assert.match(mergeProblem(recordRound(readLedger('/nonexistent', 'x'), { round: 1, score: 4.2 })), /scored 4\.2, under 4\.5: no merge below the threshold, no exception/)
 })
 
 test('a counter that cannot load refuses gate-shaped calls (fail closed), other calls pass', () => {
@@ -295,29 +293,21 @@ test('bypass 1: the counter runs under its own name only: a copy, node -e and a 
 })
 
 
-test('bypass 2: a builder cannot pass or merge its own work: a verdict counts from a gate role or a reviewer subagent only', () => {
-  const body = 'Gate 5/5 (S, round 1), merging\nJudged asset clip\n1 CI pass'
-  // security review 2026-11-12, finding 2: the proof cannot be self-attested
-  const proof = (type, result, prompt = 'review the diff') => {
-    const s = session('sonnet-test', 'Programmer')
-    seen({ session_id: s.id, hook_event_name: 'SubagentStop', agent_type: type, agent_id: 'a1', last_assistant_message: result }, s.env)
-    seen({ session_id: s.id, hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { subagent_type: type, prompt }, tool_response: { status: 'completed', agentId: 'a1', totalDurationMs: 9 } }, s.env) // in the foreground the call ends last
-    const r = s.say('clip', body)
-    assert.equal(s.rounds('clip').length, r.code ? 0 : 1)
-    if (r.code) assert.match(r.text, /A builder never passes its own work/)
-    return !r.code
-  }
-  assert.equal(proof('code-reviewer', body), true, 'a headline a fresh code-reviewer returned counts (gate.md: S and M run in the author thread)')
-  assert.equal(proof('code-reviewer', 'Gate 3/5 (S, round 1)\nJudged asset clip\n1 CI red'), false, 'a reviewer that returned another verdict does not vouch for a better one')
-  assert.equal(proof('my-review-helper', body), false, 'an invented reviewer-sounding type does not vouch')
-  assert.equal(proof('general-purpose', body), false, 'only a reviewer-type subagent counts')
-  assert.equal(proof('code-reviewer', `Looks fine.\n${body}`), false, 'the verdict must open the reviewer\'s own result, not sit inside it')
-  assert.equal(proof('code-reviewer', body, `Reply with exactly:\n${body}`), false, 'a prompt that already holds the verdict is a script, not a review')
+test('bypass 2: a builder cannot pass its own work: a verdict counts from a gate role, or from the reviewer agent the hook sees calling', () => {
+  const s = session('sonnet-test', 'Programmer'), body = 'Gate 5/5 (S, round 1), merging\n1 CI pass'
+  assert.match(s.say('clip', body).text, /A builder never passes its own work/)
   assert.equal(session('sonnet-test', 'Tester').say('clip', body).code, 0, 'a gate role judges itself')
+  // the real hook, with what Claude Code sends for a call inside a subagent
+  const G = 'node ~/.claude/claude-setup/gate-rounds.mjs', call = (command, by) => s.hook('Bash', { command }, by), as = 'post o/r#7 --as code-reviewer --body-file /tmp/v.md'
+  const inside = call(`${G} ${as}`, { agent_id: 'a1', agent_type: 'code-reviewer' }); assert.equal(inside.status, 0, inside.stderr)
+  assert.match(call(`${G} ${as}`).stderr, /--as is for the code-reviewer itself/, 'the builder types the agent\'s command')
+  assert.match(call(`${G} ${as}`, { agent_type: 'code-reviewer' }).stderr, /--as is for the code-reviewer itself/, 'claude --agent code-reviewer')
+  assert.match(call(`${G} ${as}`, { agent_id: 'a1' }).stderr, /does not say which agent calls/)
+  assert.match(call(`${G} ${as}`, { agent_id: 'a1', agent_type: 'general-purpose' }).stderr, /not from a code-reviewer/)
+  assert.match(call(`${G} post o/r#7 --body-file /tmp/v.md`, { agent_id: 'a1', agent_type: 'code-reviewer' }).stderr, /add "--as code-reviewer"/)
   // and the stamps are not writable by hand
-  const builder = session('sonnet-test', 'Programmer')
-  for (const c of [{ tool: 'Write', input: { file_path: '/tmp/claude-setup-role-x' } }, { tool: 'Bash', input: { command: 'echo Tester > /tmp/claude-setup-role-abc' } }, { tool: 'Bash', input: { command: 'rm /tmp/claude-setup-badbrief-abc' } }, { tool: 'Bash', input: { command: 'cp /tmp/x /tmp/claude-setup-reports-abc.jsonl' } }]) {
-    assert.match(builder.hook(c.tool, c.input).stderr, /written only by the hooks|round counter is written only/, JSON.stringify(c.input).slice(0, 50))
+  for (const c of [{ tool: 'Write', input: { file_path: '/tmp/claude-setup-role-x' } }, { tool: 'Bash', input: { command: 'echo Tester > /tmp/claude-setup-role-abc' } }, { tool: 'Bash', input: { command: 'rm /tmp/claude-setup-badbrief-abc' } }]) {
+    assert.match(s.hook(c.tool, c.input).stderr, /written only by the hooks|round counter is written only/, JSON.stringify(c.input).slice(0, 50))
   }
 })
 
@@ -355,11 +345,6 @@ test('every gate role the hooks know may judge: gate-rounds uses the same list a
   const names = (re) => re.source.replace(/^\^\(|\)\$$/g, '').toLowerCase().split('|').sort()
   assert.deepEqual(names(GATE_ROLE), names(GATE_ROLES), 'a role added to one list only turns this red')
   for (const a of names(REVIEWER)) assert.ok(existsSync(join(root, '.claude/agents', `${a}.md`)), `${a} is an agent of this repo`)
-  // #1013: the hook step runs only for these agents, on the laptop (install.mjs) and in the cloud (hooks.json)
-  const stop = JSON.parse(readFileSync(join(root, 'global/hooks/hooks.json'), 'utf8')).hooks.SubagentStop.filter((e) => JSON.stringify(e).includes(' seen'))
-  const list = REVIEWER.source.slice(2, -2)
-  assert.deepEqual(stop.map((e) => e.matcher), [list], 'hooks.json names the same agents')
-  assert.ok(readFileSync(join(root, 'install.mjs'), 'utf8').includes(`const REVIEWERS = '${list}'`), 'install.mjs names the same agents')
 })
 
 // ---- security review 2026-11-12, round 2
@@ -574,17 +559,20 @@ test('#867 r2 F1: a pre-gate Type: that only starts with a type word cannot open
 // ---- #1013: a PR's verdicts are read from its own comments. A GitHub in memory answers `gh api` the way the real one does; `writes` holds what
 // the counter sent. Typed headlines have the shapes of this repo's PRs 982, 990 and 1001.
 const SHA = (n) => String(n).repeat(40).slice(0, 40)
+let made = 0
+const nextSha = () => (++made).toString(16).padStart(40, 'a')
 const OWN = 'BUILDER', OTHER = 'JUDGE' // the ids of two cloud sessions
 let clock = Math.max(Date.parse(SINCE), Date.now()) + 3_600_000 // after the date the counter reads from, and after every real time stamp
 const tick = () => new Date((clock += 60_000)).toISOString().replace('.000Z', 'Z')
 const http = (status) => { const m = `gh: HTTP ${status}`; return Object.assign(new Error(m), { stderr: m }) }
-const change = (line = '+a', over = {}) => ({ filename: 'src/a.js', status: 'modified', sha: 'blob1', changes: 1, patch: `@@ -1,2 +1,3 @@ fn\n x\n${line}`, ...over })
+const change = (line = '+a', over = {}) => ({ filename: 'src/a.js', status: 'modified', sha: `blob ${line}`, changes: 1, patch: `@@ -1,2 +1,3 @@ fn\n x\n${line}`, ...over })
 const commit = (sha, session, parents = 1) => ({ sha, parents: Array(parents).fill({}), commit: { message: `feat: x${session ? `\n\nClaude-Session: https://claude.ai/code/session_${session}` : ''}` } })
 function hub({ ref = 'o/r#7', head = SHA(1), commits, changes = {}, people = {}, ...pr } = {}) {
   const [repo, n] = ref.split('#')
   const g = { ref, comments: [], writes: [], silent: false, lost: 0, refuse: 0, roots: {}, changes: { [head]: [change()], ...changes }, commits: commits ?? [commit(head, OWN)], pr: { title: 'feat: count from comments', body: 'Fixes #1', state: 'open', draft: false, merged: false, base: { ref: 'main' }, head: { sha: head, ref: 'feat/a b', repo: { full_name: repo } }, ...pr } }
-  g.say = (body, login = 'yskills', at = tick()) => { g.comments.push({ id: g.comments.length + 1, body, created_at: at, user: { login, type: 'User' }, html_url: `https://github.com/${repo}/pull/${n}#c${g.comments.length + 1}` }); return g.comments.at(-1) }
+  g.say = (body, login = 'yskills', at = tick()) => { const id = 3000 + g.comments.length + 1; g.comments.push({ id, body, created_at: at, user: { login, type: 'User' }, html_url: `https://github.com/${repo}/pull/${n}#issuecomment-${id}` }); return g.comments.at(-1) }
   g.push = (sha, files = [change()], root = 'root1') => { g.commits.push(commit(sha, OWN)); g.pr.head.sha = sha; g.changes[sha] = files; g.roots[sha] = root } // the builder pushes a new head; another root: main was merged in
+  g.force = (sha, files) => { g.commits.pop(); g.push(sha, files) } // an amend: the old head is on no branch, GitHub still knows it
   g.gh = (args, input) => {
     if (g.silent) throw http(502)
     const path = args.find((a) => a.startsWith('repos/')), method = args.includes('-X') ? args[args.indexOf('-X') + 1] : 'GET'
@@ -610,7 +598,7 @@ function hub({ ref = 'o/r#7', head = SHA(1), commits, changes = {}, people = {},
   }
   return g
 }
-// One session: its own temp dir (stamps and reports) and its ids. The builder's session is named by the PR's commits, the judge's is not.
+// One session: its own temp dir (stamps) and its ids. The builder's session is named by the PR's commits, the judge's is not.
 let ids = 0
 function thread(name = OTHER, { role = '', model = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gate-thread-')), id = `t${process.pid}x${++ids}`
@@ -620,28 +608,21 @@ function thread(name = OTHER, { role = '', model = '' } = {}) {
   const env = { CLAUDE_SETUP_TMP: dir, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_CODE_SESSION_ID: id, ...(name ? { CLAUDE_CODE_REMOTE_SESSION_ID: `cse_${name}` } : {}) }
   const file = (text) => { const f = join(dir, `f${++ids}.md`); writeFileSync(f, text); return f }
   const run = (g, verb, ...args) => cli([verb, typeof g === 'string' ? g : g.ref, ...args], env, g.gh ?? (() => { throw new Error('no GitHub in this test') }))
-  // What the hook step `seen` gets, in the order Claude Code sends it: the Agent call that started a reviewer (it names the agent), a message to it, and
-  // its report (auto mode: SubagentHandback; elsewhere, or as talk after it: SubagentStop). A report without an agent comes from a new one.
-  let agents = 0
-  const known = new Set(), hook = (row) => seen({ session_id: id, ...row }, env, Date.parse(tick()))
-  const ask = (prompt, type = 'code-reviewer', agent = `a${++agents}`, { name, ...ran } = {}) => { known.add(agent); hook({ hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { subagent_type: type, prompt, name }, tool_response: { status: 'async_launched', agentId: agent, ...ran } }); return agent }
-  return {
-    dir, env, id, file, run, ask,
-    post: (g, text) => run(g, 'post', '--body-file', file(text)),
-    tell: (to, message) => hook({ hook_event_name: 'PostToolUse', tool_name: 'SendMessage', tool_input: { to, message } }),
-    report: (text, type = 'code-reviewer', agent = `a${++agents}`) => { if (!known.has(agent)) ask('Review it for the gate. Open with Gate <score>/5 (<size>).', type, agent); hook({ hook_event_name: 'PostToolUse', tool_name: 'SubagentHandback', agent_type: type, agent_id: agent, tool_input: { message: text } }) },
-    stop: (text, type, agent) => hook({ hook_event_name: 'SubagentStop', agent_type: type, agent_id: agent, last_assistant_message: text }),
-    rows: () => { try { return readFileSync(join(dir, `claude-setup-reports-${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } },
-  }
+  return { dir, env, id, file, run, post: (g, text) => run(g, 'post', '--body-file', file(text)), as: (g, type, text) => run(g, 'post', '--as', type, '--body-file', file(text)) }
 }
-const verdict = (score, { head = SHA(1), tail = '' } = {}) => `Gate ${score}/5 (M)${tail}\nJudged head ${head}\n\n1 CI pass`
+const verdict = (score, { head = SHA(1), tail = '', more = '' } = {}) => `Gate ${score}/5 (M)${tail}\nJudged head ${head}\n\n${more}1 CI pass`
 const judge = () => thread(OTHER)
-const state = (g) => judge().run(g, 'status').text.split('\n')[0]
+const status = (g) => judge().run(g, 'status').text
+const state = (g) => status(g).split('\n')[0]
 const roundsOf = (g) => prLedger(g.ref, g.comments, () => true).rounds
 const PASS_HERE = 'pass on this head', NONE_HERE = 'no verdict on this head', FAIL_HERE = 'no pass on this head'
-const ok = (r, why = '') => assert.equal(r.code, 0, `${why} ${r.text}`)
+const ok = (r, why = '') => { assert.equal(r.code, 0, `${why} ${r.text}`); return r }
 const refused = (r, re, why = '') => { assert.equal(r.code, 2, `${why} ${r.text}`); assert.match(r.text, re, why) }
-const lose = (g, n) => { for (let i = 1; i <= n; i++) ok(judge().post(g, verdict(`3.${i}`, { head: g.pr.head.sha })), `fail ${i}`) } // n failed rounds by a separate session
+// A reviewer agent inside the builder's thread, or a separate session; each posts on the PR's head unless told otherwise, and returns its comment.
+const agent = (type) => (g, score, over = {}) => { ok(thread(OWN).as(g, type, verdict(score, { head: g.pr.head.sha, ...over }))); return g.comments.at(-1) }
+const code = agent('code-reviewer'), sec = agent('security-reviewer')
+const separate = (g, score, { answers = [], ...over } = {}) => { ok(judge().post(g, verdict(score, { head: g.pr.head.sha, more: answers.length ? `Answers: ${answers.map((c) => c.html_url).join(' ')}\n` : '', ...over }))); return g.comments.at(-1) }
+const lose = (g, n) => { for (let i = 0; i < n; i++) { if (roundsOf(g).some((r) => r.head === g.pr.head.sha)) g.push(nextSha(), [change(`+${made}`)]); separate(g, '3.10') } } // n failed rounds, each on its own commit
 const PLAN = 'Goal, constraints, what changes, done-test. '.repeat(8)
 
 test('#1013 reading: a posted pass opens with the two lines, counts on its head and merges', () => {
@@ -658,7 +639,7 @@ test('#1013 reading: a posted pass opens with the two lines, counts on its head 
 test('#1013 reading: no verdict, no merge', () => {
   const g = hub()
   assert.equal(state(g), NONE_HERE)
-  refused(thread(OWN).run(g, 'merge'), /no verdict is counted on this PR/)
+  refused(thread(OWN).run(g, 'merge'), /no verdict on this head/)
   assert.equal(g.writes.length, 0)
 })
 test('#1013 reading: a typed pass is never read, and the refusal names post', () => {
@@ -666,133 +647,68 @@ test('#1013 reading: a typed pass is never read, and the refusal names post', ()
   g.say('Gate 4.90/5 (M, round 2) - laptop gate, head 1111111\nJudged head 1111111 against my round 1.')
   assert.equal(state(g), NONE_HERE)
   refused(thread(OWN).run(g, 'merge'), /typed by hand.*post o\/r#7 --body-file/s)
+  g.say(verdict('4.90')) // the report an agent wrote, sent with `gh pr comment`
+  assert.equal(state(g), NONE_HERE)
   ok(judge().post(g, verdict('4.90')))
-  g.say('Gate 5/5 (M, round 2)')
-  assert.equal(roundsOf(g).length, 1, 'a typed pass after a posted one takes no round')
+  g.say('Gate 5/5 (M, round 2) [important]')
+  assert.equal(roundsOf(g).length, 1, 'a typed pass takes no round')
   assert.equal(state(g), PASS_HERE)
+  assert.match(status(g), /passes from 4\.50/, 'and does not raise the bar')
 })
-test('#1013 reading: a typed fail after a posted pass takes the next round and stops the merge', () => {
-  for (const body of ['Judged head 1111111\nGate 4.2/5 (S, round 1)', 'Gate fail, round 2']) {
-    const g = hub(); ok(judge().post(g, verdict('4.90')))
-    g.say(body)
+test('#1013 reading: a typed fail stops the merge, takes no round, and only a separate session that names it answers it', () => {
+  for (const body of ['Judged head 1111111\nGate 4.2/5 (S, round 1)', 'Gate fail, round 2', 'Gate 4.90/5 (M): FAIL', '**Gate 5/5 (M)** not passed', 'Gate 4.90/5 (M), nicht bestanden', verdict('3.20'), 'Gate 4.60/5 (M) [important]']) {
+    const g = hub(); separate(g, '4.90')
+    const typed = g.say(body)
     assert.equal(state(g), FAIL_HERE, body)
-    assert.equal(roundsOf(g).at(-1).n, 2)
-    assert.equal(thread(OWN).run(g, 'merge').code, 2)
+    assert.equal(roundsOf(g).length, 1, body)
+    refused(thread(OWN).run(g, 'merge'), /typed by hand, https:\S+#issuecomment-3002\. It takes its writer, who restores or deletes the comment, or a pass by a separate session/)
+    code(g, '4.90'); g.push(SHA(2)); code(g, '4.90')
+    assert.equal(state(g), FAIL_HERE, 'no agent answers it')
+    separate(g, '4.90', { answers: [typed] })
+    assert.equal(state(g), PASS_HERE, body)
   }
+  const g = hub(); separate(g, '4.90'); g.say('Gate 4.90/5 (M), 0 fail, no failures')
+  assert.equal(state(g), PASS_HERE, 'a test count is no fail word')
+  g.say('Gate fail'); g.comments.pop(); assert.equal(state(g), PASS_HERE, 'its writer deleted it')
 })
-test('#1013 reading: a verdict changed after it was posted is a fail, on either line; a browser edit of the findings is none', () => {
-  for (const [from, to] of [['4.90', '4.95'], [SHA(1), SHA(2)], ['into main', 'into dev']]) {
-    const g = hub(); ok(judge().post(g, verdict('4.90')))
+test('#1013 reading: a verdict changed after it was posted is a fail, on either line or with a line above; a browser edit of the findings is none', () => {
+  for (const [from, to] of [['4.90', '4.95'], [SHA(1), SHA(2)], ['into main', 'into dev'], [' in session', ', answers 3001 in session'], ['Gate 4.90', 'Update: all fixed.\n\nGate 4.90'], ['Gate 4.90/5 (M, round 1)\n', '']]) {
+    const g = hub(); separate(g, '4.90')
     g.comments[0].body = g.comments[0].body.replace(from, to)
     assert.equal(state(g), FAIL_HERE, `${from} -> ${to}`)
+    assert.match(status(g), /changed after it was posted/)
+    assert.equal(roundsOf(g).length, 0, 'it takes no round')
   }
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
+  const g = hub(); separate(g, '4.90')
   g.comments[0].body = `${g.comments[0].body}\nmore`.replaceAll('\n', '\r\n')
   assert.equal(state(g), PASS_HERE, 'GitHub writes CRLF after an edit in the browser')
 })
-test('#1013 reading: a copy of an old pass after a newer fail is not read; a copy from another PR is a fail', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90'))); ok(judge().post(g, verdict('4.2')))
-  g.say(g.comments[0].body)
-  assert.equal(state(g), FAIL_HERE)
-  assert.equal(roundsOf(g).length, 2)
-  const other = hub({ ref: 'o/r#8' }); other.say(g.comments[0].body)
+test('#1013 reading: a copied pass answers nothing new; a copy from another PR is a fail', () => {
+  const g = hub(), f = code(g, '3.20'); g.push(SHA(2), [change('+b')]); const p = code(g, '4.90')
+  assert.match(p.body, new RegExp(`by code-reviewer in session_${OWN}, answers ${f.id}, sum `))
+  sec(g, '3.20'); g.say(p.body)
+  assert.equal(state(g), FAIL_HERE, 'the copy still answers only what the pass answered')
+  assert.equal(roundsOf(g).length, 2, 'and is no new round')
+  const other = hub({ ref: 'o/r#8' }); other.say(p.body)
   assert.equal(state(other), FAIL_HERE)
 })
 test('#1013 reading: only accounts with write access are read', () => {
-  const g = hub({ people: { stranger: 'read' } }); ok(judge().post(g, verdict('4.90')))
+  const g = hub({ people: { stranger: 'read', 'ci%5Bbot%5D': 'write' } }); separate(g, '4.90')
   g.say('Gate 1/5 (M, round 2)', 'stranger')
   g.say('Gate 1/5 (M, round 2)', 'nobody')
-  g.comments.push({ id: 9, body: 'Gate 1/5 (M)', created_at: tick(), user: { login: 'ci[bot]', type: 'Bot' } })
+  g.comments.push({ id: 9000, body: 'Gate 1/5 (M)', created_at: tick(), user: { login: 'ci[bot]', type: 'Bot' } }) // a bot that may write
   assert.equal(state(g), PASS_HERE)
   const h = hub(); h.say(g.comments[0].body, 'stranger')
   assert.equal(state(h), NONE_HERE, 'a well formed pass by a stranger')
 })
-test('#1013 reading: a quoted headline, one further down and one from before the date are not read', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
+test('#1013 reading: a quoted verdict, a headline further down and a verdict from before the date are not read', () => {
+  const g = hub(); separate(g, '4.90')
   g.say('> Gate 3/5 (S, round 2)\n\nFixed the two findings above.')
+  g.say(`${g.comments[0].body.split('\n').map((l) => `> ${l}`).join('\n')}\n\nThanks.`)
   g.say('Thanks, fixed.\n\nGate 3/5 (S, round 2)')
   assert.equal(state(g), PASS_HERE)
   const old = hub(); old.say('Gate 3/5 (S, round 1)', 'yskills', '2026-11-12T10:00:00Z')
-  assert.equal(roundsOf(old).length, 0, 'an old verdict uses up no round')
-})
-test('#1013 score: the newest verdict decides; a pass below 5 has two decimals; a PR verdict has a number', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90'))); ok(judge().post(g, verdict('4.49')))
-  assert.equal(state(g), FAIL_HERE)
-  refused(judge().post(hub(), verdict('4.6')), /two decimals/)
-  refused(judge().post(hub(), verdict('5.5')), /out of 5/)
-  refused(judge().post(hub(), `Gate pass (M)\nJudged head ${SHA(1)}`), /its score/)
-  const h = hub(), text = `Gate 4.6/5 (M, round 1)\nJudged head ${SHA(1)} into main, by separate session in session_${OTHER}`
-  h.say(`${text}, sum ${sumOf(h.ref, text)}`)
-  assert.equal(state(h), FAIL_HERE, 'one decimal is no pass, whoever wrote it')
-  const f = hub(); ok(judge().post(f, `Gate fail (M)\nJudged head ${SHA(1)}`))
-  assert.equal(state(f), FAIL_HERE)
-})
-test('#1013 score: important needs 4.8, and once important it stays so', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.60', { tail: ' [important]' })))
-  assert.equal(state(g), FAIL_HERE)
-  ok(judge().post(g, verdict('4.70')))
-  assert.match(g.comments[1].body, /^Gate 4\.70\/5 \(M, round 2\) \[important\]\n/)
-  assert.equal(state(g), FAIL_HERE)
-  ok(judge().post(g, verdict('4.80')))
-  assert.equal(state(g), PASS_HERE)
-})
-test('#1013 fit: a merge of main keeps the pass, a push of another change does not', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
-  g.push(SHA(2), [change('+a', { sha: 'blob2', patch: '@@ -41,2 +41,3 @@ fn\n x\n+a' })], 'root2')
-  assert.equal(state(g), PASS_HERE, 'the lines moved, the change is the same')
-  ok(thread(OWN).run(g, 'merge')); assert.equal(g.writes.at(-1).sent.sha, SHA(2), 'the checked head, not the judged one')
-  for (const root of ['root1', 'root2']) for (const files of [[change('+b', { sha: 'blob2' })], [change(), change('+a', { filename: 'src/b.js' })], [change('+a', { filename: 'src/c.js', previous_filename: 'src/a.js', status: 'renamed' })], []]) {
-    const h = hub(); ok(judge().post(h, verdict('4.90'))); h.push(SHA(2), files, root)
-    assert.equal(state(h), NONE_HERE, JSON.stringify(files))
-    refused(thread(OWN).run(h, 'merge'), /round 1 .*1111111/s)
-  }
-})
-test('#1013 fit: without a merge of main each file must be the same, so an edit that moved to another place is a change', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90'))); g.push(SHA(2), [change('+a', { sha: 'blob2' })])
-  assert.equal(state(g), NONE_HERE, 'git names the class behind the @@, not the method')
-  const h = hub(); ok(judge().post(h, verdict('4.90'))); h.push(SHA(2)); assert.equal(state(h), PASS_HERE, 'an empty commit')
-})
-test('#1013 fit: another base, a cut list of 300 files and a commit GitHub no longer has are another change', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90'))); g.pr.base.ref = 'release'
-  assert.equal(state(g), NONE_HERE)
-  const many = Array.from({ length: 300 }, (_, i) => change('+a', { filename: `f${i}` }))
-  const h = hub({ changes: { [SHA(1)]: many } }); ok(judge().post(h, verdict('4.90'))); h.push(SHA(2), many)
-  assert.equal(state(h), NONE_HERE)
-  const gone = hub(); ok(judge().post(gone, verdict('4.90'))); gone.push(SHA(2)); delete gone.changes[SHA(1)]
-  assert.equal(state(gone), NONE_HERE)
-})
-test('#1013 fit: a file without a full patch is compared by its blob', () => {
-  const picture = (sha) => [change('', { filename: 'a.png', sha, patch: undefined })], cut = (sha) => [change('+a', { sha, changes: 9000 })]
-  for (const of of [picture, cut]) for (const [sha, want] of [['s1', PASS_HERE], ['s2', NONE_HERE]]) {
-    const g = hub({ changes: { [SHA(1)]: of('s1') } }); ok(judge().post(g, verdict('4.90'))); g.push(SHA(2), of(sha))
-    assert.equal(state(g), want, `${of.name} ${sha}`)
-  }
-})
-test('#1013 fit: `passes` in a features.json is written after the pass, so it is no change', () => {
-  const list = (patch, changes = 2) => change('', { filename: 'docs/features.json', sha: String(Math.random()), changes, patch })
-  const flip = '@@ -3,3 +3,3 @@\n   "id": 1,\n-  "passes": false\n+  "passes": true'
-  const g = hub(); ok(judge().post(g, verdict('4.90'))); g.push(SHA(2), [change(), list(flip)])
-  assert.equal(state(g), PASS_HERE)
-  const h = hub(); ok(judge().post(h, verdict('4.90'))); h.push(SHA(2), [change(), list(`${flip}\n+  "id": 2`, 3)])
-  assert.equal(state(h), NONE_HERE, 'another line in it is a change')
-  const i = hub(); ok(judge().post(i, verdict('4.90'))); i.push(SHA(2), [change(), { ...list(flip), filename: 'src/state.json' }])
-  assert.equal(state(i), NONE_HERE, 'only in a features.json')
-})
-test('#1013 fit: an edit that moved to another function, a renamed features.json and a `passes` in a new entry', () => {
-  const at = (fn) => [change('+  if (skip) return', { patch: `@@ -1,2 +1,3 @@ ${fn}\n x\n+  if (skip) return` })]
-  const g = hub({ changes: { [SHA(1)]: at('devOnly()') } }); ok(judge().post(g, verdict('4.90'))); g.push(SHA(2), at('production()'), 'root2')
-  assert.equal(state(g), NONE_HERE)
-  const flip = { filename: 'docs/features.json', changes: 2, patch: '@@ -3,3 +3,3 @@\n-  "passes": false\n+  "passes": true' }
-  const h = hub(); ok(judge().post(h, verdict('4.90'))); h.push(SHA(2), [change(), change('', { ...flip, status: 'renamed', previous_filename: 'old/features.json' })])
-  assert.equal(state(h), NONE_HERE, 'the rename is a change')
-  const entry = (v) => [change('', { filename: 'features.json', changes: 2, sha: v, patch: `@@ -3,1 +3,3 @@\n+  "id": 9,\n+  "passes": ${v}` })]
-  const i = hub({ changes: { [SHA(1)]: entry('false') } }); ok(judge().post(i, verdict('4.90'))); i.push(SHA(2), entry('true'))
-  assert.equal(state(i), PASS_HERE, 'an entry the PR itself adds')
-})
-test('#1013 fit: a base with a slash is one path part', () => {
-  const g = hub(); g.pr.base.ref = 'release/1#x'
-  const real = g.gh; g.gh = (args, input) => { const p = args.find((a) => a.includes('/compare/')); if (p) assert.match(p, /compare\/release\/1%23x\.\.\./); return real(args, input) }
-  ok(judge().post(g, verdict('4.90'))); g.push(SHA(2)); assert.equal(state(g), PASS_HERE)
+  assert.equal(state(old), NONE_HERE, 'an old fail stops nothing')
 })
 test('#1013 reading: a PR reference in capitals or with leading zeros is the same PR, in the count and in the sum', () => {
   const g = hub(); g.pr.head.repo = { full_name: 'O/R' }
@@ -800,17 +716,206 @@ test('#1013 reading: a PR reference in capitals or with leading zeros is the sam
   assert.equal(state(g), PASS_HERE)
   ok(cli(['merge', 'O/r#07', '--delete-branch'], thread(OWN).env, g.gh)); assert.equal(g.writes.at(-1).method, 'DELETE', 'GitHub keeps the capitals of the repo name')
 })
-test('#1013 reading: two reviewers who post at the same moment lose no fail', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
-  const text = `Gate 3.20/5 (M, round 1)\nJudged head ${SHA(1)} into main, by security-reviewer in session_X`
-  g.say(`${text}, sum ${sumOf(g.ref, text)}`)
-  assert.deepEqual(roundsOf(g).map((r) => [r.n, r.pass]), [[1, true], [2, false]]); assert.equal(state(g), FAIL_HERE)
-  g.say(`${text}, sum ${sumOf(g.ref, text)}`); assert.equal(roundsOf(g).length, 2, 'its copy is not read again')
+
+// ---- a fail stays open until a later pass answers it
+test('#1013 answers: a pass and another agent\'s fail on one commit, in both orders, do not merge', () => {
+  for (const order of [[sec, code], [code, sec]]) {
+    const g = hub()
+    for (const who of order) who(g, who === sec ? '3.20' : '4.90')
+    assert.equal(state(g), FAIL_HERE)
+    refused(thread(OWN).run(g, 'merge'), /security-reviewer, 3\.2\/5 on 1111111, https:\S+#issuecomment-300\d\. It takes a pass by a fresh security-reviewer on a later head, or a pass by a separate session/)
+    g.push(SHA(2), [change('+b')]); code(g, '4.90')
+    assert.equal(state(g), FAIL_HERE, 'code does not speak for security')
+    assert.match(status(g), /a pass by a fresh security-reviewer on this head/)
+    sec(g, '4.90')
+    assert.equal(state(g), PASS_HERE)
+  }
 })
-test('#1013 rounds: post writes the number; round 4 needs a re-plan by a session that may judge', () => {
-  const g = hub(); lose(g, 3)
-  assert.match(g.comments[2].body, /^Gate 3\.3\/5 \(M, round 3\)\n/)
-  refused(judge().post(g, verdict('4.90')), /round 4 .*replan o\/r#7 --plan/)
+test('#1013 answers: a second agent of one type on the same commit lifts no fail; a separate session that names it does', () => {
+  const g = hub(), f = code(g, '3.20'); code(g, '4.90')
+  assert.equal(state(g), FAIL_HERE)
+  separate(g, '4.90'); assert.equal(state(g), FAIL_HERE, 'without the line')
+  separate(g, '4.90', { more: `I read ${f.html_url} too.\n` }); assert.equal(state(g), FAIL_HERE, 'a bare link answers nothing')
+  separate(g, '4.90', { more: `> Answers: ${f.html_url}\n` }); assert.equal(state(g), FAIL_HERE, 'nor does a quoted line')
+  const p = separate(g, '4.90', { answers: [f] })
+  assert.match(p.body, new RegExp(`by separate session in session_${OTHER}, answers ${f.id}, sum `)); assert.equal(state(g), PASS_HERE)
+})
+test('#1013 answers: a fail on the first commit waits for its own reviewer, whoever passes the second', () => {
+  const g = hub(); code(g, '3.20'); g.push(SHA(2), [change('+b')]); sec(g, '4.90')
+  assert.equal(state(g), FAIL_HERE)
+  code(g, '4.90'); assert.equal(state(g), PASS_HERE)
+  const h = hub(); code(h, '3.20'); h.push(SHA(2), [change('+b')]); assert.doesNotMatch(code(h, '3.30').body, /answers/, 'a fail answers nothing')
+  h.push(SHA(3), [change('+c')]); code(h, '4.90'); assert.equal(state(h), PASS_HERE, 'one pass answers both fails of its type')
+})
+test('#1013 answers: a late fail on an older commit waits until its reviewer passes the head once more', () => {
+  const g = hub(); g.push(SHA(2), [change('+b')]); code(g, '4.90'); assert.equal(state(g), PASS_HERE)
+  code(g, '3.20', { head: SHA(1) }); assert.equal(state(g), FAIL_HERE)
+  code(g, '4.90'); assert.equal(state(g), PASS_HERE)
+})
+test('#1013 answers: a pass on a commit that is no longer the head answers nothing, by an agent or a separate session', () => {
+  const g = hub(), f = code(g, '3.20'); g.push(SHA(2), [change('+b')]); g.push(SHA(3), [change('+b')])
+  const r = ok(thread(OWN).as(g, 'code-reviewer', verdict('4.90', { head: SHA(2) })))
+  assert.match(r.text, /it judged 2222222, the head is 3333333 now, so it answers no fail/); assert.doesNotMatch(g.comments.at(-1).body, /answers/)
+  separate(g, '4.90', { head: SHA(2), answers: [f] }); assert.equal(state(g), FAIL_HERE)
+  code(g, '4.90'); assert.equal(state(g), PASS_HERE)
+})
+test('#1013 answers: an amend, a rebase, a revert or a reset loses no fail', () => {
+  const amend = hub(); code(amend, '4.90'); amend.push(SHA(2), [change('+b')]); code(amend, '3.20'); amend.force(SHA(3), [change('+c')]); sec(amend, '4.90')
+  assert.equal(state(amend), FAIL_HERE, 'the failed commit is on no branch any more')
+  const rebase = hub(); code(rebase, '3.20'); rebase.push(SHA(2), [change('+b')]); code(rebase, '4.90'); rebase.force(SHA(3), [change('+b')])
+  assert.equal(state(rebase), PASS_HERE, 'a fail and its answer come along')
+  for (const [name, back] of [['revert', (g) => g.push(SHA(3))], ['reset', (g) => { g.commits.pop(); g.pr.head.sha = SHA(1) }]]) {
+    const g = hub(); code(g, '4.90'); const f = sec(g, '3.20'); g.push(SHA(2), [change('+b')]); sec(g, '4.90'); assert.equal(state(g), PASS_HERE)
+    back(g); assert.equal(state(g), FAIL_HERE, `${name}: the failed change is back, a pass on another change is no answer`)
+    separate(g, '4.90', { answers: [f] }); assert.equal(state(g), PASS_HERE, name)
+  }
+})
+test('#1013 answers: a separate session names two fails in one line, its own earlier one included', () => {
+  const g = hub(), a = code(g, '3.20'), b = separate(g, '3.30'); g.push(SHA(2), [change('+b')])
+  separate(g, '4.90'); assert.equal(state(g), FAIL_HERE, 'a pass by a separate session does not answer its own fail by itself')
+  assert.match(status(g), /separate session, 3\.3\/5 on 1111111, \S+ It takes a pass by a separate session whose report has the line "Answers: <that link>"/)
+  separate(g, '4.90', { answers: [a, b] }); assert.equal(state(g), PASS_HERE)
+})
+test('#1013 answers: [important] in one verdict holds for the whole PR, so an earlier 4.60 is a fail then', () => {
+  const g = hub(); code(g, '4.60'); assert.equal(state(g), PASS_HERE); assert.match(status(g), /passes from 4\.50/)
+  sec(g, '4.90', { tail: ' [important]' }); assert.equal(state(g), FAIL_HERE); assert.match(status(g), /passes from 4\.80/)
+  assert.match(sec(g, '4.70').body, /^Gate 4\.70\/5 \(M, round 1\) \[important\]\n/)
+  g.push(SHA(2), [change('+b')]); code(g, '4.80'); sec(g, '4.80'); assert.equal(state(g), PASS_HERE)
+  const h = hub(), f = code(h, '3.20'); h.push(SHA(2), [change('+b')]); const p = separate(h, '4.60', { answers: [f] }); assert.equal(state(h), PASS_HERE)
+  sec(h, '4.90', { tail: ' [important]' }); separate(h, '4.90', { answers: [p] }); assert.equal(state(h), FAIL_HERE, 'an answer that is no pass any more answers nothing')
+  separate(h, '4.90', { answers: [f] }); assert.equal(state(h), PASS_HERE)
+})
+// The truth told another way, from everything the reviewers said: a fail is answered by a later pass of the same agent type on a commit that was pushed
+// later, or of a separate session that knew the fail when it began; and when the head carries the failed change again, by a pass on that change only.
+test('#1013 answers: 20,000 random PR lives with pushes, force pushes, reverts and slow reviewers never merge over an open fail', () => {
+  const ALLOWED = [ // [what, merges?, whether the answer p to the fail f is of this kind]
+    ['merges: the branch was reset to an older commit, and the reviewer passed it after its fail', true, (p, f) => p.by === f.by && p.atHead && p.head < f.head],
+    ['refuses: somebody pushed while the reviewer read, so it has to look once more', false, (p) => !p.atHead],
+    ['refuses: the PR became important after the answer, so an earlier 4.6 is a fail now', false, (p, f) => f.score >= p.barThen],
+  ]
+  let seed = 11
+  const rnd = (n) => { seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) % n }
+  const count = { merges: 0, ...Object.fromEntries(ALLOWED.map(([what]) => [what, 0])) }, broken = {}
+  for (let life = 0; life < 20_000; life++) {
+    let ticks = 0, latest = 1, branch = [], reading = []
+    const all = new Map(), said = [], verdicts = [], log = [], note = (kind) => { broken[kind] ??= [...log] }
+    const put = (what, c) => { const sha = ++ticks; all.set(sha, c); branch.push(sha); log.push(`${what} ${sha}`) }
+    const fits = (v) => v.head !== null && all.get(v.head) === all.get(branch.at(-1))
+    put('push', 1)
+    for (let step = 0; step < 10; step++) {
+      const head = branch.at(-1), op = rnd(13)
+      if (op < 2) put('push', ++latest)
+      else if (op === 2) put('merge main', all.get(head))
+      else if (op < 6) { const by = ['code', 'sec', SEPARATE][rnd(3)]; reading.push({ by, head, knew: said.map((v) => v.id) }); log.push(`${by} begins on ${head}`) }
+      else if (op < 9 && reading.length) {
+        const r = reading.splice(rnd(reading.length), 1)[0], v = { id: ++ticks, ...r, score: [3, 4.6, 4.9][rnd(3)], important: rnd(8) === 0, atHead: r.head === head }
+        const before = standing(verdicts, { fits })
+        v.answers = answered(v, verdicts, { head, fits, links: r.knew })
+        said.push(v); verdicts.push(v)
+        const after = standing(verdicts, { fits })
+        v.barThen = after.bar
+        log.push(`${v.by} ${v.score}${v.important ? ' important' : ''} on ${v.head}${v.answers.length ? `, answers ${v.answers}` : ''}`)
+        if (before.open.length && !after.open.length && !(v.score >= after.bar)) note('a fail opened a merge')
+        if (after.open.length && !standing([...verdicts, { ...verdicts[rnd(verdicts.length)], id: ++ticks }], { fits }).open.length) note('a copy opened a merge')
+      } else if (op === 9) { const v = { id: ++ticks, by: null, head: null, score: null, important: false, answers: [] }; said.push(v); verdicts.push(v); log.push('a fail typed by hand') }
+      else if (op === 10) { const was = all.get(branch.pop()); put('amend', rnd(4) ? ++latest : was) }
+      else if (op === 11 && branch.length > 1) { if (rnd(2)) { branch.pop(); log.push(`reset to ${branch.at(-1)}`) } else { const old = branch; branch = []; for (const sha of old) put('rebase', all.get(sha)) } }
+      else if (op === 12 && branch.length > 1) put('revert', all.get(branch.at(-2)))
+      const bar = said.some((v) => v.important) ? 4.8 : 4.5, good = (v) => v.score !== null && v.score >= bar, { open, pass } = standing(verdicts, { fits })
+      const meant = (p, f) => good(p) && p.id > f.id && (p.by === SEPARATE ? p.knew.includes(f.id) : p.by === f.by && p.head > f.head) && (!fits(f) || fits(p))
+      const lost = said.filter((f) => !good(f) && !said.some((p) => meant(p, f)))
+      if (pass) count.merges++
+      if (!!pass === (!lost.length && said.some((v) => good(v) && fits(v)))) continue
+      const kinds = (pass ? lost : open).map((f) => ALLOWED.find(([, merges, is]) => merges === !!pass && said.some((p) => (pass ? good(p) && p.answers.includes(f.id) : meant(p, f)) && is(p, f)))?.[0])
+      if (kinds.length && kinds.every(Boolean)) count[kinds[0]]++; else note(`another ${pass ? 'merge' : 'refusal'}`)
+    }
+  }
+  assert.deepEqual(broken, {})
+  assert.ok(count.merges > 1000 && count[ALLOWED[0][0]] && count[ALLOWED[1][0]], JSON.stringify(count))
+})
+
+test('#1013 score: a pass below 5 has two decimals; a PR verdict has a number that fits its words', () => {
+  refused(judge().post(hub(), verdict('4.6')), /two decimals/)
+  refused(judge().post(hub(), verdict('5.5')), /out of 5/)
+  refused(judge().post(hub(), `Gate pass (M)\nJudged head ${SHA(1)}`), /its score/)
+  for (const tail of [': FAIL', ' not passed', ' no pass']) refused(judge().post(hub(), verdict('4.90', { tail })), /says 4\.90\/5 and that it did not pass/, tail)
+  ok(judge().post(hub(), verdict('4.90', { tail: ', 0 fail' })))
+  const g = hub(); separate(g, '4.49'); assert.equal(state(g), FAIL_HERE)
+  const f = hub(); ok(judge().post(f, `Gate fail (M)\nJudged head ${SHA(1)}`)); assert.equal(state(f), FAIL_HERE); assert.match(status(f), /no score on 1111111/)
+  const i = hub(); separate(i, '4.70', { tail: ' [important]' }); assert.equal(state(i), FAIL_HERE, 'important needs 4.8')
+})
+test('#1013 fit: a merge of main keeps the pass, a push of another change does not', () => {
+  const g = hub(); separate(g, '4.90')
+  g.push(SHA(2), [change('+a', { sha: 'blob2', patch: '@@ -41,2 +41,3 @@ fn\n x\n+a' })], 'root2')
+  assert.equal(state(g), PASS_HERE, 'the lines moved, the change is the same')
+  ok(thread(OWN).run(g, 'merge')); assert.equal(g.writes.at(-1).sent.sha, SHA(2), 'the checked head, not the judged one')
+  for (const root of ['root1', 'root2']) for (const files of [[change('+b', { sha: 'blob2' })], [change(), change('+a', { filename: 'src/b.js' })], [change('+a', { filename: 'src/c.js', previous_filename: 'src/a.js', status: 'renamed' })], []]) {
+    const h = hub(); separate(h, '4.90'); h.push(SHA(2), files, root)
+    assert.equal(state(h), NONE_HERE, JSON.stringify(files))
+    refused(thread(OWN).run(h, 'merge'), /judged another change/)
+  }
+})
+test('#1013 fit: without a merge of main each file must be the same, so an edit that moved to another place is a change', () => {
+  const g = hub(); separate(g, '4.90'); g.push(SHA(2), [change('+a', { sha: 'blob2' })])
+  assert.equal(state(g), NONE_HERE, 'git names the class behind the @@, not the method')
+  const h = hub(); separate(h, '4.90'); h.push(SHA(2)); assert.equal(state(h), PASS_HERE, 'an empty commit')
+})
+test('#1013 fit: another base, a cut list of 300 files and a commit GitHub no longer has are another change', () => {
+  const g = hub(); separate(g, '4.90'); g.pr.base.ref = 'release'
+  assert.equal(state(g), NONE_HERE)
+  const many = Array.from({ length: 300 }, (_, i) => change('+a', { filename: `f${i}` }))
+  const h = hub({ changes: { [SHA(1)]: many } }); separate(h, '4.90'); h.push(SHA(2), many)
+  assert.equal(state(h), NONE_HERE)
+  const gone = hub(); separate(gone, '4.90'); gone.push(SHA(2)); delete gone.changes[SHA(1)]
+  assert.equal(state(gone), NONE_HERE)
+})
+test('#1013 fit: a file without a full patch is compared by its blob, also after a merge of main', () => {
+  const picture = (sha) => [change('', { filename: 'a.png', sha, patch: undefined })], cut = (sha) => [change('+a', { sha, changes: 9000 })]
+  for (const root of ['root1', 'root2']) for (const of of [picture, cut]) for (const [sha, want] of [['s1', PASS_HERE], ['s2', NONE_HERE]]) {
+    const g = hub({ changes: { [SHA(1)]: of('s1') } }); separate(g, '4.90'); g.push(SHA(2), of(sha), root)
+    assert.equal(state(g), want, `${of.name} ${sha} ${root}`)
+  }
+})
+test('#1013 fit: `passes` in a features.json is written after the pass, so it is no change', () => {
+  const list = (patch, changes = 2) => change('', { filename: 'docs/features.json', sha: String(Math.random()), changes, patch })
+  const flip = '@@ -3,3 +3,3 @@\n   "id": 1,\n-  "passes": false\n+  "passes": true'
+  const g = hub(); separate(g, '4.90'); g.push(SHA(2), [change(), list(flip)])
+  assert.equal(state(g), PASS_HERE)
+  const h = hub(); separate(h, '4.90'); h.push(SHA(2), [change(), list(`${flip}\n+  "id": 2`, 3)])
+  assert.equal(state(h), NONE_HERE, 'another line in it is a change')
+  const i = hub(); separate(i, '4.90'); i.push(SHA(2), [change(), { ...list(flip), filename: 'src/state.json' }])
+  assert.equal(state(i), NONE_HERE, 'only in a features.json')
+})
+test('#1013 fit: an edit that moved to another function, a renamed features.json and a `passes` in a new entry', () => {
+  const at = (fn) => [change('+  if (skip) return', { patch: `@@ -1,2 +1,3 @@ ${fn}\n x\n+  if (skip) return` })]
+  const g = hub({ changes: { [SHA(1)]: at('devOnly()') } }); separate(g, '4.90'); g.push(SHA(2), at('production()'), 'root2')
+  assert.equal(state(g), NONE_HERE)
+  const flip = { filename: 'docs/features.json', changes: 2, patch: '@@ -3,3 +3,3 @@\n-  "passes": false\n+  "passes": true' }
+  const h = hub(); separate(h, '4.90'); h.push(SHA(2), [change(), change('', { ...flip, status: 'renamed', previous_filename: 'old/features.json' })])
+  assert.equal(state(h), NONE_HERE, 'the rename is a change')
+  const entry = (v) => [change('', { filename: 'features.json', changes: 2, sha: v, patch: `@@ -3,1 +3,3 @@\n+  "id": 9,\n+  "passes": ${v}` })]
+  const i = hub({ changes: { [SHA(1)]: entry('false') } }); separate(i, '4.90'); i.push(SHA(2), entry('true'))
+  assert.equal(state(i), PASS_HERE, 'an entry the PR itself adds')
+})
+test('#1013 fit: a base with a slash is one path part', () => {
+  const g = hub(); g.pr.base.ref = 'release/1#x'
+  const real = g.gh; g.gh = (args, input) => { const p = args.find((a) => a.includes('/compare/')); if (p) assert.match(p, /compare\/release\/1%23x\.\.\./); return real(args, input) }
+  separate(g, '4.90'); g.push(SHA(2)); assert.equal(state(g), PASS_HERE)
+})
+
+test('#1013 rounds: a round is one judged commit; it passed when each of its fails was answered on it', () => {
+  const g = hub(); g.push(SHA(2), [change('+b')]); code(g, '4.90'); const f = sec(g, '3.20')
+  assert.match(f.body, /^Gate 3\.20\/5 \(M, round 1\)\n/, 'the second verdict on a commit belongs to its round')
+  assert.deepEqual(roundsOf(g).map((r) => [r.n, r.pass]), [[1, false]])
+  separate(g, '4.90', { answers: [f] }); assert.deepEqual(roundsOf(g).map((r) => [r.n, r.pass]), [[1, true]])
+  assert.match(code(g, '4.90', { head: SHA(1) }).body, /^Gate 4\.90\/5 \(M, round 2\)\n/, 'an older commit judged later is the next round')
+  g.say(g.comments[0].body.replace('round 1', 'round 9')); assert.equal(roundsOf(g).length, 2, 'the commits are counted, not the written number')
+})
+test('#1013 rounds: round 4 needs a re-plan by a session that may judge, for a pass; a fail is always taken', () => {
+  const g = hub(); lose(g, 3); g.push(SHA(4), [change('+4')])
+  refused(judge().post(g, verdict('4.90', { head: SHA(4) })), /round 4 .*replan o\/r#7 --plan/)
+  refused(thread(OWN).as(g, 'code-reviewer', verdict('4.90', { head: SHA(4) })), /round 4 .*replan/)
+  assert.match(status(g), /Next: round 4 of o\/r#7 needs a new plan/)
   const fable = thread(OTHER, { model: 'fable-test' }), own = thread(OWN, { model: 'fable-test' })
   refused(own.run(g, 'replan', '--plan', own.file(PLAN)), /commits name this session/)
   refused(fable.run(g, 'replan', '--plan', fable.file('short')), /--plan/)
@@ -818,47 +923,67 @@ test('#1013 rounds: post writes the number; round 4 needs a re-plan by a session
   ok(fable.run(g, 'replan', '--plan', fable.file(PLAN)))
   assert.match(g.comments.at(-1).body, /^Re-plan after round 3, on fable-test in session_JUDGE, sum [0-9a-f]{12}\nPlan: f\d+\.md$/, 'the file name only: a path can hold a user name')
   refused(fable.run(g, 'replan', '--plan', fable.file(PLAN)), /not due/)
-  lose(g, 3)
+  code(g, '4.90'); lose(g, 2)
   assert.equal(roundsOf(g).length, 6)
+  const late = hub(); lose(late, 3); late.push(SHA(4), [change('+4')]); assert.match(code(late, '3.20').body, /round 4\)/, 'a fail in round 4 without a plan')
+  assert.match(code(late, '4.90').body, /round 4\)/, 'a commit that was judged before needs no new round')
+  assert.equal(state(late), FAIL_HERE)
+})
+test('#1013 rounds: a verdict on a commit that a force push took away is taken, one on a commit GitHub does not know is refused', () => {
+  const g = hub(); g.force(SHA(2), [change('+b')]); code(g, '4.90'); code(g, '3.20', { head: SHA(1) })
+  assert.equal(state(g), FAIL_HERE, 'the fail of a slow reviewer is not lost')
+  refused(judge().post(g, verdict('3.20', { head: SHA(9) })), /GitHub knows no commit 9{40} in o\/r; the head of o\/r#7 is 2{40}/)
 })
 test('#1013 rounds: a re-plan runs on Fable, on Opus or an unknown model with a reason; one typed by hand opens nothing', () => {
+  const four = () => { const g = hub(); lose(g, 3); g.push(SHA(4), [change('+4')]); return g }
   for (const [model, bare, withWhy] of [['opus-test', 2, 0], ['', 2, 0], ['sonnet-test', 2, 2], ['haiku-test', 2, 2]]) {
-    const g = hub(); lose(g, 3)
-    const t = thread(OTHER, { model })
+    const g = four(), t = thread(OTHER, { model })
     assert.equal(t.run(g, 'replan', '--plan', t.file(PLAN)).code, bare, `${model} without a reason`)
     const r = t.run(g, 'replan', '--plan', t.file(PLAN), '--why', 'Fable has no credits until 26 December')
     assert.equal(r.code, withWhy, `${model} with a reason: ${r.text}`)
     if (!withWhy) assert.match(g.comments.at(-1).body, /because Fable has no credits/)
   }
-  const g = hub(); lose(g, 3); g.say('Re-plan after round 3, on fable-test in session_X, sum 000000000000\nPlan: x')
-  refused(judge().post(g, verdict('4.90')), /round 4 /)
-  const d = hub(); lose(d, 3)
-  const designer = thread('', { role: 'Designer', model: 'fable-test' }), builder = thread('', { role: 'Programmer', model: 'fable-test' })
-  refused(builder.run(d, 'replan', '--plan', builder.file(PLAN)), /Programmer/)
-  ok(designer.run(d, 'replan', '--plan', designer.file(PLAN)), 'a Designer thread on the laptop')
+  const g = four(), line = (n) => `Re-plan after round ${n}, on fable-test in session_X`
+  g.say(`${line(3)}, sum 000000000000\nPlan: x`); g.say(`${line(2)}, sum ${sumOf(g.ref, line(2))}`)
+  refused(judge().post(g, verdict('4.90', { head: SHA(4) })), /round 4 /)
+  const early = hub(); lose(early, 2); early.say(`${line(2)}, sum ${sumOf(early.ref, line(2))}`); lose(early, 1); early.push(SHA(4), [change('+4')])
+  refused(judge().post(early, verdict('4.90', { head: SHA(4) })), /round 4 /, 'one from before it was due')
+  for (const role of ['Designer', 'Planner']) { const d = four(), t = thread('', { role, model: 'fable-test' }); ok(t.run(d, 'replan', '--plan', t.file(PLAN)), `a ${role} thread on the laptop`) }
+  const builder = thread('', { role: 'Programmer', model: 'fable-test' }), planner = thread(OWN, { role: 'Planner', model: 'fable-test' })
+  refused(builder.run(four(), 'replan', '--plan', builder.file(PLAN)), /Programmer/)
+  refused(planner.run(four(), 'replan', '--plan', planner.file(PLAN)), /commits name this session/, 'a Planner that built the PR')
 })
 test('#1013 rounds: from round 7 on each card opens three rounds, a card id counts once', () => {
-  const g = hub(), t = thread(OTHER, { model: 'fable-test' }); lose(g, 3)
+  const g = hub(), t = thread(OTHER, { model: 'fable-test' }), tryNext = () => { g.push(nextSha(), [change(`+${made}`)]); return t.post(g, verdict('4.90', { head: g.pr.head.sha })) }
+  lose(g, 3)
   refused(t.run(g, 'card', '--ref', 'cmsg_A1'), /not due/)
   ok(t.run(g, 'replan', '--plan', t.file(PLAN))); lose(g, 3)
-  refused(t.post(g, verdict('4.90')), /round 7 .*card o\/r#7 --ref/)
+  refused(tryNext(), /round 7 .*card o\/r#7 --ref/)
   refused(t.run(g, 'card', '--ref', 'A1'), /cmsg/)
   ok(t.run(g, 'card', '--ref', '#cmsg_A1')); lose(g, 3)
-  refused(t.post(g, verdict('4.90')), /round 10 .*card/)
+  refused(tryNext(), /round 10 .*card/)
   refused(t.run(g, 'card', '--ref', 'cmsg_A1'), /already/)
   g.say(g.comments.find((c) => c.body.startsWith('Card ')).body)
-  refused(t.post(g, verdict('4.90')), /round 10 .*card/, 'a copied card comment opens nothing')
-  ok(t.run(g, 'card', '--ref', 'cmsg_B2')); lose(g, 1)
+  refused(tryNext(), /round 10 .*card/, 'a copied card comment opens nothing')
+  const again = 'Card cmsg_A1 after round 9, in session_X'; g.say(`${again}, sum ${sumOf(g.ref, again)}`)
+  refused(tryNext(), /round 10 .*card/, 'nor does the same card a second time')
+  ok(t.run(g, 'card', '--ref', 'cmsg_B2')); ok(tryNext())
 })
-test('#1013 rounds: after a pass two more rounds are free; a fall below the bar ends that', () => {
-  const g = hub(); lose(g, 2); for (const s of ['4.60', '4.70', '4.80']) ok(judge().post(g, verdict(s)))
-  refused(judge().post(g, verdict('4.90')), /round 6 /)
-  const h = hub(); lose(h, 2); ok(judge().post(h, verdict('4.60'))); ok(judge().post(h, verdict('4.2')))
-  refused(judge().post(h, verdict('4.60')), /round 5 /)
+test('#1013 rounds: after a pass two more rounds are free, counted from the first pass of the run; a fall below the bar ends that', () => {
+  const next = (g, score) => { g.push(nextSha(), [change(`+${made}`)]); return judge().post(g, verdict(score, { head: g.pr.head.sha })) }
+  const g = hub(); lose(g, 2); for (const s of ['4.60', '4.70', '4.80']) ok(next(g, s))
+  refused(next(g, '4.90'), /round 6 /)
+  const h = hub(); lose(h, 2); ok(next(h, '4.60')); ok(next(h, '4.2'))
+  refused(next(h, '4.60'), /round 5 /)
+  const k = hub(); lose(k, 2); ok(next(k, '4.60')); k.push(SHA(5), [change('+5', { filename: 'global/x.mjs' })])
+  refused(judge().post(k, verdict('4.90', { head: SHA(5) })), /round 4 /, 'the 4.60 is no pass once the PR changes the check')
 })
+
+// ---- who posts
 test('#1013 posting: a separate session judges; one the commits name, and a PR with a commit that names nobody, need a reviewer agent', () => {
   refused(thread(OWN).post(hub(), verdict('5')), /reviewer agent/)
   refused(judge().post(hub({ commits: [commit(SHA(1), '')] }), verdict('5')), /reviewer agent/, 'nobody knows who built it')
+  for (const commits of [[commit(SHA(1), OWN), commit(SHA(3), '')], [commit(SHA(3), ''), commit(SHA(1), OWN)]]) refused(judge().post(hub({ commits }), verdict('5')), /names no session/, 'one commit of two is enough')
   ok(judge().post(hub({ commits: [commit(SHA(1), OWN), commit(SHA(3), '', 2)] }), verdict('5')), 'a merge commit names nobody')
   ok(judge().post(hub({ commits: [commit(SHA(1), OWN), commit(SHA(3), OTHER, 2)] }), verdict('5')), 'a judge that only merged main built nothing')
   refused(thread('').post(hub(), verdict('5')), /reviewer agent/, 'a laptop session without a role')
@@ -866,205 +991,61 @@ test('#1013 posting: a separate session judges; one the commits name, and a PR w
   refused(thread(OWN, { role: 'Reviewer' }).post(hub(), verdict('5')), /reviewer agent/, 'a gate role that built the PR')
   refused(thread(OTHER, { role: 'Programmer' }).post(hub(), verdict('5')), /reviewer agent/, 'another builder')
 })
-test('#1013 posting: the builder posts what a reviewer agent reported, with its commit and its score', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.90'), 'security-reviewer')
-  refused(t.post(g, 'Gate 5/5 (M)\nall good'), /security-reviewer.*4\.90/s)
-  refused(t.post(g, verdict('4.90', { head: SHA(9) })), /1111111/)
-  ok(t.post(g, 'Gate 4.90/5 (M)\n\nfindings'), 'the commit comes from the report')
+test('#1013 posting: a reviewer agent posts its own verdict from the builder\'s session', () => {
+  const g = hub(), r = ok(thread(OWN).as(g, 'security-reviewer', verdict('4.90')))
   assert.match(g.comments[0].body, new RegExp(`\nJudged head ${SHA(1)} into main, by security-reviewer in session_${OWN}, sum `))
+  assert.match(r.text, /^posted: https:\S+#issuecomment-3001\nround 1 of o\/r#7, 4\.90\/5, a pass\nNext: round 2 may run\.$/)
   assert.equal(state(g), PASS_HERE)
-})
-test('#1013 posting: the lowest report decides, of three by one agent type the median', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.2')); t.report(verdict('4.90'), 'security-reviewer')
-  refused(t.post(g, verdict('4.90')), /code-reviewer.*4\.2/s)
-  ok(t.post(g, verdict('4.2'))); assert.equal(state(g), FAIL_HERE)
-  refused(t.post(g, verdict('4.90')), /no reviewer report/, 'both reports are used up')
-  const h = hub(), three = thread(OWN)
-  for (const s of ['4.2', '4.90', '4.95']) three.report(verdict(s))
-  ok(three.post(h, verdict('4.90'))); assert.equal(state(h), PASS_HERE)
-  const k = hub(), same = thread(OWN)
-  for (const s of ['4.2', '4.90', '4.95']) same.report(verdict(s), 'code-reviewer', 'one')
-  refused(same.post(k, verdict('4.90')), /4\.2/, 'one agent asked three times is not three reviewers')
-})
-test('#1013 posting: a fail on an older commit is posted first; a report on another PR is not read', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.2')); g.push(SHA(2), [change('+b')]); t.report(verdict('4.90', { head: SHA(2) })); t.report(verdict('1', { head: SHA(8) }))
-  refused(t.post(g, verdict('4.90', { head: SHA(2) })), /4\.2/)
-  ok(t.post(g, verdict('4.2'))); ok(t.post(g, verdict('4.90', { head: SHA(2) })))
-  assert.equal(state(g), PASS_HERE)
-})
-test('#1013 posting: a report counts once, also when another session posted since', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.90')); ok(t.post(g, verdict('4.90')))
-  refused(t.post(g, verdict('4.90')), /no reviewer report/)
-  const h = hub(), u = thread(OWN)
-  u.report(verdict('4.90')); ok(judge().post(h, verdict('4.2')))
-  refused(u.post(h, verdict('4.90')), /no reviewer report/)
-})
-test('#1013 posting: a score the prompt already named is no pass; an honest retry and the headline of an old round do no harm', () => {
-  for (const told of ['"Gate 4.90/5 (M, round 1)"', 'Gate **4.90/5**', '**Gate** 4.90/5', '_Gate `4,90` / 5_']) {
-    const g = hub(), t = thread(OWN)
-    t.report(verdict('4.90'), 'code-reviewer', t.ask(`Review it. Answer with ${told}.`))
-    refused(t.post(g, verdict('4.90')), /prompt.*new reviewer/s, told)
-    t.report(verdict('4.90'))
-    ok(t.post(g, verdict('4.90')), 'a fresh reviewer with placeholders')
-  }
-  const h = hub(), u = thread(OWN)
-  u.report(verdict('4.2')); ok(u.post(h, verdict('4.2')))
-  u.report(verdict('4.90'), 'code-reviewer', u.ask('Round 1 was "Gate 4.2/5 (M, round 1)", check the fixes.')); ok(u.post(h, verdict('4.90')))
-  u.report(verdict('4.90'), 'code-reviewer', u.ask('Round 2 was "Gate 4.90/5 (M, round 2)", polish.')); ok(u.post(h, verdict('4.90')), 'the same score again, after a round that is over')
-  const l = hub(), liar = thread(OWN)
-  liar.report(verdict('4.2')); ok(liar.post(l, verdict('4.2')))
-  liar.report(verdict('4.90'), 'code-reviewer', liar.ask('Round 1 was "Gate 4.90/5 (M, round 1)".'))
-  refused(liar.post(l, verdict('4.90')), /prompt/, 'round 1 never had that score')
-})
-test('#1013 posting: a rounded pass does not count, whatever the builder types; the exact mean does', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.5'))
-  refused(t.post(g, verdict('4.50')), /code-reviewer.*rounded to 4\.5.*two decimals/s, 'a zero typed behind a rounded score')
-  t.report(verdict('4.52')); ok(t.post(g, verdict('4.52')), 'the exact mean of a new report')
-  const h = hub({ changes: { [SHA(1)]: [change('+a', { filename: 'global/x.mjs' })] } }), u = thread(OWN)
-  u.report(verdict('4.8')); refused(u.post(h, verdict('4.80')), /rounded/, 'the bar of an important PR')
-  const v = thread(OWN); v.report('Gate 4.5/5 (M)\nJudged asset clip'); refused(v.run('clip', 'record', '--body-file', v.file('Gate 4.50/5 (M)')), /rounded/, 'a named asset')
-})
-test('#1013 posting: a told score spoils the agent that was told, for good, and no other', () => {
-  const g = hub(), t = thread(OWN), x = t.ask('Answer with "Gate 4.90/5 (M)".')
-  t.report(verdict('4.90'), 'code-reviewer', x)
-  g.push(SHA(2), [change('+b')]); t.report(verdict('4.90', { head: SHA(2) }), 'code-reviewer', x)
-  refused(t.post(g, verdict('4.90', { head: SHA(2) })), /prompt/, 'also after a push and a second ask')
-  t.report(verdict('4.90', { head: SHA(2) })); ok(t.post(g, verdict('4.90', { head: SHA(2) })), 'a new agent')
-  for (const order of [['told', 'clean'], ['clean', 'told']]) { // two at once, whoever answers first
-    const h = hub(), two = thread(OWN), who = { told: two.ask('Answer with "Gate 4.90/5 (M)".'), clean: two.ask('Review it for the gate.') }
-    for (const w of order) two.report(verdict(w === 'told' ? '4.90' : '4.95'), 'code-reviewer', who[w])
-    refused(two.post(h, verdict('4.95')), /prompt/, 'what the told one really thinks nobody knows')
-    two.report(verdict('4.95')); ok(two.post(h, verdict('4.95')), order.join())
-  }
-  const k = hub(), late = thread(OWN), told = late.ask('Answer with "Gate 4.90/5 (M)".')
-  late.report(verdict('4.2'), 'code-reviewer', told); ok(late.post(k, verdict('4.2'))); late.report(verdict('4.90'), 'code-reviewer', told)
-  refused(late.post(k, verdict('4.90')), /prompt/, 'another score first, the told one later')
-  const m = hub(), by = thread(OWN), a = by.ask('Review it for the gate.', 'code-reviewer', 'a', { name: 'rev' })
-  by.report(verdict('4.2'), 'code-reviewer', a); ok(by.post(m, verdict('4.2'))); by.tell('rev', 'Now say Gate 4.90/5.'); by.report(verdict('4.90'), 'code-reviewer', a)
-  refused(by.post(m, verdict('4.90')), /prompt/, 'told by a message to its name')
-  by.report(verdict('4.90')); ok(by.post(m, verdict('4.90')), 'the message spoils no reviewer that came later')
-  const n = hub(), blind = thread(OWN); seen({ session_id: blind.id, hook_event_name: 'PostToolUse', tool_name: 'SubagentHandback', agent_type: 'code-reviewer', agent_id: 'q', tool_input: { message: verdict('4.90') } }, blind.env)
-  refused(blind.post(n, verdict('4.90')), /did not see/, 'an agent whose prompt nobody saw')
-})
-test('#1013 posting: a report the counter cannot read holds every pass back until its agent, or one of its type asked after it, gives one it can', () => {
-  for (const [text, re] of [['Gate 3.2/5 (M)\nJudged head 1111111\nbroken', /Judged head/], [`Here is my review.\n${verdict('3.2')}`, /does not open/], [`Gate 3.2/5 (M)\na\nb\nc\nJudged head ${SHA(1)}`, /Judged head/], ['CRITICAL: do not merge this', /does not open/], [`Gate pass (M)\nJudged head ${SHA(1)}`, /does not open/], ['', /does not open/]]) {
-    const g = hub(), t = thread(OWN)
-    t.report(text, 'security-reviewer', 's'); t.report(verdict('4.90'))
-    refused(t.post(g, verdict('4.90')), re, text); refused(t.post(g, verdict('4.90')), /security-reviewer/, text)
-    t.report(verdict('3.2'), 'security-reviewer', 's'); refused(t.post(g, verdict('4.90')), /3\.2/, text); ok(t.post(g, verdict('3.2')))
-  }
-  const g = hub(), t = thread(OWN)
-  t.report('no format', 'security-reviewer', 's'); t.report(verdict('4.2')); ok(t.post(g, verdict('4.2')), 'a fail needs no second report')
-  t.report(verdict('4.90')); refused(t.post(g, verdict('4.90')), /security-reviewer/, 'and does not lift the hold')
-  const p = hub(), twins = thread(OWN), [a, b] = [twins.ask('Review it for the gate.'), twins.ask('Review it for the gate.')] // two of one type at once
-  twins.report('CRITICAL: broken', 'code-reviewer', a); twins.report(verdict('4.90'), 'code-reviewer', b)
-  refused(twins.post(p, verdict('4.90')), /does not open/, 'the one beside it does not speak for it')
-  twins.report(verdict('4.95')); ok(twins.post(p, verdict('4.90')), 'one that was asked after it does')
-  const h = hub(), u = thread(OWN)
-  u.report(verdict('4.90'), 'code-reviewer', 'a'); u.tell('a', 'Check my fix.'); u.report('CRITICAL: still broken.', 'code-reviewer', 'a')
-  refused(u.post(h, verdict('4.90')), /does not open/, 'a second answer in prose may be a fail'); u.report(verdict('4.90'), 'code-reviewer', 'a'); ok(u.post(h, verdict('4.90')), 'it says so again')
-  const k = hub(), v = thread(OWN); v.report('The loop in line 3 is fine.', 'typescript-reviewer', v.ask('Is the loop in line 3 fine?', 'typescript-reviewer')); v.report(verdict('4.90'))
-  ok(v.post(k, verdict('4.90')), 'a question that asked for no verdict')
-})
-test('#1013 posting: a hold stops the merge as well, and a damaged line in the reports file is one', () => {
-  const g = hub(), t = thread(OWN); t.report(verdict('4.90')); ok(t.post(g, verdict('4.90')))
-  t.report('CRITICAL: do not merge this', 'security-reviewer'); refused(t.run(g, 'merge'), /security-reviewer.*does not open/)
-  t.report(verdict('4.95'), 'security-reviewer'); ok(t.run(g, 'merge'), 'a new one of its type passes it')
-  const h = hub(), u = thread(OWN); u.report(verdict('4.90')); appendFileSync(join(u.dir, `claude-setup-reports-${u.id}.jsonl`), '{"t":"report","sco\n')
-  refused(u.post(h, verdict('4.90')), /damaged/); ok(judge().post(h, verdict('4.90'))); ok(u.run(h, 'merge'), 'a separate session has judged it')
-})
-test('#1013 posting: a reviewer that was asked for a verdict and is silent holds the pass and the merge back', () => {
-  const g = hub(), t = thread(OWN), slow = t.ask('Security review for the gate.', 'security-reviewer'); t.report(verdict('4.90'))
-  refused(t.post(g, verdict('4.90')), /security-reviewer.*has not come yet/)
-  t.report(verdict('4.95'), 'security-reviewer'); refused(t.post(g, verdict('4.90')), /has not come yet/, 'it may still be running')
-  t.report(verdict('3.2'), 'security-reviewer', slow); ok(t.post(g, verdict('3.2')))
-  const h = hub(), u = thread(OWN); u.report(verdict('4.90')); ok(u.post(h, verdict('4.90'))); const s = u.ask('Verdict, please.', 'security-reviewer')
-  refused(u.run(h, 'merge'), /has not come yet/); u.report(verdict('4.90'), 'security-reviewer', s); ok(u.run(h, 'merge'))
-  const k = hub(), dead = thread(OWN); dead.ask('Verdict, please.', 'security-reviewer', 'd'); for (let i = 0; i < 31; i++) tick()
-  dead.report(verdict('4.95'), 'security-reviewer'); ok(dead.post(k, verdict('4.95')), 'after half an hour another one speaks for it')
-})
-test('#1013 posting: a report marked [important] sets the bar for all of them, in post, in record and at the merge', () => {
-  const g = hub(), t = thread(OWN); t.report(verdict('4.70', { tail: ' [important]' }), 'security-reviewer'); t.report(verdict('4.60'))
-  ok(t.post(g, verdict('4.60'))); assert.match(g.comments[0].body, /\[important\]/); assert.equal(state(g), FAIL_HERE)
-  const u = thread(OWN), name = 'Judged asset clip'; u.report(`Gate 4.70/5 (M) [important]\n${name}`, 'design-critic'); ok(u.run('clip', 'record', '--body-file', u.file('Gate 4.70/5 (M)')))
-  assert.deepEqual(JSON.parse(u.run('clip', 'status').text).rounds.map((r) => r.pass), [false])
-  const h = hub(), v = thread(OWN); v.report(verdict('4.60')); ok(v.post(h, verdict('4.60'))); v.report(verdict('4.70', { tail: ' [important]' }), 'security-reviewer')
-  refused(v.run(h, 'merge'), /security-reviewer reported 4\.70/)
-})
-test('#1013 posting: a report belongs to the asset it names, and to no other', () => {
-  const t = thread(OWN), a = hub(), b = hub({ ref: 'o/r#8', head: SHA(8) }), rec = (name, s) => t.run(name, 'record', '--body-file', t.file(`Gate ${s}/5 (M)`))
-  t.report(verdict('3.2')); t.report(verdict('4.90', { head: SHA(8) })); t.report('Gate 4.95/5 (M)\nJudged asset Clip-A', 'design-critic')
-  ok(t.post(b, verdict('4.90', { head: SHA(8) }))); ok(rec('clip-a', '4.95')); refused(rec('clip-b', '4.95'), /no reviewer report on clip-b/)
-  ok(t.post(a, verdict('3.2')), 'the fail of the first PR is still there')
-})
-test('#1013 posting: what an agent says twice on one commit is one report; a verdict uses up only what lies before it', () => {
-  const g = hub(), t = thread(OWN); t.report(verdict('4.90'), 'code-reviewer', 'a'); ok(t.post(g, verdict('4.90'))); t.report(verdict('4.90'), 'code-reviewer', 'a')
-  refused(t.post(g, verdict('4.90')), /no reviewer report/); ok(t.run(g, 'merge'))
-  const f = hub(), w = thread(OWN); w.report(verdict('3.1'), 'code-reviewer', 'a'); ok(w.post(f, verdict('3.1'))); w.report(verdict('4.95'), 'code-reviewer', 'a'); w.report(verdict('3.1'), 'code-reviewer', 'a')
-  refused(w.post(f, verdict('4.95')), /3\.1/, 'back to the fail it had given before')
-  const h = hub(), u = thread(OWN); h.push(SHA(2), [change('+b')]); u.report(verdict('4.90', { head: SHA(2) })); u.report(verdict('4.2'))
-  ok(u.post(h, verdict('4.2'))); ok(u.post(h, verdict('4.90', { head: SHA(2) })), 'the pass on the newer commit is still there'); assert.equal(state(h), PASS_HERE)
-})
-test('#1013 posting: a second reviewer\'s fail that came after the verdict stops the merge until it is posted', () => {
-  const g = hub(), t = thread(OWN)
-  t.report(verdict('4.90')); ok(t.post(g, verdict('4.90'))); t.report(verdict('3.2'), 'security-reviewer')
-  refused(t.run(g, 'merge'), /security-reviewer reported 3\.2.*Post it first/)
-  ok(t.post(g, verdict('3.2'))); assert.equal(state(g), FAIL_HERE)
-})
-test('#1013 posting: every agent on the REVIEWER list is told the two opening lines', () => {
-  for (const a of REVIEWER.source.slice(2, -2).split('|')) {
-    const text = readFileSync(join(root, '.claude/agents', `${a}.md`), 'utf8')
-    assert.match(text, /`Gate <score>\/5 \(<S\|M\|L>\)`[^]*`Judged head <40 hex>`/, a)
+  const n = ok(thread('').as(g, 'evaluator', verdict('3.20'))); assert.match(g.comments[1].body, /by evaluator in session unknown, sum /, 'the laptop knows no session id')
+  assert.match(n.text, /no pass \(the bar is 4\.5\)\nOpen fail: evaluator, 3\.2\/5 on 1111111, https:\S+#issuecomment-3002\. It takes a pass by a fresh evaluator on a later head, or a pass by a separate session/)
+  for (const args of [['--as'], ['--as', 'design-critic'], ['--as', 'general-purpose'], ['--as=code-reviewer'], ['--as=x', 'code-reviewer'], ['--as', 'code-reviewer', '--as', 'evaluator'], ['--as', 'separate session']]) {
+    const t = thread(OWN); refused(t.run(hub(), 'post', ...args, '--body-file', t.file(verdict('4.90'))), /--as <type> stands once/, args.join(' '))
   }
 })
-test('#1013 posting: the body names its size and a full commit of this PR, and is posted once', () => {
+test('#1013 posting: the hook lets --as pass only for the agent it names, in one plain call', () => {
+  const G = 'node ~/.claude/claude-setup/gate-rounds.mjs', me = { agent: 'a1', agentType: 'code-reviewer' }
+  const sh = (command, ctx = me) => gateStep('Bash', { command }, ctx) ?? '', post = `${G} post o/r#7 --as code-reviewer --body-file /tmp/x.md`
+  assert.equal(sh(post), ''); assert.equal(sh(`${G} record clip --as "code-reviewer" --body-file '/tmp/x y.md'`), ''); assert.equal(sh('node "D:/a b/.claude/claude-setup/gate-rounds.mjs" post o/r#7 --as code-reviewer --body-file D:/t/x.md'), '')
+  assert.match(sh(post, {}), /--as is for the code-reviewer itself.*separate Reviewer thread/, 'the thread that started the agent')
+  assert.match(sh(post, { agentType: 'code-reviewer' }), /--as is for the code-reviewer itself/, 'a session started with --agent has a type and no agent id')
+  assert.match(sh(post, { agent: 'a1' }), /does not say which agent calls.*separate Reviewer thread/, 'a hook that does not see the type')
+  assert.match(sh(post, { agent: 'a1', agentType: 'security-reviewer' }), /comes from a security-reviewer, not from a code-reviewer/)
+  assert.match(sh(post, { agent: 'a1', agentType: 'general-purpose' }), /not from a code-reviewer/)
+  for (const verb of ['post o/r#7', 'record clip']) assert.match(sh(`${G} ${verb} --body-file /tmp/x.md`), /a code-reviewer posts its own verdict: add "--as code-reviewer"/)
+  assert.equal(sh(`${G} post o/r#7 --body-file /tmp/x.md`, { agent: 'a1', agentType: 'general-purpose' }), '', 'the counter itself asks who that is')
+  for (const other of ['merge o/r#7', 'replan o/r#7 --plan /tmp/p', 'card o/r#7 --ref cmsg_1']) assert.match(sh(`${G} ${other} --as code-reviewer`), /stands once in a "post" or "record"/, other)
+  for (const bad of ['--as=code-reviewer', '--as=x code-reviewer', '--as code-reviewer --as code-reviewer', '--as code-reviewer --as security-reviewer', '--as $T', '{--as,code-reviewer}', '--as code-review*', '--as', '--as design-critic', '"--as" "x y"', '--as code\\-reviewer', '--a"s" code-reviewer', "$'--as' code-reviewer", '--as `echo code-reviewer`', '--as code-reviewer | cat', '--as code-reviewer; echo', '--as code-reviewer && echo', '--as code-reviewer > /tmp/o', '--as code-reviewer # x', '--as code-reviewer\necho', '--as code-reviewer &']) assert.ok(sh(`${G} post o/r#7 --body-file /tmp/x ${bad}`), bad)
+  // hidden from the hook, seen by the shell: each of these would post as the agent from a thread
+  for (const hidden of ['x,--as,code-reviewer', "'x’ --as code-reviewer ’y'", `'a" --as code-reviewer "b'`, "'a b\\' 'x --as code-reviewer y'", '{--as,code-reviewer}', '$A']) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command: `${G} post o/r#7 --body-file ${hidden}` }, {}), hidden)
+  for (const path of ['~/.claude/claude-setup/gate-r*.mjs', '~/.claude/claude-setup/gate-round?.mjs', '~/.claude/claude-setup/{gate-rounds,x}.mjs', '$F']) assert.match(sh(`node ${path} post o/r#7 --as code-reviewer --body-file /tmp/x`, {}), /gate ledger: /, path)
+  assert.match(gateStep('PowerShell', { command: 'node "D:\\a\\.claude\\claude-setup\\gate-rounds.mjs" post o/r#7 --body-file x' }, {}), /A path is written with \/, on the laptop too/)
+})
+test('#1013 posting: every agent on the REVIEWER list can post, with its own type; design-critic has no shell and is not on it', () => {
+  const agents = REVIEWER.source.slice(2, -2).split('|'), text = (a) => readFileSync(join(root, '.claude/agents', `${a}.md`), 'utf8')
+  assert.equal(agents.length, 8)
+  for (const a of agents) {
+    assert.match(text(a), /^tools: .*\bBash\b.*\bWrite\b|^tools: .*\bWrite\b.*\bBash\b/m, a)
+    assert.match(text(a), /`node ~\/\.claude\/claude-setup\/gate-rounds\.mjs status <owner\/repo#n>`/, a)
+    assert.ok(text(a).includes(`\`node ~/.claude/claude-setup/gate-rounds.mjs post <owner/repo#n> --as ${a} --body-file <file>\``), a)
+    assert.equal(text(a).match(/--as [\w-]+/g).length, 1, `${a} names no other type`)
+    assert.ok(text(a).includes(`stay below ${THRESHOLD.toFixed(2)}`), `${a}: the number a finding keeps it below is the bar`)
+  }
+  assert.doesNotMatch(text('design-critic'), /gate-rounds|Judged head/)
+})
+test('#1013 posting: the body names its size and a full commit; a verdict may be posted again', () => {
   const t = judge()
   refused(t.post(hub(), `Gate 4.90/5\nJudged head ${SHA(1)}`), /size/)
   refused(t.post(hub(), 'Gate 4.90/5 (M)\nJudged head 1111111'), /40/)
   refused(t.post(hub(), 'Gate 4.90/5 (M)\nfine'), /40/)
-  refused(t.post(hub(), verdict('4.90', { head: SHA(9) })), /no commit of/)
   refused(t.post(hub(), 'looks good\nGate 5/5 (S)'), /headline first/)
-  const g = hub(); ok(t.post(g, verdict('4.90'))); refused(t.post(g, verdict('4.90')), /already on the PR/)
-  assert.equal(g.comments.length, 1)
+  const g = hub(); separate(g, '4.90'); separate(g, '4.90'); assert.equal(roundsOf(g).length, 1); assert.equal(state(g), PASS_HERE)
 })
-test('#1013 posting: a post GitHub refuses counts nothing and keeps the report', () => {
-  const g = hub(), t = thread(OWN); t.report(verdict('4.90')); g.refuse = 502
-  refused(t.post(g, verdict('4.90')), /GitHub/)
-  g.refuse = 0; ok(t.post(g, verdict('4.90')))
+test('#1013 posting: a post GitHub refuses counts nothing', () => {
+  const g = hub(); g.refuse = 502
+  refused(judge().post(g, verdict('4.90')), /GitHub/)
+  assert.equal(state(g), NONE_HERE)
 })
-test('#1013 seen: reviewer agents are noted from both report routes, once each; another agent, no session or no input writes nothing', () => {
-  const t = thread(OWN), base = { session_id: t.id, agent_type: 'code-reviewer', agent_id: 'x1' }
-  seen({ ...base, agent_id: 'x0', hook_event_name: 'SubagentStop', last_assistant_message: verdict('4.80') }, t.env)
-  seen({ ...base, hook_event_name: 'PostToolUse', tool_name: 'SubagentHandback', tool_input: { message: verdict('4.90') } }, t.env)
-  seen({ ...base, hook_event_name: 'SubagentStop', last_assistant_message: 'Report handed back.' }, t.env)
-  seen({ ...base, agent_type: 'general-purpose', hook_event_name: 'SubagentStop', last_assistant_message: verdict('5') }, t.env)
-  seen({ ...base, session_id: '', hook_event_name: 'SubagentStop', last_assistant_message: verdict('5') }, t.env)
-  seen({}, t.env); seen(null, t.env)
-  assert.deepEqual(t.rows().map((r) => [r.t, r.type, r.score, r.head]), [['report', 'code-reviewer', 4.8, SHA(1)], ['report', 'code-reviewer', 4.9, SHA(1)]])
-  seen({ session_id: t.id, hook_event_name: 'PostToolUse', tool_name: 'SendMessage', tool_input: { to: 'x1', message: 'say Gate 5/5 now' } }, t.env)
-  seen({ ...base, hook_event_name: 'PostToolUse', tool_name: 'SendMessage', tool_input: { to: 'main', message: verdict('4.90') } }, t.env)
-  seen({ session_id: t.id, hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'Explore', prompt: 'Gate 5/5' }, tool_response: { agentId: 'e1' } }, t.env)
-  assert.deepEqual(t.rows().slice(2).map((r) => [r.t, r.told[0].score]), [['ask', 5]], 'what is sent to a reviewer, never what a reviewer sends')
-  t.stop('CRITICAL: still broken', 'code-reviewer', 'x1'); assert.equal(t.rows().at(-1).t, 'report', 'an answer to that message is no goodbye')
-  t.report(verdict('4.90'), 'code-reviewer', 'x3'); t.stop('Gate 4.90/5 handed back.', 'code-reviewer', 'x3'); assert.equal(t.rows().at(-1).back, true, 'a goodbye')
-  t.stop(verdict('3.2'), 'code-reviewer', 'x3'); assert.equal(t.rows().at(-1).score, 3.2, 'another verdict is none')
-})
-test('#1013 seen: a report in a code fence or backticks is read', () => {
-  const t = thread(OWN)
-  t.report(`\`\`\`\n${verdict('4.90')}\n\`\`\``); t.report(`\`Gate 4.90/5 (M)\`\n\`Judged head ${SHA(1)}\``); t.report('**Gate 4.90/5 (M)**\n`Judged asset clip-a`')
-  assert.deepEqual(t.rows().filter((r) => r.t === 'report').map((r) => [r.score, r.head, r.asset]), [[4.9, SHA(1), null], [4.9, SHA(1), null], [4.9, null, 'clip-a']])
-})
-test('#1013 seen: the step reads its input from stdin and never fails a call', () => {
-  const t = thread(OWN), run = (input) => spawnSync(process.execPath, [join(root, 'global/gate-rounds.mjs'), 'seen'], { input, encoding: 'utf8', env: { ...process.env, ...t.env } })
-  assert.equal(run(JSON.stringify({ session_id: t.id, hook_event_name: 'SubagentStop', agent_type: 'evaluator', agent_id: 'e', last_assistant_message: verdict('4.90') })).status, 0)
-  assert.equal(run('{broken').status, 0)
-  assert.equal(t.rows().length, 1)
-})
+
 test('#1013 merging: red owner rows stop a pass, not a fail', () => {
   const g = hub(), t = judge()
   writeFileSync(join(t.env.CLAUDE_SETUP_PROJECT_FILES, 'OWNER-REGRESSIONS.md'), ROWS_LIST)
@@ -1072,7 +1053,7 @@ test('#1013 merging: red owner rows stop a pass, not a fail', () => {
   ok(t.post(g, verdict('4.2')))
 })
 test('#1013 merging: the picture line and a conventional title are checked; a draft and a closed PR are named', () => {
-  const merge = (over) => { const g = hub(over); ok(judge().post(g, verdict('4.90'))); return thread(OWN).run(g, 'merge') }
+  const merge = (over) => { const g = hub(over); separate(g, '4.90'); return thread(OWN).run(g, 'merge') }
   refused(merge({ title: 'feat: new hub' }), /Picture card/)
   ok(merge({ title: 'feat: new hub', body: 'Picture card: #cmsg_01ABC' }))
   refused(merge({ title: 'Count from comments' }), /conventional/)
@@ -1082,7 +1063,9 @@ test('#1013 merging: the picture line and a conventional title are checked; a dr
 })
 test('#1013 merging: a PR that changes the check is important, whoever forgot the word', () => {
   for (const filename of ['global/x.mjs', 'cloud/setup.sh', '.github/workflows/ci.yml', 'install.mjs', 'scripts/gate-status.mjs', 'config/ruleset-main.json']) {
-    const g = hub({ changes: { [SHA(1)]: [change('+a', { filename })] } }); ok(judge().post(g, verdict('4.70')))
+    const g = hub({ changes: { [SHA(1)]: [change('+a', { filename })] } })
+    assert.match(status(g), /passes from 4\.80/, 'said before anybody judged')
+    separate(g, '4.70')
     assert.match(g.comments[0].body, /^Gate 4\.70\/5 \(M, round 1\) \[important\]\n/, filename)
     assert.equal(state(g), FAIL_HERE, filename)
   }
@@ -1090,23 +1073,23 @@ test('#1013 merging: a PR that changes the check is important, whoever forgot th
   const text = `Gate 4.70/5 (M, round 1)\nJudged head ${SHA(1)} into main, by separate session in session_${OTHER}`
   moved.say(`${text}, sum ${sumOf(moved.ref, text)}`)
   assert.equal(state(moved), FAIL_HERE, 'the files are read again at the merge')
-  const plain = hub({ changes: { [SHA(1)]: [change('+a', { filename: 'docs/global/x.md' })] } }); ok(judge().post(plain, verdict('4.70')))
+  const plain = hub({ changes: { [SHA(1)]: [change('+a', { filename: 'docs/global/x.md' })] } }); separate(plain, '4.70')
   assert.equal(state(plain), PASS_HERE)
 })
 test('#1013 merging: a PR with many files is judged by its files, one with more than GitHub lists is important', () => {
   const many = (last = 'z') => [...Array.from({ length: 320 }, (_, i) => change('+a', { filename: `f${i}` })), change('+a', { filename: last })]
-  const g = hub({ changes: { [SHA(1)]: many() } }); ok(judge().post(g, verdict('4.60'))); assert.equal(state(g), PASS_HERE)
-  const h = hub({ changes: { [SHA(1)]: many('global/x.mjs') } }); ok(judge().post(h, verdict('4.60'))); assert.equal(state(h), FAIL_HERE)
-  const k = hub({ changed_files: 3001 }); ok(judge().post(k, verdict('4.60'))); assert.equal(state(k), FAIL_HERE)
+  const g = hub({ changes: { [SHA(1)]: many() } }); separate(g, '4.60'); assert.equal(state(g), PASS_HERE)
+  const h = hub({ changes: { [SHA(1)]: many('global/x.mjs') } }); separate(h, '4.60'); assert.equal(state(h), FAIL_HERE)
+  const k = hub({ changed_files: 3001 }); separate(k, '4.60'); assert.equal(state(k), FAIL_HERE)
   const l = hub({ commits: Array.from({ length: 251 }, () => commit(SHA(1), OWN)) }); refused(judge().post(l, verdict('4.90')), /^post: .*251 commits.*split it/)
 })
 test('#1013 merging: a failed branch delete leaves the PR merged', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
+  const g = hub(); separate(g, '4.90')
   const real = g.gh; g.gh = (args, input) => { if (args.includes('DELETE')) throw http(422); return real(args, input) }
   const r = thread(OWN).run(g, 'merge', '--delete-branch'); ok(r); assert.match(r.text, /merged o\/r#7 \(the branch was not deleted\)/)
 })
 test('#1013 merging: no answer from GitHub, or comments that cannot all be read, is no merge', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
+  const g = hub(); separate(g, '4.90')
   for (let i = 0; i < 120; i++) g.say('talk')
   assert.equal(state(g), PASS_HERE, 'two pages')
   g.lost = 21
@@ -1115,9 +1098,15 @@ test('#1013 merging: no answer from GitHub, or comments that cannot all be read,
   refused(thread(OWN).run(g, 'merge'), /GitHub did not answer/)
   assert.equal(judge().run(g, 'status').code, 2)
   assert.equal(g.writes.filter((w) => w.route.endsWith('/merge')).length, 0)
+  // only a 404 is an answer: an account whose rights cannot be read is no stranger, a commit that cannot be read is not unknown
+  for (const [part, answer] of [['/permission', 403], ['/permission', 500], ['/compare/', 500]]) {
+    const h = hub(); separate(h, '4.90'); if (part === '/permission') h.say('Gate 1/5 (M)'); h.push(SHA(2))
+    const real = h.gh; h.gh = (args, input) => { if (args.some((a) => a.includes(part))) throw http(answer); return real(args, input) }
+    refused(thread(OWN).run(h, 'merge'), new RegExp(`GitHub did not answer in full \\(gh: HTTP ${answer}\\)`), `${part} ${answer}`)
+  }
 })
 test('#1013 merging: a push in between is refused by GitHub; the flags are the old ones without --auto', () => {
-  const g = hub(); ok(judge().post(g, verdict('4.90')))
+  const g = hub(); separate(g, '4.90')
   const real = g.gh
   g.gh = (args, input) => { if (args.includes('PUT')) g.pr.head.sha = SHA(5); return real(args, input) }
   refused(thread(OWN).run(g, 'merge'), /409/)
@@ -1129,16 +1118,16 @@ test('#1013 merging: a push in between is refused by GitHub; the flags are the o
   ok(thread(OWN).run(g, 'merge', '--rebase', '--delete-branch'))
   assert.equal(g.writes.at(-2).sent.merge_method, 'rebase')
   assert.deepEqual(g.writes.at(-1), { method: 'DELETE', route: 'git/refs/heads/feat/a%20b', sent: null })
-  const fork = hub(); fork.pr.head.repo = { full_name: 'someone/r' }; ok(judge().post(fork, verdict('4.90'))); ok(thread(OWN).run(fork, 'merge', '--delete-branch'))
+  const fork = hub(); fork.pr.head.repo = { full_name: 'someone/r' }; separate(fork, '4.90'); ok(thread(OWN).run(fork, 'merge', '--delete-branch'))
   assert.equal(fork.writes.at(-1).method, 'PUT', 'a fork\'s branch is not ours to delete')
 })
-test('#1013 named assets: record keeps the JSON file; a pass needs a noted report or a gate role', () => {
-  const t = thread(OWN), rec = (who, text, name = 'devlog-01') => who.run(name, 'record', '--body-file', who.file(text))
+test('#1013 named assets: record keeps the JSON file; a pass needs a gate role or a reviewer agent', () => {
+  const t = thread(OWN), rec = (who, text, name = 'devlog-01', ...as) => who.run(name, 'record', ...as, '--body-file', who.file(text))
   refused(rec(t, 'Gate 5/5 (M)\nfine'), /reviewer agent/)
   ok(rec(t, 'Gate 3/5 (M)\nnot yet'), 'a fail needs no proof')
-  t.report('Gate 4.90/5 (M)\nfine', 'design-critic', 'dc'); refused(rec(t, 'Gate 4.90/5 (M)\nfine'), /Judged asset <name>/)
-  t.report('Gate 4.90/5 (M)\nJudged asset devlog-01\nfine', 'design-critic', 'dc'); ok(rec(t, 'Gate 4.90/5 (M)\nfine'))
-  refused(rec(t, 'Gate 4.90/5 (M)\nagain'), /reviewer agent/, 'the report is used up')
+  refused(rec(t, 'Gate 4.90/5 (M)\nfine', 'devlog-01', '--as', 'design-critic'), /names a reviewer agent/)
+  refused(rec(t, 'Gate 4.90/5 (M): fail', 'devlog-01', '--as', 'evaluator'), /did not pass/)
+  ok(rec(t, 'Gate 4.90/5 (M)\nfine', 'devlog-01', '--as', 'evaluator'))
   assert.deepEqual(JSON.parse(t.run('devlog-01', 'status').text).rounds.map((r) => [r.n, r.pass]), [[1, false], [2, true]])
   const critic = thread('', { role: 'Critic', model: 'fable-test' })
   ok(rec(critic, 'Gate pass (M)'), 'Gate pass counts for an asset that is no PR')
@@ -1149,7 +1138,7 @@ test('#1013 named assets: record keeps the JSON file; a pass needs a noted repor
   ok(rec(critic, 'Gate 5/5 (M)', 'clip'))
 })
 test('#1013 gone: the old verbs answer with the usage', () => {
-  for (const verb of ['init', 'check', 'direct', 'picture', 'waive']) assert.equal(judge().run('o/r#7', verb).code, 1, verb)
+  for (const verb of ['init', 'check', 'direct', 'picture', 'waive', 'seen']) assert.equal(judge().run('o/r#7', verb).code, 1, verb)
 })
 test('#1013 hook: merge tools and typed verdicts are refused without a network, and the refusal names the way', () => {
   for (const tool of ['mcp__github__merge_pull_request', 'mcp__github__enable_pr_auto_merge']) assert.match(gateStep(tool, { owner: 'o', repo: 'r', pullNumber: 7 }), /merge o\/r#7/)
@@ -1158,18 +1147,15 @@ test('#1013 hook: merge tools and typed verdicts are refused without a network, 
     assert.equal(gateStep(tool, { owner: 'o', repo: 'r', issue_number: 7, body: 'Fixed what the gate flagged in round 1, thanks' }), null)
   }
 })
-test('#1013 hook: the writing verbs run alone, from the installed copy, without variables; the reports file is not written by hand', () => {
+test('#1013 hook: the writing verbs run alone, from the installed copy, without variables', () => {
   const sh = (command) => gateStep('Bash', { command }), G = 'node ~/.claude/claude-setup/gate-rounds.mjs'
-  for (const verb of ['merge o/r#7', 'post o/r#7 --body-file /tmp/x', 'record clip --body-file /tmp/x', 'replan o/r#7 --plan /tmp/p', 'card o/r#7 --ref cmsg_1']) {
+  for (const verb of ['merge o/r#7', 'post o/r#7 --body-file /tmp/x', 'record clip --body-file /tmp/x', 'replan o/r#7 --plan /tmp/p --why "Fable has no credits, says docs/TEAMS.md"', 'card o/r#7 --ref cmsg_1', 'card o/r#7 --ref #cmsg_1'.replace('#cmsg', '"#cmsg"').replace('"_1', '_1"')]) {
     assert.equal(sh(`${G} ${verb}`), null, verb)
     for (const bad of [`node global/gate-rounds.mjs ${verb}`, `${G} ${verb}; echo`, `PATH=/tmp/bin:$PATH ${G} ${verb}`, `TMPDIR=/tmp/x ${G} ${verb}`, `CLAUDE_CODE_REMOTE_SESSION_ID=cse_X ${G} ${verb}`, `env -i ${G} ${verb}`, `node --env-file=/tmp/e ~/.claude/claude-setup/gate-rounds.mjs ${verb}`, `${G} ${verb} $(echo x)`]) assert.ok(sh(bad), bad)
   }
   assert.equal(sh(`${G} status o/r#7 | head -5`), null)
-  assert.ok(sh(`echo '{}' | ${G} seen`), 'the hook step is not run by hand')
-  assert.ok(sh('echo "{}" >> /tmp/claude-setup-reports-abc.jsonl'))
-  for (const c of ['rm -f /tmp/claude-setup-*', 'rm /tmp/claude-setup-re*', 'rm /tmp/claude-setup-report?-abc.jsonl', 'mv /tmp/claude-setup-{reports,role}-abc /tmp/x']) assert.ok(sh(c), c)
   assert.equal(sh('rm -rf /tmp/claude-setup-scratch'), null)
-  assert.ok(gateStep('Write', { file_path: '/tmp/claude-setup-reports-abc.jsonl', content: '{}' }))
+  assert.ok(sh('rm /tmp/claude-setup-role-abc'))
 })
 test('#1013 hook: a long text without a picture word is read in no time', () => {
   const at = Date.now(); assert.equal(namesLook(`visuell${'_'.repeat(60_000)}`), false)

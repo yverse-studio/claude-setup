@@ -21,11 +21,12 @@ Reads the code diff for bugs, mess and missing tests.
 
 The one home of the review format; `gate.md`, the Tester and the own reviewer agents link here. Give every reviewer subagent this block with the diff. A verdict missing any of the three parts is not a pass: the gate sends it back.
 
-The report opens with these two lines, nothing above them, because `gate-rounds.mjs post` reads the verdict there (`gate.md`, The counter). A prompt shows them with these placeholders, never with a score. Below 5 the score has two decimals; `[important]` goes behind the bracket when the PR is. [guard: test scripts/gate-rounds.test.mjs]
+The report opens with the first two lines, nothing above them, because `gate-rounds.mjs post` reads the verdict there (`gate.md`, The counter). A prompt shows them with these placeholders, never with a score. Below 5 the score has two decimals; `[important]` goes behind the bracket when the PR is. [guard: test scripts/gate-rounds.test.mjs]
 
 ```
 Gate <score>/5 (<S|M|L>)
-Judged head <40 hex, the commit you read>      (without a PR: Judged asset <name>)
+Judged head <40 hex, the commit you read>      (only on a PR)
+Answers: <link> <link>      (only a separate session's pass: the open fails from `status` that you checked and found fixed)
 ```
 
 1. **Quote the line.** Every finding quotes the exact line it is about, as `path:line` and the line itself. A concern you cannot quote goes under "Not judged", not into the findings.

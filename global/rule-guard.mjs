@@ -1752,7 +1752,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-export async function gateBlock(tool, input, role = '', cwd) {
+export async function gateBlock(tool, input, role = '', cwd, { agent, agentType } = {}) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1761,7 +1761,7 @@ export async function gateBlock(tool, input, role = '', cwd) {
     return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges and ledger calls are refused until it is installed (operator/gate.md, Rounds).` : null
   }
   try {
-    const why = mod.gateStep(tool, input, { role, cwd })
+    const why = mod.gateStep(tool, input, { role, cwd, agent, agentType })
     return why ? `rule-guard: ${why}` : null
   } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
@@ -1903,7 +1903,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       try {
         if (process.env.CLAUDE_SETUP_RULE_GUARD === 'off') return
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
-        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
+        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId, agent_type: agentType } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
         try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
@@ -1967,7 +1967,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd)],
+          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd, { agent: agentId, agentType })],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],

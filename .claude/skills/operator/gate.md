@@ -8,7 +8,7 @@ check is a hard yes or no from someone who didn't write the code.
 |---|---|---|---|---|
 | 1 | CI (its `floor-guard` step fails a skipped or deleted test, fewer assertions, a new suppression; a `floor-ok:` commit waives it, so judge the reason) and `Workers Builds: <worker>` green on the head SHA; in a private repo (Actions off, `publish` skill) the same checks run locally on the head SHA and the gate reads their output | check runs, or the local run's output | | always |
 | 2 | Every acceptance criterion passes on the preview; for an app with changeable items also the Designer's `design/INTERACTIONS.md` walked end to end as journeys (not single routes) on the real build at 320, 390 and 1440 px (320 is walked, not screenshotted), reload, back and undo included (unit checks alone do not pass) | `evaluator` | the head SHA's preview URL (from the Workers Builds check or Cloudflare's PR comment), the slice's criteria | always |
-| 3 | Nothing blocking | a **fresh** Reviewer subagent, the `code-reviewer` agent file (the builder's last ship-check pass counts if its report names this head SHA) | the diff, the slice goal in 2 sentences; it also reads the PR body's `Lessons:` line and fails the check when the named home does not hold the lesson or the "none, because" reason is not true (CI only checks the shape) | always |
+| 3 | Nothing blocking | a **fresh** Reviewer subagent, the `code-reviewer` agent file (a ship-check review counts when its agent was asked for the gate verdict and posted it on this head) | the diff, the slice goal in 2 sentences; it also reads the PR body's `Lessons:` line and fails the check when the named home does not hold the lesson or the "none, because" reason is not true (CI only checks the shape) | always |
 | 4 | Nothing blocking, no CRITICAL/HIGH | `security-reviewer` on the diff; `red-team` on the preview | the diff; the preview URL and routes | auth, payments, user input or secrets touched; red team always on the last PR before launch |
 | 5 | Nothing blocking | `design-critic`, run by a fresh subagent, never by the PR's author (the Programmer roster lacks it on purpose; an author's own pre-check, `ui-review`, is not check 5); `legal-reviewer` when pages, forms, tracking, embeds or AI output change | phone and desktop screenshots, the preview URL | UI changed (fails when `ui-review/scripts/design-check.mjs` fails: no Direction citing three captures in `design/reference/`, no palette with passing text pairs, no type scale or no `## Bar` ([`roles/designer.md`](roles/designer.md), Art direction first); when `design-critic` names any [`SLOP.md`](../ui-review/SLOP.md) pattern; or the PR body has no design-vote line; the evaluator checks each `## Bar` item on the preview); `legal-reviewer` always on the last PR before launch |
 
@@ -63,7 +63,7 @@ Security never drops: any PR touching user input, auth, money or secrets runs ch
 | M | code without UI; a garment move or refit with no new look (Asset PRs) | 1, 2, 3; 4 when user input, auth, money or secrets are touched |
 | L | UI, auth, payments, data, migrations, launch | the full table |
 
-Who runs it (yskills, 2026-10-18: a gate thread starts at ~114k tokens and every call re-reads it, `docs/WORKFLOW.md` Token budget): S and M run in the author thread: CI, one fresh Reviewer subagent (tier: Models line, `docs/TEAMS.md`; never the author's own pass) and the merge (Merge policy below), with the table headline in the PR. The author does not pick the size: the table does, and anything touching user input, auth, money, data or UI is L. The reviewer gets the diff itself (`git diff <base>...<head>`), never the author's summary of it, plus the acceptance goals and the earlier findings, and the thread that runs the gate (the author at S and M, the gate thread at L) posts the Reviewer's verdict in full and unedited with the counter's `post` (Rounds); a finding the author disputes goes to the coordinator, not to a second reviewer. L keeps a fresh gate thread, because it runs the preview, security and design checks. A reviewer subagent still sees only the diff, the criteria and the previous round's table.
+Who runs it (yskills, 2026-10-18: a gate thread starts at ~114k tokens and every call re-reads it, `docs/WORKFLOW.md` Token budget): S and M run in the author thread: CI, one fresh Reviewer subagent (tier: Models line, `docs/TEAMS.md`; never the author's own pass) and the merge (Merge policy below), with the table headline in the PR. The author does not pick the size: the table does, and anything touching user input, auth, money, data or UI is L. The reviewer gets the diff itself (`git diff <base>...<head>`), never the author's summary of it, plus the acceptance goals and the earlier findings. At S and M each reviewer agent posts its own verdict (Rounds, Who posts); the thread waits for every reviewer it started and merges only when each has answered with the link of its verdict, because an answer without one is no verdict. At L the gate thread tells its agents that it posts, and posts one table with the lowest score and any `[important]` of its agents. A prompt for `evaluator`, `legal-reviewer` or `red-team` names the PR and its head beside the URL. A finding the author disputes goes to the coordinator, not to a second reviewer. L keeps a fresh gate thread, because it runs the preview, security and design checks. A reviewer subagent still sees only the diff, the criteria and the previous round's table.
 
 ## Owner-facing results
 
@@ -160,7 +160,7 @@ whichever sees that payment first) switches it to `Mode: product`. Until someone
 | # | Probe mode |
 |---|---|
 | 1, 2 | as above |
-| 3 | the builder's ship-check report, when it names this head SHA; no fresh reviewer |
+| 3 | the ship-check review, when its agent posted the gate verdict on this head; no second reviewer |
 | 4 | `security-reviewer` whenever the PR touches logins, payments, secrets or stores anything a user typed (emails, notes, journal entries); `red-team` only on the last PR before launch |
 | 5 | `legal-reviewer` when public pages, forms, tracking or embeds change; `design-critic` only on the probe slice and the last PR before launch |
 
@@ -232,11 +232,12 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 - **Plan high, build cheap, gate high** (yskills 2026-11-15): the Planner names per known error the script that already solved it, the builder executes only those steps, a fresh reviewer gates each piece. A piece that fails twice goes to the item's senior (its planner), and a fresh gate judges it.
 - **One Director thread per asset** (yskills 2026-12-01): for owner-facing results and named assets ONE Reviewer thread, the Director (`docs/TEAMS.md`, Models line), carries every gate round of the asset, its re-plan included, reached with `message_thread`; no new reviewer thread per round. Fresh judges are `Agent` subagents inside it, given the rubric, the frames and the last table, never the earlier verdicts' prose. Every FAIL lists numbered fixes, each with tile and location. [guard: test scripts/guards.test.mjs]
 - **Picture card first** (yskills 2026-11-12): a new hub, start screen, main menu or art style is shown to him as ONE card of 2 or 3 directions with references from current games (`roles/designer.md`, Vote cards) before any build. A PR that names one carries `Picture card: <cmsg link>`, or `Picture card: none, because <reason>` for work on one that exists. [guard: hook global/gate-rounds.mjs]
-- **Bar:** 4.5, at 4.8 when important; a PR that changes the check itself (`global/`, `cloud/`, workflows) is important. Rounds 1 to 3 are free. [guard: test scripts/gate-rounds.test.mjs]
-- **Who posts:** a session that built nothing in the PR, or any session with the unedited report of a reviewer agent it called. A prompt that names the score spoils its agent. An agent that is still silent, or answers without the two opening lines, holds every pass and the merge back until it, or one of its type asked later, reports. [guard: test scripts/gate-rounds.test.mjs]
+- **Bar:** 4.5, at 4.8 when important; one `[important]` holds for the whole PR, and a PR that changes the check itself (`global/`, `cloud/`, workflows) is important. A round is one judged commit; rounds 1 to 3 are free. [guard: test scripts/gate-rounds.test.mjs]
+- **A fail stays open until a later pass answers it.** A reviewer agent's pass on the head answers the open fails of its own type on other commits; a separate session's pass answers those its report names on a line `Answers: <link> <link>`. So on the next commit only those judge again who failed. A merge needs no open fail and one pass that fits the head. [guard: test scripts/gate-rounds.test.mjs]
+- **Who posts:** a reviewer agent its own verdict, in any thread, with `--as <its type>`; the thread that started it never posts for it. Else a gate role or a session that built nothing in the PR. Where the hook does not see which agent calls, a separate Reviewer thread posts. [guard: test scripts/gate-rounds.test.mjs]
 - **Fit:** a merge of main or a changed `passes` keeps the pass, any other change of the PR needs a new round. [guard: test scripts/gate-rounds.test.mjs]
-- **By hand:** a typed pass is not read, a typed fail counts, an edited verdict is a fail. [guard: test scripts/gate-rounds.test.mjs]
-- **Limits:** it stops mistakes, not intent (the sum is no secret, a deleted verdict is not noticed, an answer to a question that named no gate or verdict is none); the lock is GitHub's (#1014). No waiver: only yskills merges a version below the bar, on GitHub.
+- **By hand:** a typed pass is not read. A typed fail and a changed verdict are open fails until a separate session answers them, or their writer restores or deletes the comment. [guard: test scripts/gate-rounds.test.mjs]
+- **Limits:** it stops mistakes, not intent; the lock is GitHub's (#1014). It does not see a reviewer that is still running, a fail its agent did not post, or a deleted verdict, and it does not know which reviewers a PR needs (the table above does). No waiver: only yskills merges a version below the bar, on GitHub.
 
 ### The counter
 
@@ -244,12 +245,12 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 
 | Verb | Does |
 |---|---|
-| `status` | whether the newest verdict passes on this head, and what the next round needs |
-| `post --body-file <f>` | posts the report ([`reviewer.md`](roles/reviewer.md), Report) and writes the round and a check sum; `[important]` for auth, payments, data or launch |
-| `merge [--squash, --merge or --rebase] [--delete-branch]` | merges when the newest verdict passes and fits the head |
-| `replan --plan <file>` | opens rounds 4 to 6: goal, what changes with numbers, what to stop. From another session than the builder's; `--why "<reason>"` on another model than Fable |
+| `status` | whether the PR passes on this head and from which score, each open fail with its link and who can answer it, and whether the next round may run; run it before you start a reviewer |
+| `post --body-file <f>` | posts the report ([`reviewer.md`](roles/reviewer.md), Report) and writes the round, the fails it answers and a check sum; `[important]` for auth, payments, data or launch; an agent adds `--as <its type>` |
+| `merge [--squash, --merge or --rebase] [--delete-branch]` | merges when no fail is open and a pass fits the head |
+| `replan --plan <file>` | opens rounds 4 to 6: goal, what changes with numbers, what to stop. From a gate role, a Planner or a Designer that did not build the PR; `--why "<reason>"` on another model than Fable |
 | `card --ref <cmsg id>` | opens three more rounds after ONE card to yskills: why it fails, 2 or 3 ideas, one recommended, which the work goes on with |
-| `record --body-file <f>` | the same count for a named asset (a video, an image set); its reports say `Judged asset <name>` |
+| `record --body-file <f>` | the same count for a named asset (a video, an image set), where the last round decides; an agent adds `--as <its type>` |
 
 **Important or hard PRs** (auth, payments, migrations, secrets, the last one before launch, a second round) come with three plain lines for yskills to read afterwards: what changed, what could break, how to undo it.
 

@@ -363,7 +363,7 @@ function brokenPlugin(t, withHooks) {
   assert.doesNotMatch(r.stdout, /NO GUARDS/)
   for (const f of MIRROR_FILES) assert.equal(readFileSync(join(home, '.claude/claude-setup', f), 'utf8'), read(`global/${f}`), `${f} installed`)
   const hooks = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')).hooks ?? {}
-  return { r, cmds: Object.entries(hooks).flatMap(([event, list]) => list.flatMap((e) => e.hooks.map((h) => ({ event, matcher: e.matcher ?? '', ...h })))) }
+  return { r, cmds: Object.values(hooks).flat().flatMap((e) => e.hooks) }
 }
 
 test('setup.sh with setup-guards recorded with its hooks.json but a failed mirror writes no hook entries into settings.json', (t) => {
@@ -376,7 +376,7 @@ test('setup.sh with setup-guards recorded but no hooks.json at its root writes e
   const { r, cmds } = brokenPlugin(t, false)
   assert.match(r.stdout, /did not install; the guards came from main/)
   assert.equal(cmds.length, entries.length, 'every hooks.json entry, once')
-  assert.equal(new Set(cmds.map((h) => `${h.event} ${h.matcher} ${h.command}`)).size, cmds.length, 'nothing doubled') // #1013: one command may serve several events
+  assert.equal(new Set(cmds.map((h) => h.command)).size, cmds.length, 'nothing doubled')
 })
 
 // Optional point: a guard file that does not download leaves the loop, so no success line is printed.

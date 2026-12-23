@@ -122,7 +122,7 @@ test('installed hooks: narrow matchers, no double firing, fast, never blocking',
       const script = e.command.match(/"([^"]+\.mjs)"/)?.[1]
       assert.ok(script, `${e.command}: not a node script of ours`)
       for (const input of ['', 'not json', '{}', '{"tool_name":"mcp__Blender__x","transcript_path":"/nope/x.jsonl","session_id":"t"}']) {
-        const r = spawnSync(process.execPath, [script, ...(/gate-rounds\.mjs" seen$/.test(e.command) ? ['seen'] : [])], { env, input, encoding: 'utf8', timeout: 5000 })
+        const r = spawnSync(process.execPath, [script], { env, input, encoding: 'utf8', timeout: 5000 })
         assert.equal(r.status, 0, `${script} exit ${r.status} on ${JSON.stringify(input)}: ${r.stderr}`)
         assert.ok(!/"decision"\s*:\s*"block"/.test(r.stdout), `${script} must never block`)
       }
