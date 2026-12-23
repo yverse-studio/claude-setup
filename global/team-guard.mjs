@@ -297,7 +297,7 @@ export function wrongModel(text, model, teams) {
   const role = teams && roleOf(text, teams)
   if (!role?.row || !model || /yskills (named|asked|set|chose)/i.test(text)) return null
   // A row's own exception ("Opus writes the weekly plan") passes when the brief says why: `Model: opus (the weekly plan)`.
-  const why = text.replace(/[*_`]/g, '').match(/^[ \t>-]*Model:[ \t]*(?:claude-)?(\w+)[^\n]*\([^)\n]{5,}\)/im)?.[1]?.toLowerCase()
+  const why = text.replace(/[*_`]/g, '').match(/^[ \t>-]*Model:[ \t]*(?:claude-)?(\w+)[^\n]*\((?!(?:effort )?(?:x?high|medium|low|max)\))[^)\n]{5,}\)/im)?.[1]?.toLowerCase()
   if (why && String(model).toLowerCase().includes(why) && new RegExp(`\\b${why}\\b`, 'i').test(role.row)) return null
   const parts = (role.row.match(/Model: ([^\n]*?)\.?$/)?.[1] ?? '').split(';').map((p) => p.toLowerCase())
   const sizeL = /\bSize:[ \t]*L\b/i.test(text.replace(/[*_`]/g, ''))
