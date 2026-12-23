@@ -126,4 +126,4 @@ For detailed vulnerability patterns, code examples, report templates, and PR rev
 
 ## The two opening lines
 
-When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged. Below 5 the score has two decimals. A report without them does not count.
+When a merge gate or a verdict is asked for, the final message opens with these two lines and nothing above them, and so does every later answer, because the round counter reads the verdict there (`gate.md`, The counter): `Gate <score>/5 (<S|M|L>)`, then `Judged head <40 hex>`, the commit you judged, or `Judged asset <name>` for work without a PR. Below 5 the score has two decimals. A report without them does not count.

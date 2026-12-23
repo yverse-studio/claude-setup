@@ -163,16 +163,17 @@ export function prLedger(ref, comments, writes) {
 // What a PR changes, file by file, without the line numbers: a merge of main moves lines, not the change. null = cannot be told (a cut list, an unknown commit).
 // A changed file mode shows nowhere in GitHub's answer, so it is not seen.
 const FILES_CUT = 300 // compare names no more files than this
-function changeOf(files) {
+function changeOf(files, exact) {
   if (!files || files.length >= FILES_CUT) return null
   return files.map((f) => {
     const lines = f.patch?.split('\n').map((l) => l.replace(/^@@ [^@]* @@/, '@@')) ?? [], edits = lines.filter((l) => /^[+-]/.test(l))
-    let body = f.patch !== undefined && edits.length === f.changes ? lines : null // no patch, or a cut one: the file itself
-    if (body && /(?:^|\/)features\.json$/.test(f.filename)) {
+    let body = f.patch !== undefined && edits.length === f.changes ? lines : null // no patch, or a cut one: the file itself (its blob)
+    const list = body && /(?:^|\/)features\.json$/.test(f.filename)
+    if (list) {
       body = withoutPasses(edits)
       if (!body.length && f.status === 'modified') return null
     }
-    return JSON.stringify([f.filename, f.previous_filename ?? '', f.status, body ?? `blob ${f.sha}`])
+    return JSON.stringify([f.filename, f.previous_filename ?? '', f.status, (exact && !list ? null : body) ?? `blob ${f.sha}`])
   }).filter(Boolean).sort().join('\n')
 }
 // The gate writes `passes` after a pass (gate.md), so its value is no change: two lines that differ only there drop out, every other line loses the value.
@@ -205,14 +206,21 @@ function pullRequest(gh, repo, n) {
   const mayWrite = memo((login) => /^(admin|maintain|write)$/.test(known(`collaborators/${encodeURIComponent(login)}/permission`)?.permission ?? ''))
   const base = pr.base.ref.split('/').map(encodeURIComponent).join('/')
   const touches = (f) => THE_CHECK.test(f.filename) || THE_CHECK.test(f.previous_filename ?? '')
-  const files = memo((sha) => known(`compare/${base}...${sha}?per_page=1`)?.files ?? null)
+  const at = memo((sha) => known(`compare/${base}...${sha}?per_page=1`))
   return {
     ref, repo, n, pr, send: (method, path, body) => gh(['-X', method, `repos/${repo}/${path}`, ...(body ? ['--input', '-'] : [])], body && JSON.stringify(body)),
     ledger: () => prLedger(ref, pages(`issues/${n}/comments`, pr.comments, 'comments'), (user) => !!user?.login && user.type !== 'Bot' && mayWrite(user.login)),
-    commits: memo(() => { if (pr.commits > 250) throw new Error(`${ref} has ${pr.commits} commits and GitHub lists only 250: split it, or squash it on a new branch`); return pages(`pulls/${n}/commits`, pr.commits, 'commits') }),
+    commits: memo(() => { if (pr.commits > 250) throw Object.assign(new Error(`${ref} has ${pr.commits} commits and GitHub lists only 250: split it, or squash it on a new branch`), { own: true }); return pages(`pulls/${n}/commits`, pr.commits, 'commits') }),
     touchesCheck: memo(() => pr.changed_files > 3000 || pages(`pulls/${n}/files`, pr.changed_files, 'files').some(touches)), // GitHub lists no more than 3000
-    // The verdict still fits: judged into the same base, and on this head or on a commit with the same change.
-    fitsHead: (r) => { if (r.base !== pr.base.ref) return false; if (r.head === pr.head.sha) return true; const now = changeOf(files(pr.head.sha)); return now !== null && now === changeOf(files(r.head)) },
+    // The verdict still fits: judged into the same base, and on this head or on a commit with the same change. While both grew from the same commit of the
+    // base, each file must be the same; after a merge of the base the change is compared, not the files.
+    fitsHead: (r) => {
+      if (r.base !== pr.base.ref) return false
+      if (r.head === pr.head.sha) return true
+      const was = at(r.head), is = at(pr.head.sha), exact = !!is?.merge_base_commit && is.merge_base_commit.sha === was?.merge_base_commit?.sha
+      const now = changeOf(is?.files, exact)
+      return now !== null && now === changeOf(was?.files, exact)
+    },
   }
 }
 // Where a PR stands: { l, short, why }; why is null when its newest verdict is a pass that fits the head.
@@ -233,81 +241,110 @@ const sessionText = (env) => { const id = sessionId(env); return id ? `session_$
 const namedBy = (commit) => [...String(commit.commit?.message ?? '').matchAll(/^Claude-Session:\s*https:\/\/claude\.ai\/code\/session_(\w+)/gm)].map((m) => m[1])
 // null = this session may judge the PR; else why not. `also`: a role beside the gate roles (a Designer re-plans).
 function judgeProblem(hub, env, also = null) {
-  const role = noted('role', env), me = sessionId(env), own = me && hub.commits().some((c) => namedBy(c).includes(me))
+  const role = noted('role', env), me = sessionId(env), built = () => hub.commits().filter((c) => !(c.parents?.length > 1)), own = me && built().some((c) => namedBy(c).includes(me)) // a merge of main builds nothing
   if (own) return 'the PR\'s commits name this session, and a builder never passes its own work'
   if (role) return GATE_ROLE.test(role) || also?.test(role) ? null : `this session is a ${role.slice(0, 30)}, not a gate role`
   if (!me) return 'this session has no role stamp and does not know its id'
-  return hub.commits().every((c) => c.parents?.length > 1 || namedBy(c).length) ? null : 'a commit of the PR names no session, so nobody can tell who built it'
+  return built().every((c) => namedBy(c).length) ? null : 'a commit of the PR names no session, so nobody can tell who built it'
 }
 
-// ---- the reviewer agents' reports (#1013). The hook step `seen` notes them; the session that called the agent cannot write the file (STAMP).
+// ---- the reviewer agents' reports (#1013). The hook step `seen` writes one line per event into a file of this session, and judges nothing; the session
+// that called the agent cannot write that file (STAMP). `answers` reads it for one asset, `decided` says which report counts. Lines:
+//   ask     a prompt that went to a reviewer agent: its agent id (or `to`, a message), the scores it named, whether it asked for a verdict
+//   report  what a reviewer agent answered, with the asset it names: `Judged head <40 hex>` or, without a PR, `Judged asset <name>`
+//   posted  a verdict this session put on an asset
 const reportsFile = (env) => { const f = stamp('reports', env); return f && `${f}.jsonl` }
-const headOf = (text) => filled(text).slice(0, 3).map((l) => l.match(/^[*_`#>\s]*(?:judged\s+head|head\s+judged)\W+([0-9a-f]{40})\b/i)?.[1]).find(Boolean)?.toLowerCase() ?? null
+const nearTop = (text, re) => filled(text).slice(0, 3).map((l) => l.match(re)?.[1]).find(Boolean)?.toLowerCase() ?? null
+const headOf = (text) => nearTop(text, /^[*_`#>\s]*(?:judged\s+head|head\s+judged)\W+([0-9a-f]{40})\b/i)
+const assetIn = (text) => nearTop(text, /^[*_`#>\s]*judged\s+asset\W+([\w.-]+)/i)
 const sizeOf = (text) => leadLine(text).match(/\(\s*([SML])\b/)?.[1] ?? null
-const TOLD = /\bGate\s+(\d(?:[.,]\d+)?)\s*\/\s*5\b(?:[^\n]{0,60}?\b(?:round|runde)\s+(\d+))?|(?:^|["'`*])[ \t]*Gate pass(?:ed)?\b/gim // "a counted gate pass" in a sentence is talk
-const rowsIn = (f) => (f ? read(f) : '').split('\n').flatMap((x) => { try { return [JSON.parse(x)] } catch { return [] } })
-// Hook input in, at most one line out: { t: 'sent' } the headlines a reviewer's prompt held, { t: 'report' } what it answered.
+const TOLD = /(?<![a-z0-9])Gate[\s*_`]+(\d(?:[.,]\d+)?)[\s*_`]*\/[\s*_`]*5(?!\d)(?:[^\n]{0,60}?\b(?:round|runde)\s+(\d+))?|(?:^|["'`*_])[ \t]*Gate pass(?:ed)?\b/gim // "a counted gate pass" in a sentence is talk
+const VERDICT = /\bgate\b|\bverdict\b|\bjudged\s+(?:head|asset)\b/i
 export function seen(input, env = process.env, now = Date.now()) {
   const session = String(input?.session_id ?? '')
   if (!session.replace(/\W/g, '')) return
-  const f = reportsFile({ ...env, CLAUDE_CODE_SESSION_ID: session }), at = new Date(now).toISOString(), by = String(input.agent_type ?? ''), t = input.tool_input ?? {}
-  const note = (row) => appendFileSync(f, `${JSON.stringify({ at, ...row })}\n`)
-  if (input.hook_event_name === 'PreToolUse') { // what a reviewer is sent; what a reviewer itself sends is its report
-    const type = String(t.subagent_type ?? ''), message = input.tool_name === 'SendMessage'
-    const told = [...String(t.prompt ?? t.message ?? '').matchAll(TOLD)].map((m) => ({ score: m[1] ? Number(m[1].replace(',', '.')) : 5, round: m[2] ? Number(m[2]) : null }))
-    if (!REVIEWER.test(by) && (message ? told.length : REVIEWER.test(type))) note({ t: 'sent', type, told })
-    return
+  const f = reportsFile({ ...env, CLAUDE_CODE_SESSION_ID: session }), t = input.tool_input ?? {}, by = String(input.agent_type ?? ''), agent = String(input.agent_id ?? '')
+  const note = (row) => appendFileSync(f, `${JSON.stringify({ at: new Date(now).toISOString(), ...row })}\n`)
+  const stop = input.hook_event_name === 'SubagentStop'
+  if (!stop && input.tool_name !== 'SubagentHandback') {
+    const type = String(t.subagent_type ?? ''), to = String(t.to ?? ''), text = String(t.prompt ?? t.message ?? ''), ran = input.tool_response ?? {}
+    if (REVIEWER.test(by) || !(to || REVIEWER.test(type))) return // what a reviewer itself sends is no prompt
+    const told = [...text.matchAll(TOLD)].map((m) => ({ score: m[1] ? Number(m[1].replace(',', '.')) : 5, round: m[2] ? Number(m[2]) : null }))
+    return note({ t: 'ask', type, to, agent: String(ran.agentId ?? ''), name: String(t.name ?? ''), told, gate: VERDICT.test(text), running: ran.status === 'async_launched', from: new Date(now - (Number(ran.totalDurationMs) || 0)).toISOString() }) // a foreground call ends after its agent answered
   }
-  const text = String((input.tool_name === 'SubagentHandback' ? t.message : input.last_assistant_message) ?? '').replace(/^\s*(?:```\w*[ \t]*\r?\n)?[\s`]*/, '') // a report in a code fence is one
-  if (!text || !REVIEWER.test(by)) return
-  const h = parseHeadline(text), row = { t: 'report', type: by, agent: String(input.agent_id ?? ''), read: !!h, score: h?.score ?? null, text: h?.text ?? null, head: headOf(text), important: !!h?.important }
-  const rows = rowsIn(f), own = rows.filter((r) => r.t === 'report' && r.agent === row.agent), last = rows.findLast((r) => r.t === 'posted' || own.includes(r))
-  if (last?.t === 'report' && last.read === row.read && last.score === row.score && last.head === row.head) return // both routes can carry one report
-  if (!h && own.some((r) => r.read)) return // talk after the report
-  note(row)
+  if (!REVIEWER.test(by)) return
+  const text = String((stop ? input.last_assistant_message : t.message) ?? '').replace(/^\s*(?:```\w*[ \t]*\r?\n)?[\s`]*/, '') // a report in a code fence is one
+  const h = parseHeadline(text), head = headOf(text), asset = assetIn(text)
+  if (stop && !(h && (head || asset)) && lines(f).findLast((r) => r.agent === agent || r.to)?.back) return // an agent that handed its report back only says goodbye when it stops
+  note({ t: 'report', type: by, agent, back: !stop, read: !!h, score: h?.score ?? null, text: h?.text ?? null, important: !!h?.important, head, asset, gate: /\bgate[\s*_`:]+(?:\d|fail|pass)|\bjudged\s+(?:head|asset)\b/i.test(text) })
 }
-// The reports on this asset that no verdict has used up yet, oldest first. `told`: the prompt had named the score, and that agent stays spoiled for it.
-function openReports(l, heads, env) {
-  const rounds = l.rounds, last = rounds.at(-1), over = (x, at) => rounds.some((r) => r.n === x.round && r.score === x.score && Date.parse(r.at) <= Date.parse(at)) // the headline of a round that is over is history
-  const sent = [], met = new Set(), spoiled = new Set()
-  let open = [], mine = null
-  for (const r of rowsIn(reportsFile(env))) {
-    if (r.t === 'sent') sent.push({ type: r.type, told: r.told.filter((x) => !over(x, r.at)).map((x) => x.score) })
-    else if (r.t === 'posted' && (heads ? r.ref === l.asset : !r.ref.includes('#'))) { mine = r.round; open = open.slice(open.findLastIndex((x) => x.head === r.head) + 1) } // the posted commit's reports are used up, and all before them
-    else if (r.t === 'report') { // each report answers one prompt: the one that named its score, else one that named none
-      const asked = (s) => !s.type || s.type === r.type, named = sent.findIndex((s) => asked(s) && s.told.includes(r.score)), plain = sent.findIndex((s) => asked(s) && !s.told.length)
-      const at = named >= 0 ? named : met.has(r.agent) ? -1 : plain >= 0 ? plain : sent.findIndex(asked)
-      if (at >= 0) sent.splice(at, 1)
-      if (named >= 0) spoiled.add(`${r.agent} ${r.score}`)
-      met.add(r.agent)
-      if (heads ? !r.head || heads.has(r.head) : !r.head) open.push({ ...r, told: spoiled.has(`${r.agent} ${r.score}`) })
-    }
+const lines = (f) => (f ? read(f) : '').split('\n').filter(Boolean).map((x) => { try { return JSON.parse(x) } catch { return { t: 'broken' } } })
+
+// The reviewers' answers on one asset, oldest first. `heads`: the PR's commits, oldest first (null: an asset without a PR). Each has
+//   used    a verdict on the asset came after it: on its commit or a later one
+//   blind   it names no asset, or its agent was asked for a verdict and is silent, so it may be a fail on any asset
+//   until   a silent one: another of its type speaks for it when it was asked after this (it ended then, or it has had 30 minutes)
+//   from    when its agent was started (null: the hook did not see that prompt)
+//   told    the scores its agent's prompts had named; the headline of a round that is over is history
+function answers(l, heads, env) {
+  const rows = lines(reportsFile(env)), asks = rows.filter((r) => r.t === 'ask'), time = Date.parse, list = []
+  const rank = (head) => (heads ? heads.indexOf(head) : 0), isAgent = (to) => asks.some((a) => a.agent === to || a.name === to)
+  const over = (x, a) => l.rounds.some((o) => o.n === x.round && o.score === x.score && time(o.at) <= time(a.from))
+  const add = (r) => {
+    const start = asks.find((a) => a.agent && a.agent === r.agent)
+    const sent = asks.filter((a) => a === start || (a.to && start && time(a.from) >= time(start.from) && time(a.from) <= time(r.at) && (a.to === r.agent || a.to === start.name || !isAgent(a.to))))
+    if (r.blind && !r.gate && start && !sent.some((a) => a.gate)) return // a question that asked for no verdict got none
+    list.push({ ...r, i: list.length, from: start?.from ?? null, told: sent.flatMap((a) => a.told.filter((x) => !over(x, a)).map((x) => x.score)) })
   }
-  return open.filter((r) => !last || mine === last.n || Date.parse(r.at) > Date.parse(last.at)) // another session posted since
+  const cover = (x, v) => { x.used ||= x.blind ? v.whole : rank(v.head) < 0 || rank(x.head) <= rank(v.head) }
+  for (const r of rows) {
+    if (r.t === 'broken') add({ ...r, at: new Date(0).toISOString(), blind: true })
+    if (r.t === 'posted' && r.ref === l.asset) for (const x of list) cover(x, r)
+    if (r.t === 'ask' && r.gate && r.agent && !rows.some((x) => x.t === 'report' && x.agent === r.agent)) add({ type: r.type, agent: r.agent, at: r.from, gate: true, blind: true, silent: true, until: r.running ? time(r.from) + 30 * 60_000 : time(r.at) })
+    if (r.t !== 'report') continue
+    if (!r.read || !(r.head || r.asset)) { add({ ...r, blind: true }); continue }
+    for (const x of list) x.used ||= !!x.blind && x.agent === r.agent // it has given its report by now
+    const here = heads ? rank(r.head) >= 0 : r.asset === l.asset.toLowerCase(), before = heads && list.findLast((x) => x.agent === r.agent && x.head === r.head)
+    if (here && !(before && before.score === r.score)) add(r) // said again on one commit is one report
+  }
+  const own = rows.filter((r) => r.t === 'posted' && r.ref === l.asset).map((r) => r.round)
+  for (const o of l.rounds) if (!own.includes(o.n)) for (const x of list) if (time(x.at) <= time(o.at)) cover(x, { head: o.head, whole: o.pass }) // a verdict of another session, or one typed by hand
+  return list
 }
-// The report that decides for this asset, or why none does. `heads`: the PR's commits (null for a named asset, whose reports name no commit). A report
-// that cannot count holds every pass back until its agent type gives one that does, so a fail nobody could read is never lost.
+// Why an answer cannot count, or null. A fail counts however it came about; a pass needs an agent that was free to say something else.
+function flawOf(r, heads, bar) {
+  if (r.t === 'broken') return 'is damaged in this session\'s reports file'
+  if (r.silent) return 'has not come yet'
+  if (!r.read || (heads && r.score === 5 && r.text === null)) return 'does not open with "Gate <score>/5 (<size>)"'
+  if (r.blind) return `has no line "Judged ${heads ? 'head <40 hex>' : 'asset <name>'}" below its headline`
+  if (!(r.score >= bar)) return null
+  if (!r.from) return 'came from an agent whose prompt the hook did not see'
+  if (r.told.includes(r.score)) return 'gives the score its prompt had already named; ask a new reviewer with placeholders, never with the finished headline'
+  return scoreProblem(r, bar) ? `is rounded to ${r.text}; a pass below 5 is the exact mean with two decimals` : null
+}
+// The deciding one of the reports that count. Per commit the lowest agent type decides, and of one type the lowest report, of three agents the median
+// (gate.md, Scored gates). A fail on an older commit comes before the pass on a newer one.
+function decisive(rows, heads, bar) {
+  const low = (rs) => [...rs].sort((a, b) => (a.score ?? -1) - (b.score ?? -1)), group = (rs, key) => [...new Set(rs.map((r) => r[key]))].map((v) => rs.filter((r) => r[key] === v))
+  const ofType = (rs) => low(rs)[rs.length === 3 && new Set(rs.map((r) => r.agent)).size === 3 ? 1 : 0]
+  const perHead = group([...rows].sort((a, b) => (heads ? heads.indexOf(a.head) - heads.indexOf(b.head) : 0)), heads ? 'head' : 't').map((rs) => low(group(rs, 'type').map(ofType))[0])
+  return perHead.find((r) => !(r.score >= bar)) ?? perHead.at(-1)
+}
+// What this session's reviewers say on an asset: { report, important, fail }, or { why, held } when nothing counts. An answer that cannot count holds every
+// pass back until its agent, or one of its type that was asked after it, gives one that counts; so no fail is lost because nobody could read it.
 function decided(l, heads, important, env) {
-  const open = openReports(l, heads, env), bar = threshold(important || l.important || open.some((r) => r.important)), passes = (r) => r.score !== null && r.score >= bar
-  const flaw = (r) => !r.read || (heads && r.score === 5 && r.text === null) ? 'does not open with "Gate <score>/5 (<size>)"'
-    : heads && !r.head ? 'has no line "Judged head <40 hex>" below its headline'
-    : passes(r) && r.told ? 'gives the score its prompt had already named; ask a new reviewer for the format with placeholders, never the finished headline'
-    : passes(r) && scoreProblem(r, bar) ? `is rounded to ${r.text}; a pass below 5 is the exact mean with two decimals` : null
-  const good = open.filter((r) => !flaw(r)), held = open.findLast((r) => flaw(r) && !good.some((x) => x.type === r.type))
-  const hold = held && { why: `the ${held.type}'s report cannot count: it ${flaw(held)}` }
-  if (!good.length) return hold ?? { why: 'no reviewer report on this PR is noted since the last verdict' }
-  const low = (rows) => [...rows].sort((a, b) => (a.score ?? -1) - (b.score ?? -1))
-  const perHead = [...new Set(good.map((r) => r.head))].map((head) => low([...new Set(good.map((r) => r.type))].flatMap((type) => {
-    const rows = low(good.filter((r) => r.head === head && r.type === type))
-    return rows.length ? [rows.length === 3 && new Set(rows.map((r) => r.agent)).size === 3 ? rows[1] : rows[0]] : [] // median of three (gate.md, Scored gates)
-  }))[0])
-  const report = perHead.find((r) => !passes(r)) ?? perHead.at(-1) // a fail on an older commit is posted before the pass on a newer one
-  return hold && passes(report) ? hold : { report, fail: !passes(report) }
+  const all = answers(l, heads, env), open = all.filter((r) => !r.used), imp = important || l.important || open.some((r) => r.important), bar = threshold(imp)
+  const good = all.filter((r) => !flawOf(r, heads, bar)), report = decisive(good.filter((r) => !r.used), heads, bar)
+  if (report && !(report.score >= bar)) return { report, important: imp, fail: true }
+  const speaksFor = (g, r) => (g.agent === r.agent ? g.i > r.i : g.type === r.type && !!g.from && Date.parse(g.from) > (r.until ?? Date.parse(r.at)))
+  const held = open.findLast((r) => flawOf(r, heads, bar) && !good.some((g) => speaksFor(g, r)))
+  if (held) return { held: true, why: `the ${held.type ?? 'last'} report of ${held.at.slice(11, 16)} UTC ${flawOf(held, heads, bar)}. No pass counts until ${held.type ? `that agent, or a ${held.type} asked after it, reports on ${l.asset}` : 'a separate Reviewer thread posts its own verdict'}` }
+  return report ? { report, important: imp, fail: false } : { why: `no reviewer report on ${l.asset} is noted since the last verdict` }
 }
 
 // ---- picture card: a hub, start screen, main menu or art/visual style is shown as pictures from current games before anything is built. The hook does not
 // guess whether a text means a NEW one: a text that names one at all carries a `Picture card:` line (the card link, or `none, because <reason>`).
-const THING = /\b(?:hubs?|start[\s_-]*(?:screens?|bildschirm\w*)|(?:title|titel)[\s_-]*(?:screens?|bildschirm\w*)|main[\s_-]*menus?|haupt[\s_-]*men(?:ü|ue|u)\w*|art[\s_-]*styles?|visual[\s_-]*styles?|(?:kunst|grafik|art)[\s_-]*stil\w*|visuell\w*[\s_-]+stil\w*)(?![\p{L}\d])/iu
+const THING = /\b(?:hubs?|start[\s_-]*(?:screens?|bildschirm\w*)|(?:title|titel)[\s_-]*(?:screens?|bildschirm\w*)|main[\s_-]*menus?|haupt[\s_-]*men(?:ü|ue|u)\w*|art[\s_-]*styles?|visual[\s_-]*styles?|(?:kunst|grafik|art)[\s_-]*stil\w*|visuell[\p{L}\d]*[\s_-]+stil\w*)(?![\p{L}\d])/iu
 export const namesLook = (text) => THING.test(String(text).replace(/docker[\s_-]*hub|github[\s_-]*hub|hub\.docker\.com/gi, ''))
 const PICTURE_LINE = /^[ \t>*_-]*Picture card:[ \t*_`]*(?:\[[^\]]*\]\()?(#?cmsg_\w+|https?:\/\/[^\s)]*cmsg_\w+[^\s)]*)/im
 const PICTURE_NONE = /^[ \t>*_-]*Picture card:[ \t*_`]*none,[ \t]*because[ \t]+(?![<.\s])\S/im
@@ -494,7 +531,7 @@ function ghProblem(s, ctx = {}) {
 }
 
 // The session files the guards write in the temp dir: the role (who may judge), the brief lock and the reviewer reports.
-const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|reports)-/
+const STAMP = /claude-setup-(?:(?:role|spawnrole|badbrief|model|brief|artifacts|reports)-|[a-z]*-?[*?[{])/
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically: .., ./ and // collapse and backslashes read as slashes, so <dir>/x/../ledger.json is the ledger. A NAME= prefix stays.
@@ -704,7 +741,7 @@ const findings = (body) => {
   return ls.join('\n').trim()
 }
 
-const headsOf = (hub) => new Set([hub.pr.head.sha, ...hub.commits().map((c) => c.sha)])
+const headsOf = (hub) => [...new Set([...hub.commits().map((c) => c.sha), hub.pr.head.sha])] // oldest first
 function postVerdict(hub, body, env) {
   const { ref, pr } = hub, head = parseHeadline(body), size = sizeOf(body)
   if (!head) return fail(`post: --body-file <f> must start with the verdict headline, ${HEADLINE_FIRST}`)
@@ -715,13 +752,13 @@ function postVerdict(hub, body, env) {
   const heads = headsOf(hub), notJudge = judgeProblem(hub, env)
   let by = 'separate session', sha = headOf(body), important = head.important || l.important || hub.touchesCheck()
   if (notJudge) {
-    const { report, why } = decided(l, heads, important, env)
+    const { report, why, important: imp } = decided(l, heads, important, env)
     if (!report) return fail(`post: ${why}. This session cannot judge ${ref} itself (${notJudge}), so it posts what a fresh reviewer agent (code-reviewer, security-reviewer, evaluator ...) reported to it; the report opens with "Gate <score>/5 (<size>)" and "Judged head <40 hex>". Or ask the coordinator for a separate Reviewer thread (gate.md, Rounds).`)
     if (report.score !== head.score || (sha && sha !== report.head)) return fail(`post: the report that decides is the ${report.type}'s ${report.text ? `${report.text}/5` : 'fail'} on ${report.head.slice(0, 7)} (the lowest since the last verdict, of three by one agent type the median), and this body says ${head.text ? `${head.text}/5` : 'fail'}${sha ? ` on ${sha.slice(0, 7)}` : ''}. Post that report (gate.md, Rounds).`)
-    by = report.type; sha = report.head; important ||= report.important
+    by = report.type; sha = report.head; important = imp
   } else {
     if (!sha) return fail('post: the body names the judged commit in full, on the line after the headline: "Judged head <40 hex>" (git rev-parse HEAD).')
-    if (!heads.has(sha)) return fail(`post: ${sha} is no commit of ${ref}; its head is ${pr.head.sha}.`)
+    if (!heads.includes(sha)) return fail(`post: ${sha} is no commit of ${ref}; its head is ${pr.head.sha}.`)
     const last = l.rounds.at(-1)
     if (last?.head === sha && last.score === head.score && last.by === by && last.session === (sessionId(env) ?? 'unknown')) return fail(`post: this verdict is already on the PR as round ${last.n}.`)
   }
@@ -734,7 +771,7 @@ function postVerdict(hub, body, env) {
   const full = `${signed(ref, text)}\n\n${findings(body)}`.trim()
   if (full.length > 65_000) return fail(`post: the body has ${full.length} characters, GitHub takes 65,536; shorten it.`)
   const sent = JSON.parse(hub.send('POST', `issues/${hub.n}/comments`, { body: full }))
-  notePosted(env, { ref, round, head: sha })
+  notePosted(env, { ref, round, head: sha, whole: !notJudge }) // a judge's own verdict has weighed what its reviewers said
   return done(`posted: round ${round} of ${ref}, ${score}, ${pass ? 'a pass' : `no pass (the bar is ${bar})`}. ${sent.html_url ?? ''}\n${nextNote(recordRound(l, { round, score: head.score, important }))}`)
 }
 
@@ -747,6 +784,7 @@ function mergePr(hub, flags, env) {
   const { l, why } = standing(hub)
   if (why) return fail(why)
   const late = decided(l, headsOf(hub), hub.touchesCheck(), env)
+  if (late.held) return fail(`merge: ${late.why} (gate.md, Rounds).`)
   if (late.fail) return fail(`merge: the ${late.report.type} reported ${late.report.text ? `${late.report.text}/5` : 'a fail'} on ${late.report.head.slice(0, 7)} after the last verdict was posted. Post it first (gate.md, Rounds).`)
   const picture = pictureProblem(pr)
   if (picture) return fail(picture)
@@ -775,7 +813,7 @@ function openRounds(cmd, l, rest, env, notJudge, save) {
   if (!plan || read(plan).trim().length < 200) return fail('replan: --plan <file> with the new plan (goal, constraints, what changes, done-test) is required')
   if (model && !/fable|opus/i.test(model)) return fail(`replan: a new plan is made on Fable, or on Opus while Fable has no credits; this session runs on ${model} (docs/TEAMS.md, Models line).`)
   if (!/fable/i.test(model) && !why) return fail(`replan: this session runs on ${model || 'an unknown model'}; say why the plan is not made on Fable: --why "<reason>" (docs/TEAMS.md, Models line).`)
-  return save(`Re-plan after round ${last}, on ${model || 'an unknown model'} in ${sessionText(env)}${why ? `, because ${why}` : ''}`, `\nPlan: ${plan.split(/[\\/]/).slice(-2).join('/')}`, { ...l, director: { model: model || 'unknown', plan, round: last, at: new Date().toISOString() } })
+  return save(`Re-plan after round ${last}, on ${model || 'an unknown model'} in ${sessionText(env)}${why ? `, because ${why}` : ''}`, `\nPlan: ${plan.split(/[\\/]/).at(-1)}`, { ...l, director: { model: model || 'unknown', plan, round: last, at: new Date().toISOString() } })
 }
 
 // An asset without a PR: its rounds live in a JSON file (ledgerDir).
@@ -789,20 +827,18 @@ function named(cmd, asset, rest, env) {
   if (cmd !== 'record') return openRounds(cmd, l, rest, env, !role || GATE_ROLE.test(role) || /^designer$/i.test(role) ? null : `this session is a ${role.slice(0, 30)}`, (line, more, next) => { writeLedger(dir, next); return done(`${line}${more}\n${nextNote(next)}`) })
   const body = read(flag(rest, '--body-file') ?? ''), head = parseHeadline(body)
   if (!head) return fail(`record: --body-file <f> must start with the verdict headline, ${HEADLINE_FIRST}`)
-  const round = head.round ?? lastRound(l) + 1, bad = scoreProblem(head, threshold(l.important || head.important)), late = roundProblem(l, round), same = l.rounds.find((r) => r.n === round)
+  const judges = GATE_ROLE.test(role), { report, why, important: imp } = judges ? {} : decided(l, null, head.important, env), important = head.important || !!imp
+  const round = head.round ?? lastRound(l) + 1, bad = scoreProblem(head, threshold(l.important || important)), late = roundProblem(l, round), same = l.rounds.find((r) => r.n === round)
   if (bad || late) return fail(bad ?? `record: ${late}`)
   if (same && same.score !== head.score) return fail(`record: round ${round} of ${asset} is already in the ledger with score ${same.score ?? 'none'}; a round is scored once (gate.md, Rounds). The next verdict is round ${round + 1}.`)
-  const next = recordRound(l, { round, score: head.score, important: head.important })
+  const next = recordRound(l, { round, score: head.score, important })
   if (next.rounds.find((r) => r.n === round).pass) {
-    if (!GATE_ROLE.test(role)) {
-      const { report, why } = decided(l, null, head.important, env)
-      if (report?.score !== head.score) return fail(`record: a pass counts from a gate role (Tester, Reviewer, Critic ...) or from a reviewer agent's report to this session: ${report ? `the report that decides says ${report.text ?? 'fail'}` : why}. A builder never passes its own work (gate.md, Rounds).`)
-    }
+    if (!judges && report?.score !== head.score) return fail(`record: a pass counts from a gate role (Tester, Reviewer, Critic ...) or from a reviewer agent's report to this session: ${report ? `the report that decides says ${report.text ?? 'fail'}` : why}. A builder never passes its own work (gate.md, Rounds).`)
     const red = rowsProblem(body, env)
     if (red) return fail(red)
   }
   writeLedger(dir, next)
-  notePosted(env, { ref: asset, round, head: null })
+  notePosted(env, { ref: asset, round, head: null, whole: judges })
   return done(`recorded: ${asset} stands at round ${lastRound(next)}. ${nextNote(next)}`)
 }
 
@@ -819,7 +855,7 @@ export function cli(argv, env = process.env, gh = GH(env)) {
     if (cmd !== 'status') return openRounds(cmd, hub.ledger(), rest, env, cmd === 'replan' ? judgeProblem(hub, env, /^designer$/i) : null, (line, more) => { const sent = JSON.parse(hub.send('POST', `issues/${n}/comments`, { body: `${signed(hub.ref, line)}${more}` })); return done(`${line}. ${sent.html_url ?? ''}`) })
     const { l, short, why } = standing(hub), r = l.rounds.at(-1)
     return done(`${short}\n${why ?? `${hub.ref}: round ${r.n} scored ${r.score} by ${r.by}, judged ${r.head.slice(0, 7)}, head ${hub.pr.head.sha.slice(0, 7)}.`}\n${nextNote(l)}`)
-  } catch (e) { return fail(`${cmd}: GitHub did not answer in full (${ghText(e)}), so nothing counts and nothing is merged.`) }
+  } catch (e) { return fail(e.own ? `${cmd}: ${e.message}` : `${cmd}: GitHub did not answer in full (${ghText(e)}), so nothing counts and nothing is merged.`) }
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {

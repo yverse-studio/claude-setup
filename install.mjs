@@ -229,7 +229,7 @@ for (const [event, matcher, mode] of [['PreToolUse', RULE_PRE, 'pre-safety'], ['
 }
 // Reviewer reports for the gate round counter (global/gate-rounds.mjs seen, #1013): what a reviewer agent is sent and what it reports, noted for `post`; a note, so it has no onFailure.
 const REVIEWERS = 'code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|design-critic|legal-reviewer|red-team' // REVIEWER in gate-rounds.mjs (a test keeps them equal)
-for (const [event, matcher] of [['PreToolUse', 'Agent|Task|SendMessage'], ['PostToolUse', 'SubagentHandback'], ['SubagentStop', REVIEWERS]]) {
+for (const [event, matcher] of [['PostToolUse', 'Agent|Task|SendMessage|SubagentHandback'], ['SubagentStop', REVIEWERS]]) {
   settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('gate-rounds.mjs'))
   settings.hooks[event].push({ matcher, hooks: [{ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'gate-rounds.mjs')}" seen`, timeout: 5 }] })
 }

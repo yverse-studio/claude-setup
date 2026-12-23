@@ -25,7 +25,7 @@ The report opens with these two lines, nothing above them, because `gate-rounds.
 
 ```
 Gate <score>/5 (<S|M|L>)
-Judged head <40 hex, the commit you read>
+Judged head <40 hex, the commit you read>      (without a PR: Judged asset <name>)
 ```
 
 1. **Quote the line.** Every finding quotes the exact line it is about, as `path:line` and the line itself. A concern you cannot quote goes under "Not judged", not into the findings.

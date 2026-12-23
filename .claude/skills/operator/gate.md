@@ -201,8 +201,8 @@ gate runs the PR's build locally (`wrangler dev`) for checks 2, 4 and 5.
 
 Under auto-run the gate merges (squash) every PR at 5/5: launch, live money and
 claude-setup PRs included (yskills, "merge everything", 2026-10-06). That merge is the approved
-production deploy. `global/settings.json` allows the merge and tells auto mode the gate review is
-the review (`docs/permissions.md`). The thread that ran the gate merges right after the PASS, with the counter's `merge` (Rounds), the one way to merge; yskills is asked to merge nothing (yskills 2026-11-22). If a merge is still refused, the gate reports it once in the
+production deploy. `global/settings.json` tells auto mode the gate review is the review
+(`docs/permissions.md`). The thread that ran the gate merges right after the PASS, with the counter's `merge` (Rounds), the one way to merge; yskills is asked to merge nothing (yskills 2026-11-22). If a merge is still refused, the gate reports it once in the
 thread and to the coordinator and goes on with the next PR; it tries no other way. Other files say
 this in one line and point here. A scene, figure or other asset PR judged by a scored gate
 merges once Scored gates has picked its version (after the fix rounds end); that pick counts as
@@ -233,10 +233,10 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 - **One Director thread per asset** (yskills 2026-12-01): for owner-facing results and named assets ONE Reviewer thread, the Director (`docs/TEAMS.md`, Models line), carries every gate round of the asset, its re-plan included, reached with `message_thread`; no new reviewer thread per round. Fresh judges are `Agent` subagents inside it, given the rubric, the frames and the last table, never the earlier verdicts' prose. Every FAIL lists numbered fixes, each with tile and location. [guard: test scripts/guards.test.mjs]
 - **Picture card first** (yskills 2026-11-12): a new hub, start screen, main menu or art style is shown to him as ONE card of 2 or 3 directions with references from current games (`roles/designer.md`, Vote cards) before any build. A PR that names one carries `Picture card: <cmsg link>`, or `Picture card: none, because <reason>` for work on one that exists. [guard: hook global/gate-rounds.mjs]
 - **Bar:** 4.5, at 4.8 when important; a PR that changes the check itself (`global/`, `cloud/`, workflows) is important. Rounds 1 to 3 are free. [guard: test scripts/gate-rounds.test.mjs]
-- **Who posts:** a session that built nothing in the PR, or any session with the unedited report of a reviewer agent it called. A prompt that names the score spoils the report; one without the two opening lines holds every pass back. [guard: test scripts/gate-rounds.test.mjs]
+- **Who posts:** a session that built nothing in the PR, or any session with the unedited report of a reviewer agent it called. A prompt that names the score spoils its agent. An agent that is still silent, or answers without the two opening lines, holds every pass and the merge back until it, or one of its type asked later, reports. [guard: test scripts/gate-rounds.test.mjs]
 - **Fit:** a merge of main or a changed `passes` keeps the pass, any other change of the PR needs a new round. [guard: test scripts/gate-rounds.test.mjs]
 - **By hand:** a typed pass is not read, a typed fail counts, an edited verdict is a fail. [guard: test scripts/gate-rounds.test.mjs]
-- **Limits:** it stops mistakes, not intent (the sum is no secret, a deleted verdict is not noticed); the lock is GitHub's (#1014). No waiver: only yskills merges a version below the bar, on GitHub.
+- **Limits:** it stops mistakes, not intent (the sum is no secret, a deleted verdict is not noticed, an answer to a question that named no gate or verdict is none); the lock is GitHub's (#1014). No waiver: only yskills merges a version below the bar, on GitHub.
 
 ### The counter
 
@@ -249,7 +249,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 | `merge [--squash, --merge or --rebase] [--delete-branch]` | merges when the newest verdict passes and fits the head |
 | `replan --plan <file>` | opens rounds 4 to 6: goal, what changes with numbers, what to stop. From another session than the builder's; `--why "<reason>"` on another model than Fable |
 | `card --ref <cmsg id>` | opens three more rounds after ONE card to yskills: why it fails, 2 or 3 ideas, one recommended, which the work goes on with |
-| `record --body-file <f>` | the same count for a named asset (a video, an image set) |
+| `record --body-file <f>` | the same count for a named asset (a video, an image set); its reports say `Judged asset <name>` |
 
 **Important or hard PRs** (auth, payments, migrations, secrets, the last one before launch, a second round) come with three plain lines for yskills to read afterwards: what changed, what could break, how to undo it.
 
