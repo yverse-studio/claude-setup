@@ -110,7 +110,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 - **Moves are shared files**, not baked into models: VRMA from vrm.dev, or Mixamo FBX (free
   with an Adobe account, unmaintained) retargeted at load with `vrm-mixamo-retarget` or
   three-vrm's `loadMixamoAnimation` example; Quaternius Universal Animation Library is CC0.
-- **Our animation library** (laptop `lib/anims` under `STUDIO_ROOT`, `catalog.json`; packs, licences, gaps): [`refs/animation-library.md`](refs/animation-library.md). Check it before searching the web.
+- **Our animation library** (laptop `lib/anims` under `STUDIO_ROOT`, `catalog.json`, 7 packs, licences, gaps): [`refs/animation-library.md`](refs/animation-library.md). Check it before searching the web.
 - **Places**: build from CC0 kits (Kenney, Quaternius, Poly Haven) in the project's DESIGN.md
   taste, with the photos as references. Shrink every .glb in CI with gltf-transform (meshopt or
   Draco, KTX2 textures at most 2048 px).

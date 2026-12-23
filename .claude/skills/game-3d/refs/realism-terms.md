@@ -1,7 +1,7 @@
 # Realism terms: what each one changes, the cheap version, when to skip
 
 Use it in a brief: "warm core in the lanterns" instead of "more realistic". `threejs-api` says how to call these things;
-this page says which to pick. Source: reel DhRIGUrO5hi (12 shader terms) checked against a night-market scene,
+this page says which to pick. Source: the Instagram reel https://www.instagram.com/reel/DhRIGUrO5hi/ (12 shader terms) checked against a night-market scene,
 vacation-game 2026-12-23. **Frame costs are estimates [I]: nothing was measured on a graphics card.** Measure on the
 target laptop by switching each one off before you trust a number. Order for a new scene: materials, light, fog, bloom,
 tone mapping, one at a time, look after each; for a scene whose fog and bloom are already tuned, start at the top gaps.
@@ -22,6 +22,6 @@ tone mapping, one at a time, look after each; for a scene whose fog and bloom ar
 | Tone mapping (ACES) | bright values stop clipping to flat patches | soften only the top end in the last pass; full ACES shifts every tuned colour | near 0 | the look is tuned colour by colour: do lanterns first, as they change the bright end |
 
 Skip list for a web game: GTAO pass, real shadow maps in a dense scene, caustics, `UnrealBloomPass`, real volumetric fog.
-Reel "volumetric fog" is plain distance fog, the same kind as ours.
+The reel's "volumetric fog" is plain distance fog, the same kind as ours.
 
 Open: the numbers above are estimates; add measured ones with the laptop and date when a thread has them.
