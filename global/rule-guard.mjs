@@ -20,6 +20,11 @@ export const REPLY_MAX_CHARS = 1500
 export const REPLY_MAX_LINES = 15
 export const CONVENTIONAL = /^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([^)]*\))?!?: \S/
 
+// #1013: what the hooks note about a session and a command reads later (its role, its model). tmpdir() is no shared place: on the laptop Claude Code gives the
+// Bash tool its own TEMP and TMPDIR (CLAUDE_CODE_TMPDIR), the hooks keep the user's. So the folder is named here, the same for both.
+const NOTES = process.platform === 'win32' ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Temp') : '/tmp'
+export const sessionFile = (kind, session, env = process.env) => join(env.CLAUDE_SETUP_TMP || NOTES, `claude-setup-${kind}-${String(session).replace(/\W/g, '')}`)
+
 const names = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).map((s) => String(s).toLowerCase())
 
 // The subject lines of every `git commit` in a Bash command: `-m "..."`, `-am '...'`, `-m word`, or
@@ -303,7 +308,7 @@ async function receiptParts(tool, input, session, cwd, agentId, transcript) {
   const origin = await projectsOrigin(), last = coordinatorRelays(t, origin).at(-1) // #603 B: the newest brief's lines come first, as in relayRebrief
   const brief = unfix(stripTags(last ? [last, relayContext(last, t, origin)].join('\n') : spawnPrompt('', t)))
   const found = roleOf(brief, read(join(root, 'docs', 'TEAMS.md'))), path = found?.path
-  const stamped = read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim()
+  const stamped = read(sessionFile('role', session)).trim()
   const role = stamped || (existsSync(lockFile(session)) ? '' : found?.name ?? '')
   if (!role) return {}
   const rules = ['CLAUDE.md', 'docs/TEAMS.md'].map((f) => read(join(root, f))).join('\n')
@@ -333,13 +338,13 @@ export async function topicPlaybook(brief, root) {
 
 // #728: after a compaction the card is gone from the context; SessionStart (source compact) prints the stamped role's card again from the local file, no fetch.
 export function roleAgain(session, cwd) {
-  const name = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
+  const name = session ? read(sessionFile('role', session)).trim() : ''
   const root = setupRoot(cwd), role = name && roleOf(`Role: ${name}`, read(join(root, 'docs', 'TEAMS.md')))
   return role ? roleCard(role, role.path ? read(join(root, role.path)) : '') : ''
 }
 
 export async function roleContext(prompt, cwd, session) {
-  const once = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+  const once = sessionFile('role', session)
   // Only a session's brief: a project wake that is not the spawn one quotes other threads' briefs.
   if (!session || existsSync(once) || (/<(wake|relay|coordinator-relay)\b/.test(prompt) && !/<(wake|relay)\b[^>]*reason="spawn"/.test(prompt))) return ''
   const root = setupRoot(cwd)
@@ -468,7 +473,7 @@ export function sessionModel(transcript = '', env = process.env) {
 const lineAt = (t, i) => [t.lastIndexOf('\n', i) + 1, t.indexOf('\n', i) < 0 ? t.length : t.indexOf('\n', i)] // start and end of the line holding index i
 const firstUser = (t) => { const i = t.indexOf('"type":"user"'); return i < 0 ? '' : t.slice(...lineAt(t, i)) }
 // The model of this session: the transcript's newest reply, else the one SessionStart wrote (the prompt and the tool-call path use this one).
-export const knownModel = (session, transcript) => sessionModel(transcript) ?? (read(join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)).trim() || null)
+export const knownModel = (session, transcript) => sessionModel(transcript) ?? (read(sessionFile('model', session)).trim() || null)
 // Gate roles grade work and need the gate rules (yskills 2026-11-04: "if you don't even get the gate right").
 export const GATE_ROLES = /^(Tester|Reviewer|Security|Legal|Playtester|Hook Checker|Critic|Story Editor|Evaluator)$/i
 export const GATE_PRIOR = /^[ \t>-]*Prior art:[^\n]*\bgate\.md\b/im
@@ -595,7 +600,7 @@ export function modelCheck(brief, transcript, envModel = process.env.CLAUDE_MODE
 }
 
 function modelOnce(brief, transcriptPath, session) {
-  const once = join(tmpdir(), `claude-setup-model-${String(session).replace(/\W/g, '')}`)
+  const once = sessionFile('model', session)
   if (!session || existsSync(once) || !/<(wake|relay)\b[^>]*reason=\\?"spawn/.test(brief)) return ''
   const out = modelCheck(brief, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
   if (out) writeFileSync(once, '')
@@ -1644,7 +1649,7 @@ async function relayRebrief(session, prompt, cwd, model, transcript = '') {
   const wasLocked = existsSync(lockFile(session))
   updateLock(session, await briefCheck(text, cwd, model, true))
   await countRelay(session)
-  const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+  const stamp = sessionFile('role', session)
   if (existsSync(lockFile(session))) {
     // #712: the thread hears what is still open and in which form, and that the coordinator's answer reaches this same thread.
     const open = sameThread(read(lockFile(session))) ? lockReasons(read(lockFile(session))) : []
@@ -1668,7 +1673,7 @@ async function relayRebrief(session, prompt, cwd, model, transcript = '') {
 // #522/#523: the role stamp is also written from the transcript (a spawn or a coordinator re-brief the prompt hook never saw), only for a thread that holds
 // no stamp and no lock; a stamp is never changed, and a relay counts only on a row the projects server delivered, as in relayRebrief.
 async function stampFromTranscript(session, transcript, cwd) {
-  const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+  const stamp = sessionFile('role', session)
   if (!session || read(stamp).trim() || existsSync(lockFile(session))) return
   const t = transcript()
   if (!/reason=\\?"spawn/.test(t)) return
@@ -1699,7 +1704,7 @@ async function startFromTranscript(session, transcript, cwd) {
   if (fresh) updateLock(session, check)
   rmSync(pending, { force: true })
   try { writeFileSync(again, ''); writeFileSync(startMark(session), '') } catch { /* a mark that cannot be written only repeats the card */ }
-  const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`), kept = read(stamp) // roleContext writes it only once
+  const stamp = sessionFile('role', session), kept = read(stamp) // roleContext writes it only once
   let card = ''
   try {
     if (kept) unlinkSync(stamp)
@@ -1952,7 +1957,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
         const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
         if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd)) // safety half only: it sets the brief lock first, so a rejected brief gets no role stamp (#876 gate round 2); a first reply before the stamp exists misses the receipt check: #894
-        const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
+        const gateRole = session ? read(sessionFile('role', session)).trim() : ''
         // M50: a relay that reached the thread mid-turn may never have fired the prompt hook; the transcript has it, so a locked thread re-reads it at its next tool call.
         let rebriefNote = ''
         if (doSafety && session && existsSync(lockFile(session))) rebriefNote = await soft(async () => { const t = transcript(); const last = coordinatorRelays(t, await projectsOrigin()).at(-1); return last ? await relayRebrief(session, last, cwd, knownModel(session, t), t) : '' })
@@ -1973,7 +1978,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['receipt', () => receipt.block ?? null],
           ['propose-skills', () => proposeSkillsBlocked(tool)],
           ['opens-window', () => opensWindow(tool, input ?? {})],
-          ['archivist-files', () => archivistFiles(tool, input ?? {}, session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)) : '')],
+          ['archivist-files', () => archivistFiles(tool, input ?? {}, session ? read(sessionFile('role', session)) : '')],
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           ['pregate', () => pregateMissing(tool, input ?? {}, gateRole)],
           ['build-check', () => buildHandInMissing(tool, input ?? {}, gateRole)],
