@@ -290,9 +290,9 @@ export function needsTester(text) {
 // The model tiers a brief's role may run on, from its Roster row: the first tier named, Fable where
 // the row names it, and a tier the row gives "on L" for a size L brief (`Sonnet; Opus on L`). A thread start whose `model` is another tier was a guess (yskills 2026-10-27); a model yskills named passes when the brief says so.
 const TIERS = ['fable', 'opus', 'sonnet', 'haiku']
-// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Planner and the Programmer lead run on Opus
+// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Programmer lead runs on Opus
 // (yskills 2026-12-23), Sonnet builds as the lead's subagent. Another tier the row names needs the written why (`Model: fable (<why>)`), checked first below.
-export const LEAD_TIER = { Planner: { M: 'opus', L: 'opus' }, Programmer: { S: 'sonnet', M: 'opus', L: 'opus' } }
+export const LEAD_TIER = { Programmer: { S: 'sonnet', M: 'opus', L: 'opus' } }
 export function wrongModel(text, model, teams) {
   const role = teams && roleOf(text, teams)
   if (!role?.row || !model || /yskills (named|asked|set|chose)/i.test(text)) return null

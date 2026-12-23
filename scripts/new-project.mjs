@@ -108,7 +108,7 @@ export function wranglerConfig({ name, d1, liveId, previewId, kind }) {
 }
 
 const GAME_PACKAGE = {
-  scripts: { dev: 'vite', test: 'vitest run', check: 'tsc && node --test test/*.test.mjs && vitest run', build: 'node scripts/build.mjs && vite build && node scripts/build-id.mjs dist --write dist/build-id.txt', play: 'node scripts/play.mjs', shots: 'node scripts/shots.mjs', phone: 'node scripts/phone.mjs' },
+  scripts: { dev: 'vite', test: 'vitest run', check: 'tsc && node --test test/*.test.mjs && vitest run', build: 'node scripts/build.mjs && vite build && node scripts/build-id.mjs dist --write dist/build-id.txt', play: 'node scripts/play.mjs', shots: 'node scripts/shots.mjs', phone: 'node scripts/phone.mjs', people: 'node scripts/people-check.mjs' },
   dependencies: { three: '^0.186.1' },
   devDependencies: { '@types/three': '^0.186.0', 'playwright-core': '^1.64.1', typescript: '^5.9.3', vite: '^8.3.4', vitest: '^5.0.5' },
 }
@@ -404,6 +404,11 @@ export async function syncBuildCommands(cf, tag, commands, config = {}, { deploy
   } catch (err) { log('builds', `could not read the settings back: ${redact(err.message)}`) }
 }
 
+// Only a game with D1 syncs the deploy commands of an existing Worker: its npm scripts apply the migrations; every other project keeps its own.
+export function syncsDeploy({ kind, d1 }) {
+  return kind === 'game' && d1 === true
+}
+
 export async function ensureBuilds(cf, { tag, git, org, name, branch, d1, buildTokenUuid, commands = buildCommands(d1), syncDeploy = false }) {
   const existing = await cf(`/builds/workers/${tag}`)
   if (existing.ok) { log('builds', 'already connected'); await syncBuildCommands(cf, tag, commands, existing.json.result, { deploy: syncDeploy }); return existing.json.result }
@@ -627,7 +632,7 @@ export async function main() {
 
   const buildTokenUuid = await pickBuildToken(cf, process.env.BUILD_TOKEN_NAME, process.env.CLOUDFLARE_BUILD_TOKEN)
   const git = await connectRepo(cf, { repo, org, name: repoName })
-  await ensureBuilds(cf, { tag: worker.id, git, org, name: repoName, branch, d1, buildTokenUuid, commands, syncDeploy: kind === 'game' && d1 })
+  await ensureBuilds(cf, { tag: worker.id, git, org, name: repoName, branch, d1, buildTokenUuid, commands, syncDeploy: syncsDeploy({ kind, d1 }) })
   const build = await firstBuild(cf, worker.id, name, branch)
   if (build.status === 'success' && secret) await ensureSecret(cf, name, 'BETTER_AUTH_SECRET', randomBytes(32).toString('base64url'))
 

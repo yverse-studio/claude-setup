@@ -3,6 +3,7 @@ name: architect
 description: "Software architecture for system design, scalability and technical decisions."
 tools: Read, Grep, Glob
 model: opus
+effort: xhigh
 ---
 
 Model: Opus (Models line, claude-setup `docs/TEAMS.md`).

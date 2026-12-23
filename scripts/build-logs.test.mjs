@@ -165,3 +165,13 @@ test('triggerFix sets the registered command on the own trigger of one non-produ
   for (const bad of ['rm -rf $(curl x)', 'a; b', 'a `b`', 'a\nb', '', undefined, 5]) assert.throws(() => triggerFix(t(), bad, 'claude/x'), /plain command/)
   assert.throws(() => triggerFix({}, 'npm run build', 'claude/x'), /no trigger/)
 })
+
+test('triggerFix also sets the preview deploy command for a game with D1, and only a plain preview command', async () => {
+  const { triggerFix } = await import('./build-logs.mjs')
+  const t = (o = {}) => ({ trigger_uuid: 'u', branch_includes: ['claude/x'], build_command: 'npm run build', deploy_command: 'npx wrangler preview', ...o })
+  assert.deepEqual(triggerFix(t(), 'npm run build', 'claude/x', 'npm run deploy:preview'), { deploy_command: 'npm run deploy:preview' })
+  assert.deepEqual(triggerFix(t({ build_command: 'old' }), 'npm run build', 'claude/x', 'npm run deploy:preview'), { build_command: 'npm run build', deploy_command: 'npm run deploy:preview' })
+  assert.equal(triggerFix(t({ deploy_command: 'npm run deploy:preview' }), 'npm run build', 'claude/x', 'npm run deploy:preview'), null)
+  assert.equal(triggerFix(t(), 'npm run build', 'claude/x'), null, 'no deploy command wanted: the deploy command is left alone')
+  for (const bad of ['npm run deploy', 'npx wrangler deploy', 'npm run deploy:preview; rm x', 5]) assert.throws(() => triggerFix(t(), 'npm run build', 'claude/x', bad), /plain preview command/)
+})

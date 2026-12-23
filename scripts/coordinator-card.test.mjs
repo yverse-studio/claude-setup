@@ -469,6 +469,12 @@ test('#730: an upper-case UUID is a real session and its file is counted', () =>
 })
 
 // ---- #743: the card is cut by use; CARD_MAX stays 7,400 (raising it again is the pattern the audit names). 2026-11-22 (#756): the who-builds paragraph of TEAMS.md rides on the card, so the free headroom bound went from 800 to 350 and the two bounds below moved with it.
+test('the card shows model and effort first in each roster row, and the start rule passes both (yskills 2026-12-23)', () => {
+  const card = buildCard()
+  for (const row of [/^- Planner: Opus \(xhigh\)/m, /^- Programmer: Sonnet at S; Opus \(xhigh\)/m, /^- Reviewer: Opus \(xhigh\)/m, /^- Tester: Opus;/m]) assert.match(card, row)
+  assert.match(card, /start_thread passes `model`, `effort`/)
+})
+
 test('#743: the card with the 7-day line is at most 7,400 characters (the who-builds paragraph of TEAMS.md rides on the card, 2026-11-22; the owner-correction line, #868; the Settled line and header part, #873), CARD_MAX is 7,600, 200 stay free', () => {
   assert.equal(CARD_MAX, 7600)
   const line = 'Thread starts, last 7 days (as of 2026-11-22): 7, started 6 (6 self-filled), refused 1, wrong-model 0 (false starts 14%).'

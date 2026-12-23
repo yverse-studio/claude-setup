@@ -231,10 +231,16 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
     }
     assert.match(briefFileName(role), /^[a-z0-9-]+\.md$/)
   }
-  for (const role of ['Planner', 'Programmer']) for (const size of ['M', 'L']) assert.equal(modelFor(role, size, teams), OPUS, `${role} ${size} (yskills 2026-12-23)`)
-  for (const role of ['Planner', 'Programmer']) assert.match(briefFile(role, teams), / at size M and L[^)]*\), `effort` xhigh at M and L/, `${role}: the brief file names the effort`)
-  assert.doesNotMatch(briefFile('Reviewer', teams), /`effort`/)
-  assert.match(briefFile('Planner', teams), /^Model: claude-opus[\w.-]*$/m, 'the Planner file names Opus (yskills 2026-12-23)')
+  assert.equal(modelFor('Planner', 'L', teams), teams.match(/Opus \((claude-[\w.-]+)\)/)[1])
+  assert.match(briefFile('Planner', teams), /^Model: claude-opus[\w.-]*$/m, 'yskills 2026-12-23: the Planner file names Opus 5.6, one model for every size')
+})
+
+test('the brief file of a role on xhigh names the effort, the others do not (yskills 2026-12-23)', async () => {
+  const { briefFile, modelFor } = await import('../global/card-render.mjs')
+  for (const size of ['M', 'L']) assert.equal(modelFor('Programmer', size, teams), OPUS, size)
+  assert.match(briefFile('Programmer', teams), / at size M and L; size S [^)]*\), `effort` xhigh at M and L;/)
+  for (const role of ['Planner', 'Reviewer']) assert.match(briefFile(role, teams), / at size M\), `effort` xhigh;/, role)
+  assert.doesNotMatch(briefFile('Tester', teams), /`effort`/)
 })
 
 test('#689: an Animator or Character TD brief is generated only with --pre-gate, and carries the line', () => {

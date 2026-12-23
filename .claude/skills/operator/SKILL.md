@@ -67,7 +67,7 @@ thread, ask the coordinator (`message_coordinator`: role, topic, model, files, d
 plain claude.ai/code chat use `create_session` (`model` from the role's row in `docs/TEAMS.md`, `outcome_branch` = the
 task's branch) and check back with `send_later` plus `subscribe_pr_activity`. Project setup once:
 **Thread model** Sonnet (only the fallback when a start forgot its `model`; on 2026-10-26 it was Opus and every thread ran on Opus), **Thread
-effort** medium, and `templates/project-instructions.md` pasted into Project instructions.
+effort** medium (more where `docs/TEAMS.md` says so), and `templates/project-instructions.md` pasted into Project instructions.
 
 
 ## Cards
@@ -174,7 +174,7 @@ A safety check that stalls routine work is friction: the fix is an allow or auto
 
 ## 5. Spend little
 
-- **Models:** the role's row in claude-setup `docs/TEAMS.md`, passed on every thread start and subagent. Thread effort: medium, more only where its Models line says so.
+- **Models:** the role's row in claude-setup `docs/TEAMS.md`, passed on every thread start and subagent. Thread effort medium, more where its Models line or Roster row says so.
 - Hand off only at a trigger, never mid-step (`docs/WORKFLOW.md`, Handoff triggers): finish the current step, write the handoff, stop; never start a new unit past it (two long threads were 77% of usage on 2026-10-04). The planner sizes every unit so one thread can finish it; a unit that cannot fit is split in the plan. Haiku readers stay under 100k of prompt. A template over 2000 lines is split before the next change. [advisory]
 - Where 2026-10-07 burned tokens, and the rule that stops each: hand-offs at 270k (write the
   hand-off at a trigger); `dashboard.html` read whole again and again (grep the
