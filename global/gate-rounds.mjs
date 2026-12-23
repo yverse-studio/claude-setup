@@ -400,7 +400,7 @@ function ghProblem(s, ctx = {}) {
 // The literal ledger or guard path only: a word that holds the ledger dir (or .claude/claude-setup/gate, project-files/gate) or an installed
 // guard file, as a redirect target or an argument of a writer. Shell tricks around it are a named Limit (gate.md, Rounds).
 // The session stamps the guards write in the temp dir: the role (who may post a verdict, hands-off) and the brief lock.
-const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts)-/
+const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|thread|spawnlog)-/ // thread, spawnlog: the stand-in for a missing transcript (rule-guard eventsStart)
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically (security review 2026-11-12, round 2, finding 1): .., ./ and // collapse and backslashes read as slashes, so

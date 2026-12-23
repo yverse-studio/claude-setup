@@ -1812,6 +1812,55 @@ async function startFromTranscript(session, transcript, cwd) {
   } catch { /* the card is a note, not a check */ } finally { if (kept) { try { writeFileSync(stamp, kept) } catch { /* same */ } } }
   return [check, card].filter(Boolean).join('\n')
 }
+// #962 (live 2026-12-13): cloud hooks get transcript_path "" and the spawn row comes with shouldQuery false, so no hook saw the brief and nothing was
+// stamped. The thread reads its spawn with list_events; mode `events` trusts only a projects-app spawn row of the thread the first wake prompt named, once (a prompt is trusted as much as roleContext trusts one).
+const clean = (session) => String(session).replace(/\W/g, '')
+const threadMark = (session) => join(tmpdir(), `claude-setup-thread-${clean(session)}`)
+const spawnLog = (session) => join(tmpdir(), `claude-setup-spawnlog-${clean(session)}.jsonl`)
+const noTranscript = (path) => !path || !existsSync(path)
+// The thread a wake prompt opens with (a prompt that only quotes a wake names none).
+export function promptThread(prompt) {
+  let body = String(prompt)
+  for (let prev = ''; prev !== body;) { prev = body; body = body.replace(/^\s*<(system-reminder|system-note)\b[\s\S]*?<\/\1>\s*/, '') }
+  return body.match(/^\s*<wake\b[^>]*>\s*<project\b[^>]*>\s*<thread\b[^>]*\bts="(cmsg_\w+)"/)?.[1] ?? ''
+}
+const SPAWN_TOOL = 'mcp__claude-code-remote__list_events'
+export function spawnFromEvents(response, thread) {
+  if (!thread) return ''
+  const texts = typeof response === 'string' ? [response] : Array.isArray(response) ? response.map((c) => (c?.type === 'text' ? c.text ?? '' : '')) : [JSON.stringify(response ?? {})]
+  for (const text of texts) {
+    let page
+    try { page = JSON.parse(text) } catch { continue }
+    for (const e of page?.ccr?.data ?? page?.data ?? []) {
+      const u = e?.user?.internal_anthropic_catchall
+      const content = u?.message?.content
+      const body = typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c?.text ?? '').join('\n') : ''
+      if (u?.inbound_origin !== 'hearth_agent' || u?.wake_envelope?.reason !== 'spawn' || u?.relay_thread_ts !== thread || u?.wake_envelope?.thread?.ts !== thread) continue
+      if (spawnPrompt('', JSON.stringify({ type: 'user', message: { content: body } }))) return body // the same anchored test as a transcript row
+    }
+  }
+  return ''
+}
+export async function eventsStart(session, tool, response, cwd, transcriptPath = '') {
+  if (!session || tool !== SPAWN_TOOL || !noTranscript(transcriptPath) || existsSync(spawnLog(session))) return ''
+  const body = spawnFromEvents(response, read(threadMark(session)).trim())
+  if (!body) return ''
+  writeFileSync(spawnLog(session), `${JSON.stringify({ type: 'user', source: 'list_events', message: { role: 'user', content: body } })}\n`)
+  const t = () => read(spawnLog(session))
+  const start = await startFromTranscript(session, t, cwd) // the brief check and lock first: a rejected brief gets no stamp (#876)
+  await stampFromTranscript(session, t, cwd)
+  // #962/N1: the start receipt, start count and card refresh also ran only for a spawn the prompt hook saw; here the events row is that spawn.
+  const guard = await guardLine()
+  await deferStart({ session, brief: body, checkNow: start, modelNote: '', guard, ms: Math.round(performance.now()) })
+  return ['rule-guard: spawn brief read from this session\'s own events (no transcript on disk).', start, guard].filter(Boolean).join('\n')
+}
+function noTranscriptNote(session, prompt, transcriptPath) {
+  if (!session || !noTranscript(transcriptPath)) return ''
+  const thread = promptThread(prompt)
+  if (thread && !read(threadMark(session)).trim()) writeFileSync(threadMark(session), thread)
+  if (existsSync(spawnLog(session)) || read(join(tmpdir(), `claude-setup-role-${clean(session)}`)).trim() || !read(threadMark(session)).trim()) return ''
+  return `rule-guard: this session has no transcript on disk, so the guard has not read your spawn brief (no role stamp, a gate verdict would not count). Call ${SPAWN_TOOL} now with your own session id (the session_… of your Claude-Session line), kinds ["user"], limit 100; repeat with before_id = first_id until the page holds your spawn row. The hook reads the brief from that answer.`
+}
 // #712: the lock text runs up to the refusal's own closing words (every gap with its found line fits, no character cap); a lock the third relay rewrote has no such mark and shows whole.
 const LOCK_CLOSING = 'Send exactly these lines to the coordinator (message_coordinator), one field per line; its answer reaches this same thread by message_thread and lifts the lock. No new thread.'
 // A Brief check lock is cut at its own closing words (every gap with its found line, a wrong-model gap and its restart instruction included); a Model check and a Gate check carry their own instruction and keep the first 700 characters. Only a lock without a restart gap says "same thread".
@@ -1822,9 +1871,12 @@ const LOCK_OLD_CLOSING = 'Send the reason and the corrected Role, Kit and Size t
 const lockReasons = (check) => /^Brief check\b/.test(check) ? [...String(check).matchAll(/\((\d+)\) (.*?)(?= \(\d+\) |\. Do no work)/g)].map((m) => m[2].trim()) : []
 // After the third relay the lock holds the card note, which is the one instruction (#712 gate, O2).
 const closingFor = (t) => (!sameThread(t) ? LOCK_OLD_CLOSING : t.includes('request_decision') ? '' : LOCK_CLOSING)
+// Without a transcript a relay's origin cannot be proven, so no relay lifts a lock here (PR 975 gate round 2): the only way out is a new thread with the corrected brief.
+const NO_TRANSCRIPT_LOCK = 'This thread has no transcript on disk, so no relay can lift this lock and waiting does not help. Send the lines above to the coordinator (message_coordinator): it must start a new thread with the corrected brief.'
 export function lockBlock(tool, session) {
   const f = session ? lockFile(session) : ''
   if (!f || !existsSync(f) || LOCK_FREE.test(tool)) return null
+  if (existsSync(spawnLog(session))) return `rule-guard: this thread's brief breaks the team rules, so it does no work (docs/TEAMS.md, Coordinator or thread): ${lockText(read(f))}\n${NO_TRANSCRIPT_LOCK}`
   return `rule-guard: this thread's brief breaks the team rules, so it does no work (docs/TEAMS.md, Coordinator or thread): ${lockText(read(f))}${closingFor(read(f)) ? `\n${closingFor(read(f))}` : ''}`
 }
 // docs/hands-off.md: a role never writes the files another role owns.
@@ -2049,6 +2101,11 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
         try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
+        if (mode === 'events') {
+          const note = agentId ? '' : await eventsStart(session, tool, JSON.parse(raw || '{}').tool_response, cwd, transcriptPath) // a subagent's call must not spend the thread's once-marks
+          if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }))
+          return
+        }
         if (mode === 'prompt') {
           const briefOnce = join(tmpdir(), `claude-setup-brief-${String(session).replace(/\W/g, '')}`)
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
@@ -2062,7 +2119,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (existsSync(lockFile(session)) && (COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) && noTranscript(transcriptPath)) relayNote = `rule-guard: ${NO_TRANSCRIPT_LOCK}`
+          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '') // no transcript: the relay's origin cannot be proven, so it never lifts a lock or sets a role (laptop gate on PR 975, round 1)
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
@@ -2071,7 +2129,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (isStart) await lap('deferStart', () => deferStart({ session, brief, checkNow, modelNote, guard, ms: Math.round(performance.now()) }))
           const roleCardText = await lap('roleContext', () => roleContext(brief, cwd, session))
           await lap('stamp', () => stampFromTranscript(session, () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''), cwd))
-          const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief, model)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
+          const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief, model)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), noTranscriptNote(session, prompt, transcriptPath), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
           if (isStart && session) writeFileSync(startMark(session), '')
           lap('printed')
           if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }))
@@ -2089,7 +2147,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const doSafety = mode !== 'pre-form', doForm = mode !== 'pre-safety'
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
         let tr // read once per process: a 175 MB file is 1 s a read
-        const transcript = () => (tr ??= transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+        const transcript = () => (tr ??= transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : session ? read(spawnLog(session)) : '') // no transcript on disk: the spawn row list_events gave (eventsStart)
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
@@ -2102,8 +2160,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (session && existsSync(lockFile(session))) rebriefNote = '' // the lock note is in the lock block's own text; only a lifted lock is news
         // S2 (#543): a thread's post_message renders the open plan issues for the coordinator, who has no hooks and no GitHub tool. Never blocks.
         if (doForm && tool === 'mcp__hearthbot__post_message') { try { const cr = await import(new URL('./card-render.mjs', import.meta.url)); cr.refreshIssues(() => planIssues(cwd, 4000)); cr.refreshSettled() } catch { /* same */ } } // #873: SETTLED.md beside it
-        const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
-        const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
+        const standIn = noTranscript(transcriptPath) && !!session && existsSync(spawnLog(session)) // #962: the stand-in holds no tool rows, so checks that need them only note
+        const receipt = doForm ? await soft(async () => { const r = await receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }); return standIn ? { ...r, block: null } : r }, {}) : {}
+        const grill = () => (!standIn && grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
         // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
         let decided // one decideRule run, each refusal logs under its own id (#878)
         const allSteps = [
