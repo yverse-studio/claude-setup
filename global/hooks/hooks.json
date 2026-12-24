@@ -89,6 +89,16 @@
         ]
       },
       {
+        "matcher": "Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/claude-setup/rule-guard.mjs\" calls",
+            "timeout": 5
+          }
+        ]
+      },
+      {
         "matcher": "Bash|mcp__.*",
         "hooks": [
           {

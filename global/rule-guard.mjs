@@ -1892,7 +1892,27 @@ async function loadCounter() {
 // The budget is counted from the start of this process (node start, the dry and the committing check share it): 3.3 s of the hook's 5 s.
 const gateBudget = () => { const v = Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS); return Number.isFinite(v) && v > 0 ? v : 3300 } // the env value is for tests; anything else is 3300
 const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
-export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
+// Cloud: no transcript file (#960 diag 'no-path', 2026-12-23), so the gate proofs read what PostToolUse (mode `calls`) logged of the main
+// session's Agent/Task calls and cards. A session stamp (STAMP), read only without a transcript; a background agent proves nothing.
+export const callLogFile = (session) => join(tmpdir(), `claude-setup-calls-${String(session).replace(/\W/g, '')}`)
+const LOGGED = /^(Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget)$/
+const LOG_CAP = 60000 // per result; a reviewer's headline and a director's plan sit well inside it
+export const responseText = (r) => typeof r === 'string' ? r
+  : Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : '')).join('\n')
+    : Array.isArray(r?.content) ? responseText(r.content) : typeof r?.content === 'string' ? r.content : typeof r?.result === 'string' ? r.result : r == null ? '' : JSON.stringify(r)
+export function logCall(payload = {}) {
+  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId } = payload ?? {}
+  if (!session || agentId || !LOGGED.test(name)) return false // a subagent's own calls are not the session's
+  const kept = /^(Agent|Task)$/.test(name) ? { subagent_type: String(input?.subagent_type ?? ''), model: String(input?.model ?? ''), prompt: String(input?.prompt ?? '') } : {}
+  appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
+  return true
+}
+export function loggedCalls(session, keep = 200) {
+  if (!session) return []
+  return read(callLogFile(session)).split('\n').filter(Boolean).slice(-keep).flatMap((l) => { try { const c = JSON.parse(l); return c && typeof c.name === 'string' ? [{ input: {}, result: '', ...c }] : [] } catch { return [] } })
+}
+
+export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd, session = '') {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1902,7 +1922,8 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const seen = () => (t ? toolCalls(t) : loggedCalls(session)) // no transcript (cloud): the calls this hook logged
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
@@ -2077,6 +2098,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }))
           return
         }
+        if (mode === 'calls') { logCall(JSON.parse(raw || '{}')); return } // PostToolUse: the cloud's stand-in for the transcript (callLogFile)
         if (mode === 'stop') {
           const transcript = !JSON.parse(raw || '{}').stop_hook_active && transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''
           const why = transcript ? unresolved(transcript) : null
@@ -2110,7 +2132,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd)],
+          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd, session)],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
@@ -2138,7 +2160,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
           const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
-          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd)
+          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd, session)
         }
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }

@@ -70,7 +70,8 @@ export const STOP_WORD = /^\W*(stop+|stopp+|pause|halt)\W*$/i
 // CLI refuses those verbs without the short grant the hook leaves after it checked them. A call that bypasses the hook (a copy of this
 // file, node -e, an import) reaches the CLI without a grant and is refused there too, so the filename in argv is no longer the lock.
 export const GRANTED = ['init', 'direct', 'card', 'picture', 'waive', 'record', 'post']
-const BODIED = ['record', 'post'] // the grant carries the digest of the body the hook read (#508)
+const BODIED = ['record', 'post', 'direct'] // the grant carries the digest of the body the hook read (#508); direct's body is its --plan file
+const bodyOf = (verb, rest) => verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : rest[rest.indexOf('--body-file') + 1]
 // A named asset is plain word characters: no slash, space or #, so it cannot spell a PR ledger (owner/repo#n and "owner/repo n" share one file key).
 export const namedProblem = (asset) => /^[\w.-]+$/.test(String(asset)) && !/_\d+$/.test(String(asset)) ? null : 'record: only a plain named asset (letters, digits, - . _; not ending in _<number>, no owner/repo#n); a PR verdict goes through "post" or the comment tool (gate.md, Rounds)'
 const grantRef = (verb, rest, ref) => verb === 'init' ? rest[rest.indexOf('--round') + 1] : verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : BODIED.includes(verb) ? rest[rest.indexOf('--body-file') + 1] : ref
@@ -110,6 +111,11 @@ export function reviewerProof(body, calls = []) {
   const line = norm(leadLine(body))
   const lead = (t) => norm(leadLine(t))
   return !!line && calls.some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && (lead(c.result) === line || (c.report && lead(c.report) === line)) && !norm(c.input?.prompt ?? '').includes(line))
+}
+// Cloud director (model unknown): the whole plan came out of this session's Agent call on Fable, whose prompt lacked the plan's first line.
+export function directorProof(plan, calls = []) {
+  const text = norm(plan), line = norm(leadLine(plan))
+  return text.length >= 200 && calls.some((c) => /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(c.input?.model ?? '')) && norm(c.result ?? '').includes(text) && !norm(c.input?.prompt ?? '').includes(line))
 }
 export function authorProblem(body, ctx = {}) {
   if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
@@ -400,7 +406,7 @@ function ghProblem(s, ctx = {}) {
 // The literal ledger or guard path only: a word that holds the ledger dir (or .claude/claude-setup/gate, project-files/gate) or an installed
 // guard file, as a redirect target or an argument of a writer. Shell tricks around it are a named Limit (gate.md, Rounds).
 // The session stamps the guards write in the temp dir: the role (who may post a verdict, hands-off) and the brief lock.
-const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts)-/
+const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|calls)-/ // calls: the cloud call log rule-guard keeps (callLogFile)
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically (security review 2026-11-12, round 2, finding 1): .., ./ and // collapse and backslashes read as slashes, so
@@ -455,7 +461,7 @@ function bashProblem(cmd, dir, ctx) {
       if (list.length !== 1 || /\$\(|`/.test(cmd)) return `gate ledger: "${verb}" runs as the only command of the call, without substitution, so its proof can be read (gate.md, Rounds).`
       const ref = s.args[s.args.indexOf('--ref') + 1]
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
-      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '')) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).`
+      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(read(grantKey(bodyOf(verb, s.args.slice(at + 1)) ?? '')), ctx.calls ?? []))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt did not contain its first line.'}`
       if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
       if (verb === 'waive' && !(ctx.humanAfter?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
       if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
@@ -465,6 +471,7 @@ function bashProblem(cmd, dir, ctx) {
         const why = authorProblem(body, ctx)
         if (why) return why
       }
+      if (verb === 'direct') body = read(grantKey(bodyOf(verb, s.args.slice(at + 1)) ?? '')) // the grant binds the plan the check read
       if (!ctx.dry && GRANTED.includes(verb)) issueGrant(dir, verb, s.args[at + 2], grantRef(verb, s.args, ref), Date.now(), BODIED.includes(verb) ? body : null)
       continue
     }
@@ -645,7 +652,7 @@ export function cli(argv, env = process.env) {
   const fail = (t) => ({ code: 2, text: t })
   if (cmd === 'status') return { code: 0, text: JSON.stringify(l, null, 2) }
   if (cmd === 'check') return roundProblem(l, Number(rest[0])) ? fail(roundProblem(l, Number(rest[0]))) : { code: 0, text: 'ok' }
-  const bodyText = BODIED.includes(cmd) ? read(flag(rest, '--body-file') ?? '') : null // read once: this text is hashed for the grant and then counted
+  const bodyText = BODIED.includes(cmd) ? read(flag(rest, cmd === 'direct' ? '--plan' : '--body-file') ?? '') : null // read once: this text is hashed for the grant and then counted
   if (GRANTED.includes(cmd)) {
     const key = cmd === 'init' ? flag(rest, '--round') : cmd === 'direct' ? flag(rest, '--plan') : BODIED.includes(cmd) ? flag(rest, '--body-file') : flag(rest, '--ref')
     if (!takeGrant(dir, cmd, asset, key, Date.now(), bodyText)) return fail(`${cmd}: refused: the hook (global/rule-guard.mjs) checks the proof for this verb and leaves a short grant; none was found for this call (a record or post body that changed after the hook read it counts as none). Run it as "node ~/.claude/claude-setup/gate-rounds.mjs ${cmd} <asset> ..." in a session where the hook is on (gate.md, Rounds).`)
