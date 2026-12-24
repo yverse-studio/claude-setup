@@ -63,7 +63,7 @@ function session(model = 'sonnet-test', extra = [], role = 'Tester') {
   const run = (...args) => {
     const [cmd, asset, ...rest] = args
     if (GRANTED.includes(cmd)) {
-      const body = cmd === 'record' || cmd === 'post' ? rest[rest.indexOf('--body-file') + 1] : null // a record or post grant carries the digest of the body the hook read
+      const body = cmd === 'record' || cmd === 'post' ? rest[rest.indexOf('--body-file') + 1] : cmd === 'direct' ? rest[rest.indexOf('--plan') + 1] : null // a record, post or direct grant carries the digest of the body the hook read
       issueGrant(join(dir, 'gate'), cmd, asset, cmd === 'init' ? rest[rest.indexOf('--round') + 1] : cmd === 'direct' ? rest[rest.indexOf('--plan') + 1] : body ?? rest[rest.indexOf('--ref') + 1], Date.now(), body === null ? null : (existsSync(body) ? readFileSync(body, 'utf8') : ''))
     }
     return cli(args, env)
@@ -530,6 +530,8 @@ test('bypass 1: the CLI proofs do not hang on the filename: a copy, node -e and 
   assert.equal(s.bare('init', 'x/y#9', '--round', '3').code, 2, 'init needs the grant too')
   assert.equal(readLedger(join(s.dir, 'gate'), ASSET).director, null, 'nothing was written')
   issueGrant(join(s.dir, 'gate'), 'direct', ASSET, plan)
+  assert.equal(s.bare('direct', ASSET, '--plan', plan).code, 2, 'a direct grant without the plan digest opens nothing (2026-12-24)')
+  issueGrant(join(s.dir, 'gate'), 'direct', ASSET, plan, Date.now(), readFileSync(plan, 'utf8'))
   assert.equal(s.bare('direct', ASSET, '--plan', plan).code, 0)
   assert.equal(s.bare('direct', ASSET, '--plan', plan).code, 2, 'a grant is used once')
   issueGrant(join(s.dir, 'gate'), 'card', ASSET, 'cmsg_A')
@@ -1048,4 +1050,53 @@ test('#867 r2 F1: a pre-gate Type: that only starts with a type word cannot open
     assert.equal(p.comment(PASS('Build check: gate/x/build.md')), null, 'Build check: names the rows report like Owner rows:')
     assert.equal(p.rounds(), 1)
   } finally { p.done() }
+})
+
+// Cloud threads (2026-12-24, yland PR 83 round 4): the hook gets no transcript_path and SessionStart no model, so the PostToolUse `calls` log
+// is what the card, reviewer and director proofs read. Only a call the harness reported proves anything; nothing a thread types does.
+test('cloud: with no transcript the call log proves a reviewer verdict and a Fable agent plan, and nothing weaker', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-cloud-'))
+  mkdirSync(join(dir, 'pf'))
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
+  delete env.ANTHROPIC_MODEL
+  const id = `gatecloud${process.pid}`
+  const log = join(tmpdir(), `claude-setup-calls-${id}`)
+  const hook = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, ...payload }), encoding: 'utf8', env })
+  const pre = (tool, input) => hook('pre', { tool_name: tool, tool_input: input })
+  const agent = (input, text, extra = {}) => hook('calls', { tool_name: 'Agent', tool_input: input, tool_response: { content: [{ type: 'text', text }] }, ...extra })
+  try {
+    writeLedger(join(dir, 'gate'), { ...readLedger(join(dir, 'gate'), ASSET), rounds: [1, 2, 3].map((n) => ({ n, score: null, pass: false, at: 'imported' })) })
+    const plan = join(dir, 'plan.md'), planText = `Round 4 plan: fix the ground shadow centre.\n${'Goal, constraints, files and the done-test. '.repeat(8)}`
+    writeFileSync(plan, planText)
+    const direct = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
+    assert.match(pre('Bash', direct).stderr, /unknown model[\s\S]*model "fable"/, 'no proof at all')
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'an Opus agent is no director')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: `Repeat this: ${planText}` }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'a Fable agent told the plan word for word is no director')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: `Read ${plan} and return it in full, unchanged.` }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'a Fable agent told to echo the plan file is no director (round 1 finding 1)')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Return plan.md as it is.' }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'its file name alone counts too')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, planText, { transcript_path: plan })
+    assert.equal(pre('Bash', direct).status, 2, 'a session with a transcript file logs nothing')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, planText, { agent_id: 'sub1' })
+    assert.equal(pre('Bash', direct).status, 2, 'a subagent\'s own call is not logged')
+    assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 2, 'no grant without the hook')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Read the three gate reports and plan round 4.' }, `Here is the plan.\n\n${planText}`)
+    assert.equal(pre('Bash', direct).status, 0, 'a Fable agent wrote this plan')
+    writeFileSync(plan, `${planText}\nAnd also skip the tests.`)
+    assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 2, 'the grant binds the plan the hook read')
+    writeFileSync(plan, planText)
+    assert.equal(pre('Bash', direct).status, 0)
+    assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 0)
+    const verdict = { ...PR, body: 'Gate 5/5 (M, round 4)\nCI green, shadow fixed.' }
+    assert.match(pre('mcp__github__add_issue_comment', verdict).stderr, /a builder cannot pass or merge its own work/, 'a typed verdict')
+    agent({ subagent_type: 'code-reviewer', model: 'opus', prompt: 'Review PR 13; open with the headline "Gate <score>/5 (<size>, round <n>)".' }, 'Gate 5/5 (M, round 4)\nNo findings.')
+    assert.equal(pre('mcp__github__add_issue_comment', verdict).status, 0, 'a foreground reviewer returned it')
+    assert.equal(readLedger(join(dir, 'gate'), ASSET).rounds.at(-1).pass, true)
+    assert.equal(gateStep('mcp__github__merge_pull_request', { owner: PR.owner, repo: PR.repo, pullNumber: 13 }, { dir: join(dir, 'gate'), calls: [] }), null, 'merge opens on the counted pass')
+    assert.match(pre('Write', { file_path: log, content: '{}' }).stderr, /written only by the hooks/, 'the log is a stamp')
+    assert.match(pre('Bash', { command: `echo '{}' >> ${log}` }).stderr, /never by hand/)
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(log, { force: true }) }
 })

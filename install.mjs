@@ -223,7 +223,7 @@ for (const [event, matcher, mode] of teamHooks) settings.hooks[event].push({ mat
 // Rule guard (global/rule-guard.mjs): CLAUDE.md rules that were text only (no PR mails, short replies, one Artifact, conventional commits, no WebFetch in the cloud, stop notes, the repeats of docs/research/2026-10-27-repeats.md); one entry each, replaced on every install.
 const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre-safety' ? { onFailure: 'block' } : {}) }) // #885; #876: the form half has none, so a slow form check never stops a call
 const RULE_PRE = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills'
-for (const [event, matcher, mode] of [['PreToolUse', RULE_PRE, 'pre-safety'], ['PreToolUse', RULE_PRE, 'pre-form'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop']]) {
+for (const [event, matcher, mode] of [['PreToolUse', RULE_PRE, 'pre-safety'], ['PreToolUse', RULE_PRE, 'pre-form'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop'], ['PostToolUse', 'Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget', 'calls']]) {
   if (mode !== 'pre-form') settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('rule-guard.mjs')) // once per event: the two PreToolUse entries sit side by side
   settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [rule(mode)] })
 }
