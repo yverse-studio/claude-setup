@@ -1901,8 +1901,8 @@ export const responseText = (r) => typeof r === 'string' ? r
   : Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : '')).join('\n')
     : Array.isArray(r?.content) ? responseText(r.content) : typeof r?.content === 'string' ? r.content : typeof r?.result === 'string' ? r.result : r == null ? '' : JSON.stringify(r)
 export function logCall(payload = {}) {
-  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId } = payload ?? {}
-  if (!session || agentId || !LOGGED.test(name)) return false // a subagent's own calls are not the session's
+  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId, transcript_path: tp } = payload ?? {}
+  if (!session || agentId || !LOGGED.test(name) || (tp && existsSync(tp))) return false // a subagent's own calls are not the session's; a session with a transcript needs no log
   const kept = /^(Agent|Task)$/.test(name) ? { subagent_type: String(input?.subagent_type ?? ''), model: String(input?.model ?? ''), prompt: String(input?.prompt ?? '') } : {}
   appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
   return true
@@ -1922,7 +1922,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const seen = () => (t ? toolCalls(t) : loggedCalls(session)) // no transcript (cloud): the calls this hook logged
+    const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
     const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {

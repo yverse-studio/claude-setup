@@ -112,10 +112,11 @@ export function reviewerProof(body, calls = []) {
   const lead = (t) => norm(leadLine(t))
   return !!line && calls.some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && (lead(c.result) === line || (c.report && lead(c.report) === line)) && !norm(c.input?.prompt ?? '').includes(line))
 }
-// Cloud director (model unknown): the whole plan came out of this session's Agent call on Fable, whose prompt lacked the plan's first line.
-export function directorProof(plan, calls = []) {
-  const text = norm(plan), line = norm(leadLine(plan))
-  return text.length >= 200 && calls.some((c) => /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(c.input?.model ?? '')) && norm(c.result ?? '').includes(text) && !norm(c.input?.prompt ?? '').includes(line))
+// Cloud director (model unknown): the whole plan came out of this session's Agent call on Fable, whose prompt held neither the plan's first
+// line nor the --plan path or file name (a Fable told to echo the file is no director; gate.md, Rounds item 2 names the rest as a Limit).
+export function directorProof(plan, calls = [], file = '') {
+  const text = norm(plan), line = norm(leadLine(plan)), names = [file, basename(String(file))].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2)
+  return text.length >= 200 && calls.some((c) => { const p = String(c.input?.prompt ?? ''); return /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(c.input?.model ?? '')) && norm(c.result ?? '').includes(text) && !norm(p).includes(line) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
 }
 export function authorProblem(body, ctx = {}) {
   if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
@@ -149,7 +150,7 @@ export function roundProblem(l, round) {
   if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
   if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
   if (round <= FREE_ROUNDS) return null
-  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
+  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
   if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
@@ -461,7 +462,8 @@ function bashProblem(cmd, dir, ctx) {
       if (list.length !== 1 || /\$\(|`/.test(cmd)) return `gate ledger: "${verb}" runs as the only command of the call, without substitution, so its proof can be read (gate.md, Rounds).`
       const ref = s.args[s.args.indexOf('--ref') + 1]
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
-      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(read(grantKey(bodyOf(verb, s.args.slice(at + 1)) ?? '')), ctx.calls ?? []))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt did not contain its first line.'}`
+      const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
+      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt named neither the plan file nor its first line.'}`
       if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
       if (verb === 'waive' && !(ctx.humanAfter?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
       if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
@@ -471,7 +473,7 @@ function bashProblem(cmd, dir, ctx) {
         const why = authorProblem(body, ctx)
         if (why) return why
       }
-      if (verb === 'direct') body = read(grantKey(bodyOf(verb, s.args.slice(at + 1)) ?? '')) // the grant binds the plan the check read
+      if (verb === 'direct') body = plan // the grant binds the plan the check read
       if (!ctx.dry && GRANTED.includes(verb)) issueGrant(dir, verb, s.args[at + 2], grantRef(verb, s.args, ref), Date.now(), BODIED.includes(verb) ? body : null)
       continue
     }
