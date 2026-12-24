@@ -95,6 +95,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 ## 3. Assets and characters
 
 - **Figure motion and NPC behaviour:** before a walk, idle, turn or crowd-motion slice read [`refs/gamedev-craft/character-animation`](refs/gamedev-craft/character-animation/SKILL.md) (gait from distance over stride, planted feet, foot-slide tests); before NPC decisions, gaze or walking routes read [`refs/gamedev-skills/game-ai`](refs/gamedev-skills/game-ai/SKILL.md).
+- **A slice that moves** (before it asks for the gate): [`refs/critic-loop.md`](refs/critic-loop.md), a fresh critic compares a clip at a fixed spot with a real clip, one fix at a time, at most 8 builder rounds that are not gate rounds.
 - **A world that reacts** (NPC reaction ladder, scenario points, sound from sources, secondary motion, cheap wet streets, what to skip on the web): [`refs/living-world.md`](refs/living-world.md); crowd tiers in [`refs/crowds-and-lod.md`](refs/crowds-and-lod.md).
 - **No file without a manifest row.** `node scripts/check-assets.mjs assets/manifest.json`
   fails on a file with no row, a row with no file, or a licence that forbids a paid game
