@@ -147,17 +147,21 @@ export function cast() {
 }
 
 let film = null
+/** Which way the camera looks at him: from the player's side of him, or square to that. */
+function direction(who, side) {
+  const eye = at(stage().camera), dir = new THREE.Vector3(who.x - eye.x, 0, who.z - eye.z).normalize()
+  return side === 'side' ? dir.set(-dir.z, 0, dir.x) : dir
+}
 /**
  * One picture of one person, whole body with the ground under him, from the side (the game's own lights and materials, a camera of ours that cuts away
  * whatever stands in front). alone: only the people are drawn, on black, for the motion number. Returns the pixels.
  */
-export function shoot(who, { w = 150, h = 240, alone = false, side = 'side' } = {}) {
+export function shoot(who, { w = 150, h = 240, alone = false, side = 'side', from = null } = {}) {
   const { scene, renderer, camera, draw } = stage()
   film ??= { rt: new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace }), cam: new THREE.OrthographicCamera() }
   const { rt, cam } = film, H = 2.3, W = (H * w) / h
   Object.assign(cam, { left: -W / 2, right: W / 2, top: H / 2, bottom: -H / 2, near: 0.01, far: alone ? 1.4 : 30 }); cam.updateProjectionMatrix()
-  const eye = at(camera), dir = new THREE.Vector3(who.x - eye.x, 0, who.z - eye.z).normalize()
-  if (side === 'side') dir.set(-dir.z, 0, dir.x)
+  const dir = from ?? direction(who, side)
   cam.position.set(who.x, who.y + 1.0, who.z).addScaledVector(dir, -0.7).setY(who.y + 1.2); cam.up.set(0, 1, 0); // from a little above: the ground then covers what has sunk into it
   cam.lookAt(who.x, who.y + 1.0, who.z); cam.updateMatrixWorld(true)
   const off = []
@@ -175,10 +179,15 @@ export function shoot(who, { w = 150, h = 240, alone = false, side = 'side' } = 
 const reel = new Map()
 /** Films a person for the sheet: call it once per moment. */
 export function clip(who, side = 'side') { const w = 150, h = 240; if (!reel.has(who.id)) reel.set(who.id, []); reel.get(who.id).push(shoot(who, { w, h, side })) }
+/** A picture of him alone, always from the direction of his first one: a player who turns must not make a statue look alive. */
+export function still(who) {
+  const all = (globalThis.__people.alone ??= new Map())
+  if (!all.has(who.id)) all.set(who.id, { from: direction(who, 'side'), shots: [] })
+  const { from, shots } = all.get(who.id); shots.push(shoot(who, { w: 100, h: 160, alone: true, from }))
+}
 /** How much of him changed between two pictures of him alone (0 to 1 of his outline), placed where he stands each time. */
-export function still(who) { const b = shoot(who, { w: 100, h: 160, alone: true }); (globalThis.__people.alone ??= new Map()).set(who.id, [...(globalThis.__people.alone.get(who.id) ?? []), b]) }
 export function change(id) {
-  const all = globalThis.__people.alone?.get(id) ?? []; let most = null
+  const all = globalThis.__people.alone?.get(id)?.shots ?? []; let most = null
   for (let k = 1; k < all.length; k++) {
     let body = 0, diff = 0; const a = all[0], b = all[k]
     for (let i = 0; i < a.length; i += 4) { const la = a[i] + a[i + 1] + a[i + 2], lb = b[i] + b[i + 1] + b[i + 2]; if (la > 12 || lb > 12) { body++; if (Math.abs(la - lb) > 45) diff++ } }

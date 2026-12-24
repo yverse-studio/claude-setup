@@ -43,16 +43,18 @@ function pose() {
   for (const [i, o] of [talker, ...others].entries()) { const w = fault === 'frozen' ? 0.01 : 0.4; o.B.spine.rotation.z = w * Math.sin(t * 1.3 + i); o.B.spine.rotation.x = w * Math.sin(t * 0.9 + i); if (i) o.B.head.rotation.y = fault === 'frozen' ? 0 : Math.sin(t + i) }
 }
 const draw = () => { pose(); renderer.render(scene, cam) }
+// ?orbit: the player walks round the street, which must not make a statue look alive
+if (new URLSearchParams(location.search).has('orbit')) { const stand = pose; pose = () => { cam.position.set(5 * Math.sin(t * 0.5), 1.6, 5 * Math.cos(t * 0.5)); cam.lookAt(0, 1.2, 0); stand() } }
 window.advanceTime = (ms) => { t += ms / 1000; draw() }; window.render_game_to_text = () => JSON.stringify({ mode: 'playing', talker: { x: 1.5, z: 2.5 } }); draw(); window.__gameReady = true
 </script>`
 
-async function look(fault) {
+async function look(fault, more = '') {
   const out = mkdtempSync(join(tmpdir(), 'people-')), game = join(out, 'game.mjs')
   writeFileSync(game, "export const talkers = (s) => [{ ...s.talker, says: 'Taxi?' }]\n")
   const srv = createServer((q, r) => { const f = join(three, q.url.slice(1).split('?')[0]); if (q.url.startsWith('/three.') && existsSync(f)) { r.writeHead(200, { 'content-type': 'text/javascript' }); r.end(readFileSync(f)) } else { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page) } })
   await new Promise((ok) => srv.listen(0, ok))
   try {
-    const { code, text } = await new Promise((ok) => execFile('node', [script, `http://localhost:${srv.address().port}/`, '--query', `fault=${fault}`, '--seconds', '10', '--game', game, '--out', out], (e, so, se) => ok({ code: e?.code ?? 0, text: so + se })))
+    const { code, text } = await new Promise((ok) => execFile('node', [script, `http://localhost:${srv.address().port}/`, '--query', `fault=${fault}${more}`, '--seconds', '10', '--game', game, '--out', out], (e, so, se) => ok({ code: e?.code ?? 0, text: so + se })))
     assert.notEqual(code, 2, text)
     assert.ok(readFileSync(join(out, 'people.jpg')).length > 5000, 'the sheet is a picture')
     return { code, kinds: [...new Set(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')).faults.map((f) => f.fault))], text }
@@ -60,3 +62,5 @@ async function look(fault) {
 }
 test('a good street has no fault', async () => { const r = await look('none'); assert.deepEqual(r.kinds, [], r.text); assert.equal(r.code, 0) })
 for (const fault of ['feet', 'gaze', 'gait', 'wall', 'frozen']) test(`the planted fault is found, and only that one: ${fault}`, async () => { const r = await look(fault); assert.deepEqual(r.kinds, [fault], r.text); assert.equal(r.code, 1) })
+test('statues stay statues while the player walks round them', async () => { const r = await look('frozen', '&orbit=1'); assert.deepEqual(r.kinds, ['frozen'], r.text); assert.equal(r.code, 1) })
+test('living people stay living while the player walks round them', async () => { const r = await look('none', '&orbit=1'); assert.deepEqual(r.kinds, [], r.text); assert.equal(r.code, 0) })
