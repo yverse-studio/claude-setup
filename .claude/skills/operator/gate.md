@@ -259,7 +259,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   `Gate <score>/5 (<size>, round <n>)`, plus `[important]` for auth, payments, data or launch.
   1. **Rounds 1 to 3** (pictures, looks and code only) run at the score rule: pass at 4.5, at 4.8 when the PR is important (5/5 for the pass/fail checks).
   2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7); with no Director yet, the coordinator starts one Fable thread, which stays the Director. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
-     from a Fable session; in the cloud, #1023, the plan is a foreground Fable `Agent`'s whole output) and the builders follow its plan. A round 4 without it is refused.
+     from a Fable session; with no model known, a Fable `Agent`'s whole plan, #1023) and the builders follow its plan. A round 4 without it is refused.
      The Director plans round 4 and then judges through fresh subagents (item 7), so no verdict is its own pass. A new Director's brief is `Role: Reviewer · Kit: <the project's kit> · Size: S` (a Designer on a kit that has one is also allowed) with the Fable `Model:` (`docs/TEAMS.md`, Roster and Models line), plus
      `Round: 4` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
      numbers, and what to stop doing.
