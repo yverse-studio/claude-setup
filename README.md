@@ -121,7 +121,7 @@ threads research with WebSearch.
 - `node scripts/check.mjs` validates everything; CI runs it plus a full install into a
   throwaway home directory.
 
-Research notes and sources behind these choices: [docs/RESEARCH.md](docs/RESEARCH.md).
+Research notes and sources behind these choices: `history/docs/RESEARCH.md` (project files).
 The roadmap every new project follows: [docs/WORKFLOW.md](docs/WORKFLOW.md). The practice runs
 before the first real one: [docs/TEST-PROJECTS.md](docs/TEST-PROJECTS.md).
 

@@ -8,7 +8,7 @@ description: "Make a short video or ad like a small studio: Producer, Writer, Di
 yskills, 2026-10-17: videos and ads are made "like a professional studio, everyone with their own
 tasks and skills". Seven roles, one pipeline, one gate. Free, licence-clean tools first; anything
 paid waits for yskills' card (CLAUDE.md, ask rule). Checked 2026-10-17; sources in
-`docs/research/2026-10-17-video-studio.md` (`claude-setup/docs/research/2026-10-17-video-studio.md`).
+[`docs/research/2026-10-17-video-studio.md`](https://github.com/yverse-studio/claude-setup/blob/6425dbf/docs/research/2026-10-17-video-studio.md).
 
 Before anything else, every role reads [`learnings.md`](learnings.md): what earlier videos got
 wrong and how they were fixed.
@@ -48,7 +48,7 @@ pay 10k dollars for that?"):
 
 **Miso look REJECTED (yskills, 2026-10-24: "looks shit"; final taste call).** The cream cat, mint scarf and flat toon world never come back as a style. Only the pipeline below is kept (script, voice, word times, frames, encode); a new video gets a new look from the Designer's art direction and yskills' reference clips.
 
-The test build behind this pipeline copied a viral TikTok explainer's format (recurring character, word-by-word captions on the beat); its look is rejected (above). [`templates/explainer/`](templates/explainer/README.md): `script.json` (title, scenes with `visual` and `text`) → `build.py` (Piper voice, word times from faster-whisper) → `render.mjs` (Playwright frames + ffmpeg) → 1080x1920 `video.mp4`, no video model, ~35 s to render 18 s. The test build's mascot and visuals (`mascot.js`, `visuals.js`, `sky.json`) are the rejected look: replace them per the new art direction, keep the code structure. Free and local; background music is optional (`music.*` in the out folder, licence in `sound.md`). It still goes through the pipeline's script, board and Critic steps before anything is posted. Style source and the other 28 videos: `docs/research/2026-10-24-video-batch.md`.
+The test build behind this pipeline copied a viral TikTok explainer's format (recurring character, word-by-word captions on the beat); its look is rejected (above). [`templates/explainer/`](templates/explainer/README.md): `script.json` (title, scenes with `visual` and `text`) → `build.py` (Piper voice, word times from faster-whisper) → `render.mjs` (Playwright frames + ffmpeg) → 1080x1920 `video.mp4`, no video model, ~35 s to render 18 s. The test build's mascot and visuals (`mascot.js`, `visuals.js`, `sky.json`) are the rejected look: replace them per the new art direction, keep the code structure. Free and local; background music is optional (`music.*` in the out folder, licence in `sound.md`). It still goes through the pipeline's script, board and Critic steps before anything is posted. Style source and the other 28 videos: [`docs/research/2026-10-24-video-batch.md`](https://github.com/yverse-studio/claude-setup/blob/6425dbf/docs/research/2026-10-24-video-batch.md).
 
 ## Roles
 

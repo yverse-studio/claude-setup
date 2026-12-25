@@ -37,7 +37,7 @@ owner's taste calls (body, look, who is in the cast) are asked before it, never 
 |---|---|---|---|
 | 0 Concept | goal and content line in memory and `TASTE.md` | none | |
 | 1 Cast | `cast-und-routen.md`: name, age, archetype, role, routes, relations | no body type, height, measurements, hair or eye colour as numbers, no voice and never-list in one place | looks were argued per round |
-| 2 Look | per-character outfit files and face specs came after the first models; bases were decided on 11-11 and 11-12, months of rounds in | body before outfit was not written down; one character passed three gates on a body nobody had approved; ten rounds on one garment; the "missing pieces" list grew while building | most of the 19 rows in `LESSONS-2026-11-12.md` |
+| 2 Look | per-character outfit files and face specs came after the first models; bases were decided on 11-11 and 11-12, months of rounds in | body before outfit was not written down; one character passed three gates on a body nobody had approved; ten rounds on one garment; the "missing pieces" list grew while building | most of the 19 rows in `history/docs/LESSONS-2026-11-12.md` |
 | 3 World | stock room photos, a story index, 49 sets listed late | room list was derived per chapter, not locked up front | sets rebuilt per chapter |
 | 4 Season | 13-chapter list, ladder, 169 flags | flags and sets per chapter exist; look and outfit needs per chapter did not feed the asset list | late FEHLT list |
 | 5 Pilot | `KAPITEL-PLAN-c01-v3.md` with a plan gate | good, but it was written after builds had started | re-plan |
