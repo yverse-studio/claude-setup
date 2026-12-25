@@ -52,12 +52,13 @@ read 2026-10-26):
   (it can't be narrowed by argument), so the classifier and the autoMode workflow list decide.
   `scripts/guards.test.mjs` checks that no ask-first command matches an allow rule, and that the
   deletes are allowed.
-- **deny**: secrets files (`**/` reaches only the start folder and added ones, `//**/` the whole disk),
+- **deny**: secrets files (`**/` reaches only the start folder and added ones, so `*.pem` and `*.key` are covered only there; the
+  `//**/` twins of the `.env*` and `.dev.vars` rules reach the whole disk),
   `wrangler login`, force-push or delete of `main`/`master`, and local
   deploy commands (deploys go only through Workers Builds: a deny answers at once, an ask would stall).
   Since #1032 also a merge past the counter (`gate.md`, Rounds), edits of the installed guards, rule pages
-  and plugins, the files only our own programs write, `find` over a drive or the home folder, and skill
-  cards. Each of these has a row in `scripts/deny-rules.test.mjs`: what it stops, and the near miss that passes.
+  and plugins, the role, start and model marks of a session, the verdict files of assets, `find` over a drive or the home folder,
+  and skill cards. Each of these has a row in `scripts/deny-rules.test.mjs`: what it stops, and the near miss that passes.
 - **autoMode**: read from user settings only (never from a repo's `.claude/settings.json`). It keeps
   `"$defaults"` in every list (without it the built-in blocks vanish) and adds the org, our domains,
   the standing approval, and allow lines for the gated merge, setup-repo edits on a branch, routine
@@ -70,15 +71,20 @@ Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/setting
 in the running session at once, so user settings are read there (the settings page says they are
 not; the test wins).
 
-What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; the table per place is in #1032). It stops a mistake, not intent:
+What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; #1032 gets the table per place, cloud and laptop). It stops a mistake, not intent:
 
 - **A command rule** also holds after `cd … &&`, in a pipe, a loop and `$(…)`, and behind `timeout`, `VAR=x` or a full
-  path. It misses `bash -c "…"`, a script file and an option before the subcommand (`gh pr -R o/r merge`).
+  path. It misses `bash -c "…"`, `eval "…"`, a script file, an option before the subcommand (`gh pr -R o/r merge`,
+  `gh api -X POST graphql`), and a GraphQL text from a file or from a here-doc over several lines.
+- **A `Read(…)` rule** also holds for `cat`, `head`, `sed`, `awk`, `cp`, `grep <file>` and `<`. It misses `grep -r` over the folder,
+  `. file` and `source`, `node`, `bash -c`, and every file command inside `$(…)` (`echo "$(cat .env)"` prints the secret).
 - **An `Edit(…)` rule** also holds for `>`, `tee`, `cp`, `mv`, `rm`, `sed -i`, `touch` and `mkdir`. It misses `git`, `tar`, `ln`,
-  `install`, `dd`, `truncate`, `perl` and `node`, every file command inside `$(…)`, and `> $HOME/…`.
+  `install`, `dd`, `truncate`, `perl`, `node` and `bash -c`, every file command inside `$(…)`, and `> $HOME/…`.
 - **`$HOME`** in a command becomes the real folder before the match when Claude Code's own process has `HOME` set, as in the
   cloud. So a rule there names the folder (`find /root *`).
-- **A text that only quotes a banned route** (`gh api … -f body="…"`) is refused too: put it in a file, `-F body=@<file>`.
+- **A harmless line is refused too** when `/merge` stands anywhere after `pulls/`: in a text (`gh api … -f body="see docs/merge.md"`:
+  put it in a file, `-F body=@<file>`) or behind a pipe (`gh api …/pulls/5/files | grep /merge`: with a pipe the whole line is matched
+  as well, so run the two parts as two calls).
 - **Undo:** a PR, and on the laptop also by hand, because `install.mjs` only adds deny rules.
 
 ## Layer 3: Claude's own safety check

@@ -274,7 +274,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `node ~/.claude/claude-setup/gate-rounds.mjs merge <owner/repo#n> [--squash|--merge|--rebase] [--auto] [--delete-branch]`;
      a verdict is the comment tool or `gate-rounds.mjs post <owner/repo#n> --body-file <f>`; a named asset without a PR (a plan, a video, an
      image set), or a round of one that the hook missed, is counted by `gate-rounds.mjs record <name> --body-file <f>` (rounds in order, no hand edit, #491), run by any gate role and never for a PR asset.
-     Every other way to merge is denied (`docs/permissions.md`); a `gh` comment is never refused and never counted, so it can never lead to a merge.
+     The usual other ways to merge are denied (what slips past: `docs/permissions.md`); a `gh` comment is never refused and never counted, so it can never lead to a merge.
   6. **Counting:** rounds go up by one per asset and never start over; a fresh thread goes on from the ledger, a brief that [guard: hook global/gate-rounds.mjs]
      names a gate round carries `Round: <n>` and `Asset: <name>`. An asset that
      ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. A defect that fails the same check twice still gets a diagnosis before the next fix
@@ -286,7 +286,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   Round 2 of that review (tests `finding 1` to `finding 4`): a path is compared with its `..`, `./` and `//` collapsed; a `record` grant carries the sha256 of the body the
   hook read and the CLI counts only that text; find, awk, `git -c`, a sed script and any redirect no longer pass as a plain read of the counter file; init, direct, card,
   picture, waive, record, post and merge run only from the installed copy, and the hook checks a merge's pass itself; `HOME=` on a counter call is refused like `CLAUDE_SETUP_*`; MultiEdit and NotebookEdit are refused on the ledger.
-  Still open (follow-up): symlinked parents, `cd` plus a relative name, other merge doors (`gh api .../merges`, graphql, xargs), a reviewer proof that names no asset; the real lock for a builder with a gh token is a server-side required check.
+  Still open (follow-up): symlinked parents, `cd` plus a relative name, a few merge spellings, a reviewer proof that names no asset; the real lock for a builder with a gh token is a server-side required check.
   Limits, said plainly: the ledger lives in the project's shared folder (one project's threads share it); a session without
   hooks (the project chat) cannot be stopped itself, but every thread it starts checks its brief. `CLAUDE_SETUP_RULE_GUARD=off` is the one off switch; nobody sets it. It stops careless and honest-mistake
   releases, not an agent that writes its own script around the hook (shell writes other than the literal ledger path are not stopped); a new PR for the same work is a new asset and starts at round 1; the hook does not know who posts a verdict (rounds 1 to 3 are free, so a poster can claim a pass); a PR merged by

@@ -1,5 +1,6 @@
 // #1032: the simple bans are deny rules, not hook code. One row per rule: the rule, calls it must stop, near misses that no deny rule may stop.
-// Claude Code splits compound commands before it matches, so each row is one command. What a rule stops live, per place, stands in issue #1032.
+// Each row is one command: Claude Code splits a compound line before it matches (with a pipe it also matches the whole line).
+// What a rule stops live, and what slips past, stands in docs/permissions.md; the table per place in issue #1032.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

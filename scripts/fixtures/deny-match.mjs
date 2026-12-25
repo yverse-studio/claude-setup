@@ -1,5 +1,6 @@
 // Claude Code's permission rule matching, reduced to what our deny rules use (code.claude.com/docs/en/permissions, read 2026-12-25).
 // matches(rule, tool, value): value is one command (Claude Code splits a compound line itself) or the absolute path a file tool gets.
+// Not modelled: a here-doc (Claude Code misses a banned text in one over several lines, this says it matches) and a pipe (it also matches the whole line).
 export const HOME = '/home/u', CWD = '/work/repo'
 const literal = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
 const glob = (s, star) => s.split('*').map(literal).join(star)
