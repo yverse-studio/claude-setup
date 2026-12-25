@@ -71,20 +71,30 @@ Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/setting
 in the running session at once, so user settings are read there (the settings page says they are
 not; the test wins).
 
-What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; #1032 gets the table per place, cloud and laptop). It stops a mistake, not intent:
+What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; #1032 gets the table per place, cloud and laptop). It stops the plain
+way to type a mistake. It is no lock: another spelling can get past it, and then only the hooks and Layer 3 look at the call. The lists
+below are examples, not the full set. All tried lines: project files, `claude-setup/research/2026-12-25-deny-rules-probe/results.md`.
 
-- **A command rule** also holds after `cd … &&`, in a pipe, a loop and `$(…)`, and behind `timeout`, `VAR=x` or a full
-  path. It misses `bash -c "…"`, `eval "…"`, a script file, an option before the subcommand (`gh pr -R o/r merge`,
-  `gh api -X POST graphql`), and a GraphQL text from a file or from a here-doc over several lines.
-- **A `Read(…)` rule** also holds for `cat`, `head`, `sed`, `awk`, `cp`, `grep <file>` and `<`. It misses `grep -r` over the folder,
-  `. file` and `source`, `node`, `bash -c`, and every file command inside `$(…)` (`echo "$(cat .env)"` prints the secret).
-- **An `Edit(…)` rule** also holds for `>`, `tee`, `cp`, `mv`, `rm`, `sed -i`, `touch` and `mkdir`. It misses `git`, `tar`, `ln`,
-  `install`, `dd`, `truncate`, `perl`, `node` and `bash -c`, every file command inside `$(…)`, and `> $HOME/…`.
-- **`$HOME`** in a command becomes the real folder before the match when Claude Code's own process has `HOME` set, as in the
-  cloud. So a rule there names the folder (`find /root *`).
+- **A command rule** matches the text of one command. It also holds after `cd … &&`, in a pipe, a loop, `{ … }` and `$(…)`, and behind
+  `sudo`, `timeout`, `VAR=x` or a full path. It misses for example `bash -c "…"`, `eval "…"`, a script file, an option before the
+  subcommand (`gh pr -R o/r merge`, `gh api -X POST graphql`), a GraphQL text from a file, a pipe or a here-doc, and `curl` on
+  `/merges` or with a GraphQL text.
+- **A file rule** (`Read(…)`, `Edit(…)`) holds for the file tools. In Bash it holds only where the full file name stands in the line, as
+  the argument of a command Claude Code knows or after a plain `<` or `>`: `cat .env`, `grep x .env`, `rm <folder>/a.json`. Known are
+  for example `cat`, `head`, `tail`, `sed`, `awk`, `grep`, `cp`, `mv`, `rm`, `tee`, `touch` and `mkdir`. It misses for example:
+  - a name that the shell fills in: `cat .env*`, `rm <folder>/*.json`, `for f in .env; do cat $f; done`, `> $HOME/…`;
+  - a whole folder: `grep -r x .`, `cp -r . <elsewhere>`; and where the rule names files (`gate/*.json`) and not the tree (`docs/**`),
+    also `rm -rf <folder>`, `mv <folder> …` and `cp -r x/. <folder>`;
+  - a command it does not know: `less`, `more`, `. .env`, `source`, `find … -exec` and `-delete`, `git`, `tar`, `ln`, `install`, `dd`,
+    `truncate`, `curl -o`, `perl`, `python3`, `node`, `bash -c`;
+  - a known command behind `sudo`, in `$(…)` or in `{ … }`, and `cat` with its full path (`/bin/cat .env`);
+  - a redirect after a block or a here-doc: `done < .env`, `{ …; } > file`, `cat <<E > file` (`cat > file <<E` is stopped).
+- **The `find` rules** miss for example `find /*`, `find //`, `find . /`, `find -L /`, `cd / && find .` and a slash after the home folder
+  (`find /root/`, `find $HOME/`). `$HOME` has two rules, because `find $HOME *` does not match where the home folder lies in the start
+  folder or an added one; there only the rule with the real folder does (`find /root *`).
 - **A harmless line is refused too** when `/merge` stands anywhere after `pulls/`: in a text (`gh api … -f body="see docs/merge.md"`:
   put it in a file, `-F body=@<file>`) or behind a pipe (`gh api …/pulls/5/files | grep /merge`: with a pipe the whole line is matched
-  as well, so run the two parts as two calls).
+  as well, so save the output to a file and filter that in the next call).
 - **Undo:** a PR, and on the laptop also by hand, because `install.mjs` only adds deny rules.
 
 ## Layer 3: Claude's own safety check

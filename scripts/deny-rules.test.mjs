@@ -66,7 +66,7 @@ const RULES = [
   ...bash('find C:/ *', ['find C:/ -name x'], ['find C:/Studio/_claude -maxdepth 2']), // path-lint: fixture
   ...bash('find ~ *', ['find ~', 'find ~ -name x'], ['find ~/repos -name x']),
   ...bash('find ~/ *', ['find ~/', 'find ~/ -name x'], ['find ~/repos/x -name y']),
-  // Claude Code drops the quotes and, where its own process has HOME set, puts the real folder in for $HOME before it matches: so $HOME for the laptop, /root for the cloud.
+  // Claude Code drops the quotes and also matches $HOME as the real folder. Where that folder lies in the start folder or an added one, only the real name matches; /root is the cloud's.
   ...bash('find $HOME *', ['find $HOME -name x'], ['find $HOME/repos -name x', 'find "$HOME/repos" -name x']),
   ...bash('find /root *', ['find /root -name x'], ['find /root/repos -name x']),
 
