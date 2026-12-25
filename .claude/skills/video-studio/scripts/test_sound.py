@@ -4,6 +4,7 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -231,23 +232,88 @@ class Library(unittest.TestCase):
         self.assertIn("sound_library.py is missing", str(err.exception))
 
 
-REAL_LIBRARY = Path(os.environ.get("VIDEO_STUDIO_WITH_LIBRARY", "/nonexistent"))  # a video-studio folder with the sound library
+class LibraryPlace(unittest.TestCase):
+    """The audio is not in the repo (#884): own folder first, then the studio root, then the manifest-only skill folder."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.own, self.studio = self.root / "own", self.root / "studio"
+        self.lib = self.studio / "lib/sounds/video-studio"
+        for d in (self.own, self.lib):
+            d.mkdir(parents=True)
+            (d / "manifest.json").write_text('{"entries": []}')
+
+    def place(self, **env):
+        with mock.patch.dict(os.environ, {k: str(v) for k, v in env.items()}):
+            for k in {"VIDEO_STUDIO_SOUND", "STUDIO_ROOT"} - set(env):
+                os.environ.pop(k, None)
+            return sound.default_library()
+
+    def test_order(self):
+        self.assertEqual(self.place(VIDEO_STUDIO_SOUND=self.own, STUDIO_ROOT=self.studio), self.own)
+        self.assertEqual(self.place(STUDIO_ROOT=self.studio), self.lib)
+        self.assertEqual(self.place(), sound.SKILL_SOUND_DIR)
+
+    def test_a_folder_without_a_manifest_is_skipped(self):
+        (self.own / "manifest.json").unlink()
+        self.assertEqual(self.place(VIDEO_STUDIO_SOUND=self.own, STUDIO_ROOT=self.studio), self.lib)
+
+    def test_mix_reads_the_studio_library_by_default(self):
+        env = {**os.environ, "STUDIO_ROOT": str(self.studio)}
+        env.pop("VIDEO_STUDIO_SOUND", None)
+        out = subprocess.run([sys.executable, "-c", "import sound; print(sound.DEFAULT_SFX_DIR)"], cwd=Path(__file__).parent, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), str(self.lib))
+
+    def test_the_folder_is_the_one_of_the_path_table(self):
+        table = next((p / "config/paths.json" for p in Path(__file__).resolve().parents if (p / "config/paths.json").is_file()), None)
+        self.assertEqual(json.loads(table.read_text(encoding="utf-8"))["names"]["sounds_video"], sound.STUDIO_SOUND)
+
+    def test_the_stop_message_names_the_skipped_folder_and_the_manifest_step(self):
+        (self.lib / "manifest.json").unlink()
+        with mock.patch.dict(os.environ, {"STUDIO_ROOT": str(self.studio)}):
+            os.environ.pop("VIDEO_STUDIO_SOUND", None)
+            text = sound.missing_audio("x.wav")
+        self.assertIn(f"{self.lib} was skipped: no manifest.json there", text)
+        self.assertIn(f"copy {sound.SKILL_SOUND_DIR / 'manifest.json'}", text)
+
+    def test_the_stop_message_says_when_no_variable_is_set(self):
+        with mock.patch.dict(os.environ):
+            for k in ("VIDEO_STUDIO_SOUND", "STUDIO_ROOT"):
+                os.environ.pop(k, None)
+            self.assertIn("Neither STUDIO_ROOT nor VIDEO_STUDIO_SOUND is set", sound.missing_audio("x.wav"))
+
+    def test_mix_stops_before_it_writes_when_the_bed_is_missing(self):
+        a = types.SimpleNamespace(preset="big", music=sound.SKILL_SOUND_DIR / "music/funky/disco-funk-loop.mp3", sfx_dir=self.lib, cues="none.json", video="a.mp4", seed=0, force_music=False, o=str(self.root / "out"))
+        with self.assertRaises(SystemExit) as err:
+            sound.cmd_mix(a)
+        self.assertIn("disco-funk-loop.mp3 is missing: the audio is not in the repo", str(err.exception))
+        self.assertFalse((self.root / "out").exists())
+
+    def test_mix_stops_when_the_audio_is_not_unpacked(self):
+        cues = self.root / "cues.json"
+        cues.write_text('[{"t": 0.5, "sfx": "thud"}]')
+        a = types.SimpleNamespace(preset="big", music=None, sfx_dir=sound.SKILL_SOUND_DIR, cues=str(cues), video="a.mp4", seed=0, force_music=False, o=str(self.root / "out"))
+        with mock.patch.object(sound, "probe", return_value=(3.0, False)), self.assertRaises(SystemExit) as err:
+            sound.cmd_mix(a)
+        self.assertIn("the audio is not in the repo", str(err.exception))
+        self.assertFalse((self.root / "out").exists())
 
 
-@unittest.skipUnless((REAL_LIBRARY / "sound" / "manifest.json").is_file(), "real library copy not set (VIDEO_STUDIO_WITH_LIBRARY)")
 class RealLibrary(unittest.TestCase):
+    """The shipped manifest always; its audio only where the library is unpacked (default_library, never in CI)."""
+
     def test_cues_resolve_through_the_real_manifest(self):
-        with mock.patch.object(sys, "path", [str(REAL_LIBRARY / "scripts")] + sys.path):
-            sys.modules.pop("sound_library", None)
-            lib = REAL_LIBRARY / "sound"
-            picked = sound.pick_from_library([{"t": i, "sfx": c} for i, c in enumerate(["hit", "tick", "hit", "whoosh", "thud", "pop"])], lib, "big", "x.mp4")
-            files = [f for _, f in picked]
-            self.assertTrue(all(f.is_file() for f in files))
-            self.assertTrue(all(a != b for a, b in zip(files, files[1:])))
-            self.assertNotEqual(files[0], files[2])  # two hits, two files
-            with self.assertRaises(ValueError):
-                sound.pick_from_library([{"t": 0, "sfx": "whoosh"}], lib, "real_talk")
-            sys.modules.pop("sound_library", None)
+        lib = sound.default_library()
+        cues = [{"t": i, "sfx": c} for i, c in enumerate(["hit", "tick", "hit", "whoosh", "thud", "pop"])]
+        files = [f for _, f in sound.pick_from_library(cues, sound.SKILL_SOUND_DIR, "big", "x.mp4")]
+        self.assertTrue(all(a != b for a, b in zip(files, files[1:])))
+        self.assertNotEqual(files[0], files[2])  # two hits, two files
+        with self.assertRaises(ValueError):
+            sound.pick_from_library([{"t": 0, "sfx": "whoosh"}], sound.SKILL_SOUND_DIR, "real_talk")
+        if lib != sound.SKILL_SOUND_DIR:
+            self.assertEqual([f for _, f in sound.pick_from_library(cues, lib, "big", "x.mp4") if not f.is_file()], [])
 
 
 class DuckThreshold(unittest.TestCase):

@@ -8,7 +8,7 @@ Owns how a whole product sounds, in any medium: a scene or story game, a web gam
 - **Uses:** Load: media-editing (ffmpeg `loudnorm`, `amix`, `sidechaincompress`). Where the rules live, by medium:
   - Scene and story games (Ren'Py, scene players): [`08-scene-clips-and-sound.md`](../../storyteller/references/08-scene-clips-and-sound.md), Sound for scene games (layers, cycle lengths per phase, ducking, own synthesis first).
   - Web games: [`audio.md`](audio.md) and its template; checked by `game-3d/scripts/audio-check.mjs`.
-  - Videos, ads, films: [`video-studio/roles/sound.md`](../../video-studio/roles/sound.md), [`sound-kit.md`](../../video-studio/sound-kit.md), the CC0 library in `video-studio/sound/`.
+  - Videos, ads, films: [`video-studio/roles/sound.md`](../../video-studio/roles/sound.md), [`sound-kit.md`](../../video-studio/sound-kit.md), the CC0 library ([`sound/README.md`](../../video-studio/sound/README.md) says where the audio lies).
   - Tools: `media-editing` (ffmpeg `loudnorm`, `amix`, `sidechaincompress`), `scripts/sound.py` of the video studio.
 - **Model and handoff:** the brief names both; the rule is [project-manager.md](project-manager.md#model-and-handoff-in-every-brief).
 

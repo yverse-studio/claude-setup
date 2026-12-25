@@ -15,6 +15,7 @@
     "ai_models": "tools/ai/models",
     "hf_home": "tools/ai/models/hf",
     "footage": "lib/footage",
+    "sounds_video": "lib/sounds/video-studio",
     "videos": "projects/videos",
     "blender_exe_file": "tools/BLENDER_EXE.txt",
     "docs": "docs",
