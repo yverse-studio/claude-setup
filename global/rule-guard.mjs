@@ -254,8 +254,8 @@ export function roleOf(prompt, teams) {
   const named = (r) => r.slice(2, r.indexOf(' (')).toLowerCase()
   const row = rows.filter((r) => line.toLowerCase().startsWith(named(r))).sort((x, y) => named(y).length - named(x).length)[0]
   if (!row) return { name: line.split(/[·|,]/)[0].trim(), path: null, row: null }
-  // Only a playbook path of the shape every Roster link has: nothing outside .claude/skills/<skill>/roles/.
-  const link = row.match(/\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
+  // Only a playbook path of the shape every Roster link has: nothing outside <skill home>/<skill>/roles/ (#881).
+  const link = row.match(/\]\(\.\.\/((?:\.claude|mods\/setup-(?:skills|domains))\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
   const cells = row.split('|').map((c) => c.trim())
   const name = cells[1].slice(0, cells[1].indexOf(' ('))
   const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table; its own field, never appended to row (modelCell and wrongModel read row to its end)
@@ -1033,9 +1033,10 @@ export function proposeSkillsBlocked(tool) {
 // It shows the role card was injected and the skills called up to that call, not that the model heeds them or loaded more later (docs/MAP.md).
 // The skills a role must load (#615): the names in the `Load:` and `By kit:` parts of its playbook's `Uses:` line (the brief's Kit picks the kit part),
 // kept to names claude-setup really has: a skill folder, an agent file or a global plugin. The brief's `Skills:` line adds nothing.
+const SKILL_HOMES = ['.claude/skills', 'mods/setup-skills/skills', 'mods/setup-domains/skills'] // #881
 export function wanted(root, playbook, brief) {
   const ls = (d) => { try { return readdirSync(join(root, d)) } catch { return [] } }
-  const known = new Set([...ls('.claude/skills'), ...ls('.claude/agents').map((f) => f.replace(/\.md$/, '')), ...[...read(join(root, 'config', 'plugins.json')).matchAll(/"id":\s*"([\w-]+)@/g)].map((m) => m[1])])
+  const known = new Set([...SKILL_HOMES.flatMap(ls), ...ls('.claude/agents').map((f) => f.replace(/\.md$/, '')), ...[...read(join(root, 'config', 'plugins.json')).matchAll(/"id":\s*"([\w-]+)@/g)].map((m) => m[1])])
   const uses = (playbook.match(/^[ \t>-]*\**Uses:?\**[^\n]*/m)?.[0] ?? '').replace(/\([^()]*\)/g, '')
   const part = (k) => uses.match(new RegExp(`${k}:([^.]*)`))?.[1] ?? ''
   const lines = stampView(brief).replace(/[*_`]/g, '').split('\n'), first = (re) => lines.map((l) => l.match(re)?.[1]).find(Boolean)
@@ -1045,8 +1046,7 @@ export function wanted(root, playbook, brief) {
 }
 
 // A first reply comes after each wanted skill was loaded (a Skill call, or a Read of its file where it cannot load) or skipped with a reason.
-// #810: a Skill call counts only when its result is no error (a project copy set "off" in skillOverrides refuses the bare name);
-// the refusal names the copy a plugin lists (`listed`, from skillStatus), which is the one to call.
+// #810: a Skill call that came back as an error does not count; the refusal names the copy to call (`listed`).
 export function skillsUnloaded(tool, input, names, transcript, listed = {}) {
   if (tool !== 'mcp__hearthbot__post_message' || !names.length) return null
   const calls = toolCalls(transcript).filter((c) => !(c.name === 'Skill' && c.error))
@@ -1064,9 +1064,9 @@ export function skillStatus(names, { root, home = process.env.CLAUDE_SETUP_HOME 
   const plugins = entries.map(([, p]) => p)
   const bases = [join(home, '.claude'), join(cwd, '.claude'), ...plugins].filter(Boolean)
   const found = (n) => bases.some((b) => existsSync(join(b, 'skills', n, 'SKILL.md')) || existsSync(join(b, 'agents', `${n}.md`)) || existsSync(join(b, n, 'skills', n, 'SKILL.md')))
-  const fallback = (n) => [`.claude/skills/${n}/SKILL.md`, `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
+  const fallback = (n) => [...SKILL_HOMES.map((h) => `${h}/${n}/SKILL.md`), `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
   const loaded = names.filter(found)
-  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`); the bare name can be switched off for the project copy.
+  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`).
   const listed = Object.fromEntries(names.map((n) => [n, entries.find(([, p]) => p && existsSync(join(p, 'skills', n, 'SKILL.md')))?.[0]]).filter(([, k]) => k).map(([n, k]) => [n, `${k}:${n}`]))
   return { loaded, listed, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
 }

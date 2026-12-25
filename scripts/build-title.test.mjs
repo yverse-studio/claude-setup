@@ -10,7 +10,7 @@ import { manifest } from './build-check.mjs'
 import { manifest as idManifest } from './build-id.mjs'
 import { writeScaffold, packageJson } from './new-project.mjs'
 
-const WEB = new URL('../.claude/skills/publish/templates/new-game/', import.meta.url)
+const WEB = new URL('../mods/setup-skills/skills/publish/templates/new-game/', import.meta.url)
 const RENPY = new URL('../docs/renpy-template/', import.meta.url)
 
 // The web compare is a classic script (public/build-title.js); read it the way the page does.

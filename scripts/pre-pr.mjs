@@ -28,7 +28,7 @@ export function ciSteps(yml) {
   const tests = lines.find((l) => /^\s*- run: node --test /.test(l))?.replace(/^\s*- run: /, '')
   return {
     check: 'node scripts/check.mjs',
-    floor: `node .claude/skills/publish/templates/new-project/scripts/floor-guard.mjs --base ${base}`,
+    floor: `node mods/setup-skills/skills/publish/templates/new-project/scripts/floor-guard.mjs --base ${base}`,
     body: 'node scripts/pr-lessons-check.mjs <body>',
     tests,
   }
@@ -90,7 +90,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   step('check.mjs', 'node', ['scripts/check.mjs'])
   step('paths-lint (no hard-coded laptop paths)', 'node', ['--test', 'scripts/paths-lint.test.mjs'])
-  step('floor-guard', 'node', ['.claude/skills/publish/templates/new-project/scripts/floor-guard.mjs', '--base', base])
+  step('floor-guard', 'node', ['mods/setup-skills/skills/publish/templates/new-project/scripts/floor-guard.mjs', '--base', base])
   if (body && title === undefined) { results.push(['PR body', false]); console.log('FAIL PR body: pass --title "<PR title>" too; CI checks the title (a fix: PR needs a test, check, guard or lint file in its Lessons: line)') }
   else if (body) step('PR body (Prior art:, Lessons:, fix check)', 'node', ['scripts/pr-lessons-check.mjs', body], { PR_TITLE: title })
   else { results.push(['PR body', null]); console.log('open PR body: not checked here; run again with --body <file> --title "<title>" before the PR opens (Prior art: ... -> copy|adapt|build, because ...; Lessons: <repo path>)') }

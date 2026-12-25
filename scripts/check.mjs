@@ -3,19 +3,18 @@
 // every name is unique, the vendored ECC subset matches config/ecc.json, own skill descriptions
 // are short and say when to use them, own agents cap their turns, and every never/always rule
 // names its guard or is tagged advisory.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { styleErrors } from './styles-check.mjs'
 import { conflictMarker } from './conflict-marker.mjs'
 import { resolveLink } from './link-target.mjs'
-import { PLUGINS, doubledSkills, listedDoubled } from './doubled-skills.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const errors = []
 const json = (p) => { try { return JSON.parse(readFileSync(join(root, p), 'utf8')) } catch (e) { errors.push(`${p}: ${e.message}`); return null } }
 
-for (const p of ['config/ecc.json', 'config/plugins.json', 'global/settings.json', '.claude/settings.json', '.claude/skills/onboard-project/templates/settings.json', '.claude/skills/operator/templates/features.json', '.claude/skills/operator/templates/metrics.json']) json(p)
+for (const p of ['config/ecc.json', 'config/plugins.json', 'global/settings.json', '.claude/settings.json', 'mods/setup-skills/skills/onboard-project/templates/settings.json', '.claude/skills/operator/templates/features.json', '.claude/skills/operator/templates/metrics.json']) json(p)
 
 function frontmatter(file) {
   const m = readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)
@@ -30,6 +29,11 @@ function frontmatter(file) {
 
 const dirs = (p) => (existsSync(join(root, p)) ? readdirSync(join(root, p)).filter((n) => statSync(join(root, p, n)).isDirectory()) : [])
 const mds = (p) => (existsSync(join(root, p)) ? readdirSync(join(root, p)).filter((n) => n.endsWith('.md')) : [])
+// #881: every skill has one home: the vendored ECC subset and the repo-only skills in .claude/skills, our own in mods/<plugin>/skills.
+const SKILL_HOMES = ['.claude/skills', 'mods/setup-skills/skills', 'mods/setup-domains/skills']
+const skillDirs = () => SKILL_HOMES.flatMap((h) => dirs(h).map((n) => [n, `${h}/${n}`])).filter(([, d]) => existsSync(join(root, d, 'SKILL.md')))
+for (const h of SKILL_HOMES) for (const n of dirs(h)) if (!existsSync(join(root, h, n, 'SKILL.md'))) errors.push(`${h}/${n}: no SKILL.md`)
+const skillNames = () => skillDirs().map(([n]) => n)
 const seen = { skill: new Map(), agent: new Map() }
 // Agent `model:` aliases Claude Code accepts (docs/TEAMS.md, Models line); a typo here silently falls back to inherit.
 const MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku', 'inherit'])
@@ -45,7 +49,7 @@ function check(kind, file, expected) {
   if (seen[kind].has(expected)) errors.push(`${kind} "${expected}" defined twice: ${seen[kind].get(expected)} and ${file}`)
   seen[kind].set(expected, file)
 }
-for (const n of dirs('.claude/skills')) check('skill', `.claude/skills/${n}/SKILL.md`, n)
+for (const [n, d] of skillDirs()) check('skill', `${d}/SKILL.md`, n)
 for (const f of mds('.claude/agents')) check('agent', `.claude/agents/${f}`, f.replace(/\.md$/, ''))
 
 const ecc = json('config/ecc.json')
@@ -81,9 +85,6 @@ for (const f of (await import('../global/team-guard.mjs')).BOOT_FILES) if (exist
   // #880: the guards ship as the setup-guards plugin (global/, hooks in global/hooks/hooks.json); setup.sh holds no copy of them.
   if (Buffer.byteLength(sh) >= 20000) errors.push(`cloud/setup.sh is ${Buffer.byteLength(sh)} bytes, over 20,000: guard code belongs in global/ (the setup-guards plugin), not in the script`)
   if (/<<'[A-Z]+'/.test(sh)) errors.push('cloud/setup.sh holds a heredoc copy; ship the file in global/ (the setup-guards plugin) and let the mirror install it')
-  // #752: the skills both plugins ship are hidden as project copies; the list comes from the mods dirs, never typed by hand.
-  const wantDoubled = doubledSkills(root), haveDoubled = listedDoubled(sh)
-  for (const p of PLUGINS) if (wantDoubled[p].join() !== haveDoubled[p].join()) errors.push(`cloud/setup.sh doubled-skills list for ${p} differs from mods/${p}/skills (node scripts/guard-set.mjs)`)
 }
 
 // Own skills and agents (the ECC subset is vendored and never hand-edited). A long description gets
@@ -96,9 +97,9 @@ const descriptionOf = (file) => {
   const raw = frontmatter(join(root, file))?.description ?? ''
   try { return JSON.parse(raw) } catch { return raw.replace(/^['"]|['"]$/g, '') }
 }
-for (const n of dirs('.claude/skills')) {
+for (const [n, dir] of skillDirs()) {
   if ((ecc?.skills ?? []).includes(n)) continue
-  const file = `.claude/skills/${n}/SKILL.md`
+  const file = `${dir}/SKILL.md`
   const d = descriptionOf(file)
   if (d.length > DESC_MAX) errors.push(`${file}: description is ${d.length} characters, the cap is ${DESC_MAX}; put the "Use when ..." trigger words first and cut the rest`)
   if (d && !/\bUse\b/.test(d)) errors.push(`${file}: description has no "Use when/for ..." sentence naming what makes it fire`)
@@ -120,18 +121,18 @@ for (const p of ['global/settings.json', '.claude/settings.json']) {
 }
 
 // Every ECC skill a toolbox catalog names must exist in the ECC index.
-const index = json('.claude/skills/toolbox/ecc-index.json')
+const index = json('mods/setup-skills/skills/toolbox/ecc-index.json')
 if (index) {
   const names = new Set(index.skills.map((x) => x.name))
-  for (const f of readdirSync(join(root, '.claude/skills/toolbox/catalog'))) {
-    for (const m of readFileSync(join(root, '.claude/skills/toolbox/catalog', f), 'utf8').matchAll(/ECC skills? ([^|\n]*)/g)) {
+  for (const f of readdirSync(join(root, 'mods/setup-skills/skills/toolbox/catalog'))) {
+    for (const m of readFileSync(join(root, 'mods/setup-skills/skills/toolbox/catalog', f), 'utf8').matchAll(/ECC skills? ([^|\n]*)/g)) {
       for (const n of m[1].matchAll(/`([a-z0-9-]+)`/g)) if (!names.has(n[1])) errors.push(`catalog/${f}: unknown ECC skill ${n[1]}`)
     }
   }
 }
 
-// Every plugin the repo marketplace lists is a folder with the same name; a hooks module must exist; a skill
-// symlinked from .claude/skills (setup-skills: one source, no copy) must resolve.
+// Every plugin the repo marketplace lists is a folder with the same name; a hooks module must exist; a plugin skill is a real
+// folder with its SKILL.md (#881: its one home, no link into .claude/skills).
 const mods = json('.claude-plugin/marketplace.json')
 for (const m of mods?.plugins ?? []) {
   const manifest = json(join(m.source, '.claude-plugin/plugin.json'))
@@ -142,7 +143,7 @@ for (const m of mods?.plugins ?? []) {
   }
   const skillsDir = join(root, m.source, 'skills')
   if (existsSync(skillsDir)) for (const n of readdirSync(skillsDir)) {
-    if (!existsSync(join(resolveLink(join(skillsDir, n)), 'SKILL.md'))) errors.push(`${m.source}/skills/${n}: SKILL.md does not resolve`)
+    if (lstatSync(join(skillsDir, n)).isSymbolicLink() || resolveLink(join(skillsDir, n)) !== join(skillsDir, n)) errors.push(`${m.source}/skills/${n}: a link; the skill's one home is this folder (#881)`)
   }
 }
 
@@ -166,19 +167,14 @@ const walk = (d) => readdirSync(join(root, d)).flatMap((n) => {
 // A plugin is copied to a cache, so a relative link out of its skills lands nowhere there: a skill may link only skills
 // of its own plugin, and points at repo files by `claude-setup/<path>` text (yskills 2026-11-09, docs/MAP.md, Skills).
 {
-  const pluginOf = new Map()
-  for (const m of mods?.plugins ?? []) {
-    const dir = join(root, m.source, 'skills')
-    if (existsSync(dir)) for (const n of readdirSync(dir)) pluginOf.set(n, m.name)
-  }
   const linkRe = /\[[^\]]*\]\(([^)\s#]+)(?:#[^)]*)?\)/g
-  for (const [name, plugin] of pluginOf) {
-    const base = join(root, '.claude/skills', name)
-    const files = existsSync(base) ? walk(`.claude/skills/${name}`) : []
-    for (const f of files) for (const [, target] of readFileSync(join(root, f), 'utf8').matchAll(linkRe)) {
+  for (const m of mods?.plugins ?? []) {
+    const dir = join(m.source, 'skills').replace(/^\.\//, '')
+    if (!existsSync(join(root, dir))) continue
+    for (const f of walk(dir)) for (const [, target] of readFileSync(join(root, f), 'utf8').matchAll(linkRe)) {
       if (/^[a-z]+:|^\//.test(target)) continue
-      const rel = relative(join(root, '.claude/skills'), resolve(root, dirname(f), target)).split(sep)
-      if (rel[0] === '..' || (pluginOf.has(rel[0]) ? pluginOf.get(rel[0]) !== plugin : true)) errors.push(`${f}: link ${target} leaves plugin ${plugin} (it breaks in the plugin cache): write the repo path as text, claude-setup/<path>`)
+      const rel = relative(join(root, dir), resolve(root, dirname(f), target)).split(sep)
+      if (rel[0] === '..') errors.push(`${f}: link ${target} leaves plugin ${m.name} (it breaks in the plugin cache): write the repo path as text, claude-setup/<path>`)
     }
   }
   const setupSh = readFileSync(join(root, 'cloud/setup.sh'), 'utf8')
@@ -190,7 +186,7 @@ const walk = (d) => readdirSync(join(root, d)).flatMap((n) => {
 const eccDirs = (ecc?.skills ?? []).map((n) => `.claude/skills/${n}/`)
 // docs/research and docs/archive hold dated notes that quote old paths and old rules; they are history, not instructions.
 const OWN_DOCS = ['README.md', 'CLAUDE.md', ...walk('docs').filter((f) => !f.startsWith('docs/research/') && !f.startsWith('docs/archive/'))]
-const own = [...OWN_DOCS, ...walk('.claude/skills').filter((f) => !eccDirs.some((e) => f.startsWith(e))), ...walk('.claude/agents')]
+const own = [...OWN_DOCS, ...walk('.claude/skills').filter((f) => !eccDirs.some((e) => f.startsWith(e))), ...SKILL_HOMES.slice(1).flatMap(walk), ...walk('.claude/agents')]
 // Vendored files are link-checked too: sync-ecc.mjs unlinks targets the subset left out.
 for (const f of [...own, ...walk('.claude/rules'), ...walk('.claude/skills').filter((f) => eccDirs.some((e) => f.startsWith(e)))]) {
   const text = readFileSync(join(root, f), 'utf8')
@@ -234,7 +230,7 @@ for (const f of anyText('.')) {
 {
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   for (const h of ['Spawn rule', 'Sizes', 'Pipeline', 'Roster', 'Kits']) if (!new RegExp(`^## ${h}$`, 'm').test(teams)) errors.push(`docs/TEAMS.md: the "## ${h}" section is missing`)
-  for (const d of ['.claude/skills/operator/roles', '.claude/skills/video-studio/roles', '.claude/skills/social-team/roles']) {
+  for (const d of ['.claude/skills/operator/roles', 'mods/setup-domains/skills/video-studio/roles', 'mods/setup-domains/skills/social-team/roles']) {
     for (const n of readdirSync(join(root, d)).filter((n) => n.endsWith('.md'))) {
       const row = teams.split('\n').find((l) => l.startsWith('|') && l.includes(`](../${d}/${n})`))
       if (!row) errors.push(`docs/TEAMS.md: no team row links ${d}/${n}`)
@@ -309,7 +305,7 @@ for (const f of ['.claude/skills/operator/gate.md', '.claude/skills/operator/rol
 // [guard: deny <rule>], [guard: ask <rule>] (a rule in global/settings.json), [guard: test <file>]
 // or [guard: hook <file>] (the file exists). Tables and code blocks are skipped. Other own skills are
 // not linted yet; add them here when their lines are tagged.
-const RULE_FILES = ['CLAUDE.md', '.claude/skills/operator/SKILL.md', '.claude/skills/publish/SKILL.md']
+const RULE_FILES = ['CLAUDE.md', '.claude/skills/operator/SKILL.md', 'mods/setup-skills/skills/publish/SKILL.md']
 const ruleItems = (text) => {
   const out = []
   let cur = null
@@ -365,13 +361,13 @@ for (const f of readdirSync(roleDir).filter((n) => n.endsWith('.md') && n !== 'p
 }
 if (!readFileSync(join(roleDir, 'project-manager.md'), 'utf8').includes('## Model and handoff in every brief')) errors.push('roles/project-manager.md: lacks "Model and handoff in every brief"')
 // Role skills (#615): the hook forces what a role file's Uses line says under `Load:` and `By kit:`; each name there is a real skill, agent or plugin.
-const loadable = new Set([...dirs('.claude/skills'), ...readdirSync(join(root, '.claude/agents')).map((n) => n.replace(/\.md$/, '')), ...Object.values(json('config/plugins.json')?.global ?? {}).flat().map((p) => String(p.id ?? p).split('@')[0])])
+const loadable = new Set([...skillNames(), ...readdirSync(join(root, '.claude/agents')).map((n) => n.replace(/\.md$/, '')), ...Object.values(json('config/plugins.json')?.global ?? {}).flat().map((p) => String(p.id ?? p).split('@')[0])])
 for (const f of readdirSync(roleDir).filter((n) => n.endsWith('.md') && n !== 'archivist.md')) {
   const uses = readFileSync(join(roleDir, f), 'utf8').match(/^- \*\*Uses:\*\*[^\n]*/m)?.[0]?.replace(/\([^()]*\)/g, '')
   if (!uses) continue
   if (!/\bLoad:/.test(uses)) { errors.push(`roles/${f}: the Uses line lacks "Load:" (the skills the hook forces before the first reply, or "none")`); continue }
   const rest = uses.replace(/\b(?:Load|By kit|Situational):[^.]*\./g, '')
-  for (const n of rest.matchAll(/`([a-z0-9-]+)`/g)) if (dirs('.claude/skills').includes(n[1])) errors.push(`roles/${f}: the skill "${n[1]}" is named outside Load, By kit and Situational (the hook forces only those)`)
+  for (const n of rest.matchAll(/`([a-z0-9-]+)`/g)) if (skillNames().includes(n[1])) errors.push(`roles/${f}: the skill "${n[1]}" is named outside Load, By kit and Situational (the hook forces only those)`)
   for (const k of ['Load', 'By kit']) for (const n of (uses.match(new RegExp(`${k}:([^.]*)`))?.[1] ?? '').split(/[^a-z0-9-]+/).filter(Boolean)) if (n !== 'none' && !loadable.has(n) && !/^(game|site|app|setup|video|story|social|store|roblox|shop)$/.test(n)) errors.push(`roles/${f}: ${k} names "${n}", which is no skill, agent or plugin of claude-setup`)
 }
 const briefsText = readFileSync(join(root, '.claude/skills/operator/briefs.md'), 'utf8')
@@ -396,7 +392,7 @@ for (const part of ['Issue claims', 'a recipe line the plan does not follow', 'S
 }
 
 // Game design doc: one home (roles/game-designer.md); the template must carry every heading gdd-check.mjs requires.
-const { REQUIRED_HEADINGS } = await import('../.claude/skills/game-3d/scripts/gdd-check.mjs')
+const { REQUIRED_HEADINGS } = await import('../mods/setup-domains/skills/game-3d/scripts/gdd-check.mjs')
 const designerRole = readFileSync(join(root, '.claude/skills/operator/roles/game-designer.md'), 'utf8')
 for (const part of ['## Method', '## Bar', 'gdd-check.mjs', 'What it is NOT']) {
   if (!designerRole.includes(part)) errors.push(`roles/game-designer.md: lacks "${part}"`)
@@ -407,7 +403,7 @@ for (const h of REQUIRED_HEADINGS) {
 }
 
 // Sound doc: one home (roles/audio.md); the template must carry every heading audio-check.mjs requires.
-const { REQUIRED_HEADINGS: AUDIO_HEADINGS } = await import('../.claude/skills/game-3d/scripts/audio-check.mjs')
+const { REQUIRED_HEADINGS: AUDIO_HEADINGS } = await import('../mods/setup-domains/skills/game-3d/scripts/audio-check.mjs')
 const audioRole = readFileSync(join(root, '.claude/skills/operator/roles/audio.md'), 'utf8')
 for (const part of ['## Method', '## Bar', 'audio-check.mjs', 'What it is NOT']) {
   if (!audioRole.includes(part)) errors.push(`roles/audio.md: lacks "${part}"`)
@@ -418,10 +414,10 @@ for (const h of AUDIO_HEADINGS) {
 }
 
 // Style library: scripts/styles-check.mjs.
-errors.push(...styleErrors(join(root, '.claude/skills/ui-review/styles')))
+errors.push(...styleErrors(join(root, 'mods/setup-skills/skills/ui-review/styles')))
 
 // Copy deck: one home (roles/content-designer.md); the template must carry every heading copy-check.mjs requires.
-const { REQUIRED_HEADINGS: COPY_HEADINGS } = await import('../.claude/skills/ui-review/scripts/copy-check.mjs')
+const { REQUIRED_HEADINGS: COPY_HEADINGS } = await import('../mods/setup-skills/skills/ui-review/scripts/copy-check.mjs')
 const contentRole = readFileSync(join(root, '.claude/skills/operator/roles/content-designer.md'), 'utf8')
 for (const part of ['## Method', '## Bar', 'copy-check.mjs', 'Terms table']) {
   if (!contentRole.includes(part)) errors.push(`roles/content-designer.md: lacks "${part}"`)
@@ -443,7 +439,7 @@ for (const [f, text] of [['scaffold/SKILL.md', 'templates/SECURITY.md'], ['opera
 }
 
 // Tracking plan: one home (roles/analytics.md); the template must carry every heading analytics-check.mjs requires.
-const { REQUIRED_HEADINGS: TRACKING_HEADINGS, checkRoleDoc } = await import('../.claude/skills/market/scripts/analytics-check.mjs')
+const { REQUIRED_HEADINGS: TRACKING_HEADINGS, checkRoleDoc } = await import('../mods/setup-skills/skills/market/scripts/analytics-check.mjs')
 const analyticsRole = readFileSync(join(root, '.claude/skills/operator/roles/analytics.md'), 'utf8')
 for (const part of ['## Method', '## Bar', '## Tools', 'analytics-check.mjs', 'Weekly numbers line']) {
   if (!analyticsRole.includes(part)) errors.push(`roles/analytics.md: lacks "${part}"`)

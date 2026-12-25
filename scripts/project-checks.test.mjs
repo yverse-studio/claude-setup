@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { writeScaffold } from './new-project.mjs'
-import { CHECKS, expectedScripts, plan, isUi } from '../.claude/skills/publish/templates/new-project/scripts/project-checks.mjs'
-import { isPlayFile } from '../.claude/skills/publish/templates/new-game/scripts/playtest-check.mjs'
+import { CHECKS, expectedScripts, plan, isUi } from '../mods/setup-skills/skills/publish/templates/new-project/scripts/project-checks.mjs'
+import { isPlayFile } from '../mods/setup-skills/skills/publish/templates/new-game/scripts/playtest-check.mjs'
 
 const SITE = ['design-check.mjs', 'copy-check.mjs', 'analytics-check.mjs']
 const GAME = [...SITE, 'gdd-check.mjs', 'audio-check.mjs'] // plan() input; the playtest check is expected too but picks nothing itself
