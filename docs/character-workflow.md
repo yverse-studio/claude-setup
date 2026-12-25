@@ -95,7 +95,7 @@ outfits", "das hätte der workflow sein müssen klar einfach und direkt"):
    picture says yes or no on face, hair, body and outfits). Merge: `gate.md`, Merge policy.
 7. **After the merge.**
    - The game exports go to the artifact's asset store; the `cards/<id>` row points at the new
-     asset ids (`docs/hq-rows.md` in project files, Figures (cards)).
+     asset ids ([`docs/hq-rows.md`](hq-rows.md), Figures (cards)).
    - New reusable parts (a garment, a hair, a clip, a tool) get a library entry
      (`library.json` via `make_library.py`), so the next figure starts from them.
    - Republish HQ per company-xy `README.md` (Publish) and post the live shots.

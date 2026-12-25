@@ -184,7 +184,7 @@ const walk = (d) => readdirSync(join(root, d)).flatMap((n) => {
 }
 
 const eccDirs = (ecc?.skills ?? []).map((n) => `.claude/skills/${n}/`)
-// docs/research and docs/archive hold dated notes that quote old paths and old rules; they are history, not instructions.
+// docs/archive holds dated notes that quote old paths and old rules; they are history, not instructions.
 const OWN_DOCS = ['README.md', 'CLAUDE.md', ...walk('docs').filter((f) => !f.startsWith('docs/archive/'))]
 const own = [...OWN_DOCS, ...walk('.claude/skills').filter((f) => !eccDirs.some((e) => f.startsWith(e))), ...SKILL_HOMES.slice(1).flatMap(walk), ...walk('.claude/agents')]
 // Vendored files are link-checked too: sync-ecc.mjs unlinks targets the subset left out.

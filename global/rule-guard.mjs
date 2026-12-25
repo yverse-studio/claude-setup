@@ -48,7 +48,7 @@ export function commitSubjects(command) {
 // yskills, as a reviewer or assignee in a gh command; never the bot account yskills-claude.
 const GH_ASK = /\bgh\s+(pr|issue)\b[^\n]*(?:--(?:add-)?(?:reviewer|assignee)|\s-[ra])[ =]["']?(?:[^\s"']*,)?yskills(?=[,\s"']|$)/i
 
-// The repeats yskills had to say most (audit 2026-10-27, history/docs/research/), as checks on a reply:
+// The repeats yskills had to say most (audit 2026-10-27, history/docs/research/2026-10-27-repeats.md), as checks on a reply:
 // asking him for an Allow or a go, "can't" with nothing tried, `Done:` with
 // no proof, and "nothing open" while the board shows open or blocked threads.
 const ASK_ALLOW = /\b(tap|press|click|hit|drück\w*|tipp\w*|klick\w*)\b[^.\n]{0,20}\b(allow|erlauben|zulassen)\b|\b(shall|should|can|may) i (go ahead|proceed|start|merge|push|continue)\b|\bwant me to\b|\b(soll|darf|kann) ich (das |es )?(jetzt )?(los|loslegen|anfangen|starten|mergen|pushen|weitermachen|machen)\b/i
@@ -1134,10 +1134,10 @@ export function jetztWarning(tool, input = {}, cwd = process.cwd()) {
     if (!git('remote', 'get-url', 'origin').toLowerCase().replace(/(\.git)?\/?$/, '').endsWith(`/${input.owner}/${input.repo}`.toLowerCase())) return null
     const progress = join(git('rev-parse', '--show-toplevel'), 'PROGRESS.md')
     if (!existsSync(progress)) return null
-    if (!/^## Jetzt[ \t]*$/m.test(read(progress))) return 'rule-guard (warning): PROGRESS.md has no `## Jetzt` block, so HQ shows this project as "kein Status" (docs/hq-rows.md). Add Ziel / Offen / Wartet auf dich / Stand to this PR.'
+    if (!/^## Jetzt[ \t]*$/m.test(read(progress))) return 'rule-guard (warning): PROGRESS.md has no `## Jetzt` block, so HQ shows this project as "kein Status" (docs/hq-rows.md, Jetzt block). Add Ziel / Offen / Wartet auf dich / Stand to this PR.'
     const base = input.base ?? 'main'
     const changed = git('diff', '--name-only', `origin/${base}...${input.head ?? 'HEAD'}`).split('\n')
-    return changed.includes('PROGRESS.md') ? null : 'rule-guard (warning): this PR leaves PROGRESS.md untouched. If the open points or what waits on yskills changed, update `## Jetzt` and its `Stand:` here (docs/hq-rows.md); if nothing changed, go on.'
+    return changed.includes('PROGRESS.md') ? null : 'rule-guard (warning): this PR leaves PROGRESS.md untouched. If the open points or what waits on yskills changed, update `## Jetzt` and its `Stand:` here (docs/hq-rows.md, Jetzt block); if nothing changed, go on.'
   } catch { return null }
 }
 

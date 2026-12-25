@@ -16,6 +16,7 @@
     "docs/game-pipeline-template.md": 11,
     "docs/game-pipeline.md": 13,
     "docs/github-rules.md": 2,
+    "docs/hq-rows.md": 8,
     "docs/laptop-folders.md": 14,
     "docs/outbox.md": 2,
     "docs/pc-claude-user.md": 9,
@@ -64,6 +65,7 @@
     "docs/game-pipeline.md": 37,
     "docs/github-rules.md": 9,
     "docs/hands-off.md": 1,
+    "docs/hq-rows.md": 16,
     "docs/laptop-folders.md": 34,
     "docs/outbox.md": 6,
     "docs/pc-claude-user.md": 24,
@@ -110,6 +112,11 @@
       "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
     },
     {
+      "file": "docs/hq-rows.md",
+      "starts": "\"nach dem Gate-Merge\"), `link` = the PR or thread, `sessions[]` = the",
+      "reason": "a field example of the HQ row format, not a rule"
+    },
+    {
       "file": ".claude/skills/operator/roles/character-td.md",
       "starts": "One asset or one character part per thread; at most one thread writes the same",
       "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
@@ -122,15 +129,15 @@
     },
     "docs/MAP.md": {
       "count": 1,
-      "bytes": 16764
+      "bytes": 16728
     },
     "docs/TEAMS.md": {
       "count": 2,
-      "bytes": 3038
+      "bytes": 3012
     },
     "docs/USING.md": {
       "count": 1,
-      "bytes": 978
+      "bytes": 998
     },
     "docs/WORKFLOW.md": {
       "count": 1,
@@ -194,7 +201,7 @@
     },
     ".claude/skills/operator/roles/programmer.md": {
       "count": 1,
-      "bytes": 4406
+      "bytes": 4438
     },
     ".claude/skills/operator/roles/researcher.md": {
       "count": 1,

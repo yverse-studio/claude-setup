@@ -15,8 +15,8 @@ do
   claude plugin install "$id" --scope user || echo "claude-setup: could not install $id"
 done
 # Our own cross-project skills (mods/setup-skills: core; mods/setup-domains: games, video, social, stores). Repo .claude/skills/ do load in a thread of that repo (40 listed in a
-# claude-setup thread, audit/2026-11-22-token-sota-audit.md) but not in other projects' threads; a user-scope plugin loads in all. The marketplace is claude-setup itself, a private repo:
-# if the setup script has no GitHub access, this step fails loudly and the rest still runs.
+# claude-setup thread, audit/2026-11-22-token-sota-audit.md) but not in other projects' threads; a user-scope plugin loads in all. The marketplace is claude-setup itself:
+# if the setup script cannot reach GitHub, this step fails loudly and the rest still runs.
 # #881: the own skills live only in mods/<plugin>/skills (no copy in .claude/skills), so every thread lists each once, as setup-skills:<name>.
 # #880: the guards and their hooks are the third plugin, setup-guards (global/ of claude-setup, hooks in global/hooks/hooks.json).
 GUARDS_OK=0
@@ -25,7 +25,7 @@ if claude plugin marketplace add yverse-studio/claude-setup; then
   claude plugin install setup-domains@claude-setup-mods --scope user || echo "claude-setup: could not install setup-domains@claude-setup-mods"
   claude plugin install setup-guards@claude-setup-mods --scope user && GUARDS_OK=1 || echo "claude-setup: could not install setup-guards@claude-setup-mods"
 else
-  echo "claude-setup: could not add marketplace yverse-studio/claude-setup or install setup-skills / setup-domains (private repo, no access at setup time?)"
+  echo "claude-setup: could not add marketplace yverse-studio/claude-setup or install setup-skills / setup-domains (GitHub not reachable at setup time?)"
 fi
 # A cache from an older image holds an old copy (2026-11-12: only `publish`, no design skills): pull the current one.
 { claude plugin marketplace update claude-setup-mods \

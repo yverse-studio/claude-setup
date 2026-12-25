@@ -13,13 +13,13 @@
 
 ### Wishlists, demo, Next Fest
 
-Steam is a bet on an audience that already exists (`history/docs/research/2026-10-18-game-money.md`), so build it before launch:
+Steam is a bet on an audience that already exists (`claude-setup/history/docs/research/2026-10-18-game-money.md`), so build it before launch:
 
 - **Store page early**: the coming-soon page goes live at least 2 weeks before release, in practice months, and starts collecting wishlists.
 - **Demo = the free chapters** of the browser build, uploaded as its own Steam app; the demo and full game can share one Cloud save through the Shared cloud APP ID field.
 - **Wishlist target before Next Fest**: set a number first and join the fest only when the page is near it. Third-party benchmarks (HowToMarketAGame, Feb 2026, search summary only): wishlists before the fest track wishlists gained (r 0.825), median 806 wishlists in the fest, demo conversion median 16 % (12 to 20 %). No data for narrative games.
 - **Track**: chapter-1 finish, chapter-2 start, wishlist click (`operator/roles/analytics.md`).
-- **Price**: a 1 to 2 hour game is about 5 to 15 USD in 2026 guides (search summaries); start at 4.99 to 6.99 EUR, 9.99 only with 2+ hours, because Steam refunds under 2 hours played. Browser purchase at the same price; see `history/docs/research/2026-11-10-paid-games-and-service.md`.
+- **Price**: a 1 to 2 hour game is about 5 to 15 USD in 2026 guides (search summaries); start at 4.99 to 6.99 EUR, 9.99 only with 2+ hours, because Steam refunds under 2 hours played. Browser purchase at the same price; see `claude-setup/history/docs/research/2026-11-10-paid-games-and-service.md`.
 
 ### Saves and Steam Cloud
 
