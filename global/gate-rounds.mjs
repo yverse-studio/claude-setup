@@ -447,6 +447,7 @@ function bashProblem(cmd, dir, ctx) {
   // Finding 1: the counter is run as `node <path>/gate-rounds.mjs <verb>` and nothing else. Any other command that names the file and is
   // not a plain read (a copy, node -e, an import, a symlink) is refused, so the proofs cannot be walked around by renaming the script.
   if (/gate-rounds\.mjs/.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); copying it, importing it or running it through node -e is refused, because the proofs live in this hook and in the CLI. To read the file use the Read or Grep tool.'
+  if (list.some((s) => s.a0 === 'node' && s.args.some((a) => base(a) === 'rule-guard.mjs') && s.args[s.args.findIndex((a) => base(a) === 'rule-guard.mjs') + 1] !== 'read')) return 'gate ledger: rule-guard.mjs runs only as the hook (and its "read" mode); calling its prompt or calls mode by hand would write the logs the gate trusts (gate.md, Rounds). To read the file use the Read tool.'
   const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
   let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
@@ -467,8 +468,10 @@ function bashProblem(cmd, dir, ctx) {
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
       const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
       if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt named neither the plan file nor its first line.'}`
-      if (['card', 'picture', 'waive'].includes(verb) && !(ref && (cardProof(ref, ctx.calls ?? []) || ctx.ownerTap?.(ref)))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
-      if (verb === 'waive' && !(ctx.humanAfter?.(ref) || ctx.ownerTap?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
+      const asset = String(s.args[at + 2] ?? '').toLowerCase(), tap = () => ['card', 'waive'].includes(verb) && ctx.ownerTap?.(ref, asset) // an owner tap frees only card and waive, for the PR the card names
+      if (['card', 'picture', 'waive'].includes(verb) && !(ref && (cardProof(ref, ctx.calls ?? []) || tap()))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
+      if (verb === 'waive' && !(ctx.humanAfter?.(ref) || tap())) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card (the card lists the option that frees the gate first and names this PR as owner/repo#n). In a cloud thread the server relays his tap once per PR; none arrived yet, or he tapped another option, or the card does not name this PR, or its labels repeat or hold a quote.'
+      if (['card', 'waive'].includes(verb) && !ctx.dry && ref && tap()) ctx.useOwnerTap?.(ref, asset) // the tap is spent on this PR
       if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
       let body = null // the content this check read: a record grant carries its digest (finding 2)
       if (verb === 'post' || verb === 'record') {

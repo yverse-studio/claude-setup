@@ -1924,14 +1924,13 @@ export function logCall(payload = {}) {
 // keeps the stronger proof (humanAfter).
 export const ownerFile = (session) => join(tmpdir(), `claude-setup-owner-${String(session).replace(/\W/g, '')}`)
 const OWNER_ANSWER = /your user[’']s own answer on a decision card[^<]*<cited id="(cmsg_\w+)" author="user"[^>]*>\s*Chose "([^"\n]+)" on the decision card/g
+// Anchored with COORDINATOR_RELAY (the prompt starts with the server's own sentence and its relay); only the FIRST relay counts, a later one or text in a note never.
 export function ownerAnswers(prompt) {
-  const text = String(prompt ?? ''), out = []
-  for (let i = text.indexOf('<relay from="coordinator"'); i >= 0; i = text.indexOf('<relay from="coordinator"', i + 1)) {
-    const note = text.indexOf('<note>', i), close = text.indexOf('</relay>', i)
-    const head = text.slice(i, note >= 0 && (close < 0 || note < close) ? note : close < 0 ? text.length : close) // only what comes before the relay's note
-    for (const m of head.matchAll(OWNER_ANSWER)) out.push({ id: m[1], label: m[2] })
-  }
-  return out
+  const text = String(prompt ?? ''), start = text.match(COORDINATOR_RELAY)
+  if (!start) return []
+  const rel = text.slice(start[0].length), note = rel.indexOf('<note>'), close = rel.indexOf('</relay>')
+  const head = rel.slice(0, note >= 0 && (close < 0 || note < close) ? note : close < 0 ? rel.length : close) // only what comes before the relay's note
+  return [...head.matchAll(OWNER_ANSWER)].map((m) => ({ id: m[1], label: m[2] }))
 }
 export function logOwnerAnswers(session, prompt, transcriptPath = '') {
   if (!session || (transcriptPath && existsSync(transcriptPath))) return false // a session with a transcript uses humanAfter
@@ -1939,24 +1938,41 @@ export function logOwnerAnswers(session, prompt, transcriptPath = '') {
   for (const a of found) appendFileSync(ownerFile(session), `${JSON.stringify({ ...a, at: Date.now() })}\n`)
   return found.length > 0
 }
-// The first option's label of a card, from a logged read_messages_by_id result (server data, not a thread's text).
-export function cardFirstLabel(id, calls = []) {
+// A logged read_messages_by_id result of the card (server data, not a thread's text): its first option and the text that names what it is about.
+// Null when the options repeat a label or a label holds a quote (the answer line could not tell which was chosen).
+export function cardInfo(id, calls = []) {
   for (const c of [...calls].reverse()) { // the newest read of the card wins
     if (c.name !== 'mcp__hearthbot__read_messages_by_id' || !String(c.result).includes(id)) continue
     const raw = String(c.result), a = raw.indexOf('{"messages"'), b = raw.lastIndexOf('}')
     try {
       const m = JSON.parse(raw.slice(a, b + 1)).messages?.find((x) => x?.id === id)
-      const label = JSON.parse(m?.body ?? 'null')?.decision?.options?.[0]?.label
-      if (typeof label === 'string' && label) return label
+      const d = JSON.parse(m?.body ?? 'null')?.decision, labels = (d?.options ?? []).map((o) => o?.label)
+      if (!labels.length || labels.some((l) => typeof l !== 'string' || !l || l.includes('"')) || new Set(labels).size !== labels.length) return null
+      return { first: labels[0], text: JSON.stringify(d) }
     } catch { /* an unreadable result proves nothing */ }
   }
   return null
 }
-export function cloudOwnerTap(session, ref, calls = []) {
+// asset: "owner/repo#n". The card must name that PR: owner/repo#n, its pull URL, or the repo name with PR n.
+const namesAsset = (text, asset) => {
+  const m = String(asset ?? '').toLowerCase().match(/^([\w.-]+)\/([\w.-]+)#(\d+)$/)
+  if (!m) return false
+  const t = text.toLowerCase(), [, o, r, n] = m, esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`${esc(o)}/${esc(r)}(?:#|/pull/)${n}(?!\\d)`).test(t) || new RegExp(`${esc(r)}\\W{1,3}(?:pr|pull|#)\\s?${n}(?!\\d)|(?:pr|pull request|pull)\\s?#?${n}(?!\\d)\\W{1,12}${esc(r)}`).test(t)
+}
+// One tap, one asset: the first card or waive that uses a tap writes a used line, and another asset then finds it spent.
+export function cloudOwnerTap(session, ref, calls = [], asset = '') {
   const id = String(ref ?? '').match(/cmsg_\w+/)?.[0]
-  if (!id || !session) return false
-  const first = cardFirstLabel(id, calls)
-  return !!first && read(ownerFile(session)).split('\n').some((l) => { try { const a = JSON.parse(l); return a.id === id && a.label === first } catch { return false } })
+  if (!id || !session || !asset) return false
+  const info = cardInfo(id, calls)
+  if (!info || !namesAsset(info.text, asset)) return false
+  const lines = read(ownerFile(session)).split('\n').map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+  if (lines.some((l) => l.used === id && l.asset !== asset)) return false
+  return lines.some((l) => l.id === id && l.label === info.first)
+}
+export function useOwnerTap(session, ref, asset) {
+  const id = String(ref ?? '').match(/cmsg_\w+/)?.[0]
+  if (id && session && asset) appendFileSync(ownerFile(session), `${JSON.stringify({ used: id, asset })}\n`)
 }
 // The session's calls, each Agent call carrying the report its subagent handed back (and the model that subagent ran on) when one arrived.
 export function loggedCalls(session, keep = 200) {
@@ -1977,7 +1993,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   try {
     const t = transcript()
     const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), ownerTap: (ref) => !t && !(transcriptPath && existsSync(transcriptPath)) && cloudOwnerTap(session, ref, loggedCalls(session)) })
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), ownerTap: (ref, asset) => !t && !(transcriptPath && existsSync(transcriptPath)) && cloudOwnerTap(session, ref, loggedCalls(session), asset), useOwnerTap: (ref, asset) => useOwnerTap(session, ref, asset) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
