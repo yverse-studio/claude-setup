@@ -89,7 +89,7 @@
         ]
       },
       {
-        "matcher": "Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget",
+        "matcher": "Agent|Task|SubagentHandback|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget",
         "hooks": [
           {
             "type": "command",

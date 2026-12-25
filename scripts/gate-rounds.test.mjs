@@ -1100,3 +1100,46 @@ test('cloud: with no transcript the call log proves a reviewer verdict and a Fab
     assert.match(pre('Bash', { command: `echo '{}' >> ${log}` }).stderr, /never by hand/)
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(log, { force: true }) }
 })
+
+// A fresh cloud thread (2026-12-24, after #1024): agents run in the background and hand their report back through SubagentHandback, a
+// call that fires inside the subagent; the hook input names the session's model (Claude Code 2.1.345+). Shapes from code.claude.com/docs/en/hooks.
+test('cloud: a handed-back report proves the verdict and the Fable plan; the hook\'s model names the session', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-back-'))
+  mkdirSync(join(dir, 'pf'))
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
+  delete env.ANTHROPIC_MODEL
+  const id = `gateback${process.pid}`
+  const log = join(tmpdir(), `claude-setup-calls-${id}`)
+  const hook = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, ...payload }), encoding: 'utf8', env })
+  const pre = (tool, input, extra = {}) => hook('pre', { tool_name: tool, tool_input: input, ...extra })
+  const launch = (agentId, input, resolvedModel) => hook('calls', { tool_name: 'Agent', tool_input: input, tool_response: { status: 'async_launched', agentId, resolvedModel, prompt: input.prompt } })
+  const back = (agentId, message, model, extra = {}) => hook('calls', { tool_name: 'SubagentHandback', tool_input: { message }, agent_id: agentId, model, ...extra })
+  try {
+    writeLedger(join(dir, 'gate'), { ...readLedger(join(dir, 'gate'), ASSET), rounds: [1, 2, 3].map((n) => ({ n, score: null, pass: false, at: 'imported' })) })
+    const plan = join(dir, 'plan.md'), planText = `Round 4 plan: fix the ground shadow centre.\n${'Goal, constraints, files and the done-test. '.repeat(8)}`
+    writeFileSync(plan, planText)
+    const direct = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
+    assert.match(pre('Bash', direct, { model: 'opus-test' }).stderr, /this one runs on opus-test/, 'the hook input names a non-Fable session')
+    assert.match(pre('Bash', direct, { model: 'fable-test', agent_id: 'sub9' }).stderr, /unknown model/, 'a Fable subagent\'s own call is not the session')
+    assert.equal(pre('Bash', direct, { model: 'fable-test' }).status, 0, 'a Fable session records the director')
+    launch('a1', { subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, 'sonnet-test')
+    back('a1', planText, 'sonnet-test')
+    assert.equal(pre('Bash', direct).status, 2, 'asked for Fable, ran on Sonnet: no director')
+    launch('a2', { subagent_type: 'general-purpose', model: 'fable', prompt: `Polish this draft:\n${planText.split('\n')[1]}` }, 'fable-test')
+    back('a2', planText, 'fable-test')
+    assert.equal(pre('Bash', direct).status, 2, 'a plan fed in the prompt line by line is no director (#1025)')
+    back('a3', planText, 'fable-test')
+    hook('calls', { tool_name: 'SubagentHandback', tool_input: { message: planText }, model: 'fable-test' })
+    assert.equal(pre('Bash', direct).status, 2, 'a handback with no launch, or from outside a subagent, proves nothing')
+    launch('a4', { subagent_type: 'general-purpose', model: 'fable', prompt: 'Read the three gate reports and plan round 4.' }, 'fable-test')
+    back('a4', planText, 'fable-test')
+    assert.equal(pre('Bash', direct).status, 0, 'a Fable agent handed this plan back')
+    assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 0)
+    const verdict = { ...PR, body: 'Gate 5/5 (L, round 4)\nCI green, shadow fixed.' }
+    launch('r1', { subagent_type: 'code-reviewer', model: 'opus', prompt: 'Review PR 13; open with "Gate <score>/5 (<size>, round <n>)".' }, 'opus-test')
+    assert.match(pre('mcp__github__add_issue_comment', verdict).stderr, /a builder cannot pass/, 'no report handed back yet')
+    back('r1', 'Gate 5/5 (L, round 4)\nNo findings.', 'opus-test')
+    assert.equal(pre('mcp__github__add_issue_comment', verdict).status, 0, 'the reviewer\'s handed-back report counts')
+    assert.equal(readLedger(join(dir, 'gate'), ASSET).rounds.at(-1).pass, true)
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(log, { force: true }) }
+})
