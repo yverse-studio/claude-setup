@@ -36,7 +36,7 @@ What the file holds and why (docs: code.claude.com permissions, permission-modes
 read 2026-10-26):
 
 - **allow**: narrow rules for routine work (git, gh, npm scripts, node checks, the GitHub and remote
-  MCP tools incl. merge, workflow dispatch, `add_repo`). No generic file commands (`cat`, `grep`,
+  MCP tools, workflow dispatch, `add_repo`; the two merge tools still listed are dead lines, deny wins). No generic file commands (`cat`, `grep`,
   `find`, `cp`, `mv`): a Bash allow would read past the `Read(**/.env)` deny, and `find -exec` runs
   anything; auto mode passes them by itself. No `npm install` (install scripts), only `npm ci`; no
   `push_files` / `create_or_update_file` (they can write `main`); `git push` to `main` is denied. An allow rule resolves at once, without the
@@ -52,8 +52,13 @@ read 2026-10-26):
   (it can't be narrowed by argument), so the classifier and the autoMode workflow list decide.
   `scripts/guards.test.mjs` checks that no ask-first command matches an allow rule, and that the
   deletes are allowed.
-- **deny**: secrets files, `wrangler login`, force-push or delete of `main`/`master`, and local
+- **deny**: secrets files (`**/` reaches only the start folder and added ones, so `*.pem` and `*.key` are covered only there; the
+  `//**/` twins of the `.env*` and `.dev.vars` rules reach the whole disk),
+  `wrangler login`, force-push or delete of `main`/`master`, and local
   deploy commands (deploys go only through Workers Builds: a deny answers at once, an ask would stall).
+  Since #1032 also a merge past the counter (`gate.md`, Rounds), edits of the installed guards, rule pages
+  and plugins, the role, start and model marks of a session, the verdict files of assets, `find` over a drive or the home folder,
+  and skill cards. Each of these has a row in `scripts/deny-rules.test.mjs`: what it stops, and the near miss that passes.
 - **autoMode**: read from user settings only (never from a repo's `.claude/settings.json`). It keeps
   `"$defaults"` in every list (without it the built-in blocks vanish) and adds the org, our domains,
   the standing approval, and allow lines for the gated merge, setup-repo edits on a branch, routine
@@ -65,6 +70,32 @@ read 2026-10-26):
 Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/settings.json` took effect
 in the running session at once, so user settings are read there (the settings page says they are
 not; the test wins).
+
+What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; #1032 gets the table per place, cloud and laptop). It stops the plain
+way to type a mistake. It is no lock: another spelling can get past it, and then only the hooks and Layer 3 look at the call. The lists
+below are examples, not the full set. All tried lines: project files, `claude-setup/research/2026-12-25-deny-rules-probe/results.md`.
+
+- **A command rule** matches the text of one command. It also holds after `cd … &&`, in a pipe, a loop, `{ … }` and `$(…)`, and behind
+  `sudo`, `timeout`, `VAR=x` or a full path. It misses for example `bash -c "…"`, `eval "…"`, a script file, an option before the
+  subcommand (`gh pr -R o/r merge`, `gh api -X POST graphql`), a GraphQL text from a file, a pipe or a here-doc, and `curl` on
+  `/merges` or with a GraphQL text.
+- **A file rule** (`Read(…)`, `Edit(…)`) holds for the file tools. In Bash it holds only where the full file name stands in the line, as
+  the argument of a command Claude Code knows or after a plain `<` or `>`: `cat .env`, `grep x .env`, `rm <folder>/a.json`. Known are
+  for example `cat`, `head`, `tail`, `sed`, `awk`, `grep`, `cp`, `mv`, `rm`, `tee`, `touch` and `mkdir`. It misses for example:
+  - a name that the shell fills in: `cat .env*`, `rm <folder>/*.json`, `for f in .env; do cat $f; done`, `> $HOME/…`;
+  - a whole folder: `grep -r x .`, `cp -r . <elsewhere>`; and where the rule names files (`gate/*.json`) and not the tree (`docs/**`),
+    also `rm -rf <folder>`, `mv <folder> …` and `cp -r x/. <folder>`;
+  - a command it does not know: `less`, `more`, `. .env`, `source`, `find … -exec` and `-delete`, `git`, `tar`, `ln`, `install`, `dd`,
+    `truncate`, `curl -o`, `perl`, `python3`, `node`, `bash -c`;
+  - a known command behind `sudo`, in `$(…)` or in `{ … }`, and `cat` with its full path (`/bin/cat .env`);
+  - a redirect after a block or a here-doc: `done < .env`, `{ …; } > file`, `cat <<E > file` (`cat > file <<E` is stopped).
+- **The `find` rules** miss for example `find /*`, `find //`, `find . /`, `find -L /`, `cd / && find .` and a slash after the home folder
+  (`find /root/`, `find $HOME/`). `$HOME` has two rules, because `find $HOME *` does not match where the home folder lies in the start
+  folder or an added one; there only the rule with the real folder does (`find /root *`).
+- **A harmless line is refused too** when `/merge` stands anywhere after `pulls/`: in a text (`gh api … -f body="see docs/merge.md"`:
+  put it in a file, `-F body=@<file>`) or behind a pipe (`gh api …/pulls/5/files | grep /merge`: with a pipe the whole line is matched
+  as well, so save the output to a file and filter that in the next call).
+- **Undo:** a PR, and on the laptop also by hand, because `install.mjs` only adds deny rules.
 
 ## Layer 3: Claude's own safety check
 
