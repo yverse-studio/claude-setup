@@ -65,7 +65,7 @@ No scripts inside an asset: data and at most one recipe file; build scripts live
 │  │                  nsfw/reference/{boards,camera,poses,motion,contact}/
 │  │                  _engine/ (pair engine: core, projects, docs) · _retarget/ (tools)
 │  │                  _source/ (raw, read-only): free packs at the top, 18+ ones in nsfw/_source/{video,games}/
-│  ├─ sounds/         {foley,ambience,human,music,ui}/SN_<name>/ · nsfw/
+│  ├─ sounds/         {foley,ambience,human,music,ui}/SN_<name>/ · video-studio/ (CC0 SFX and beds, sound/README.md) · nsfw/
 │  └─ footage/        <YYYY-MM-DD>-<shoot>/ (source/ export/proxy/ STATUS.md): his real shoots
 ├─ projects/          games/<name>/ videos/<YYYY-MM-DD>-<name>/ films/<name>/   README names its repo; STATUS.md
 │  └─ games/<name>/   reference/look/ · ch<NN>/<scene>/ (<scene>.blend reference/ preview/ render/ gate/ STATUS.md)
