@@ -166,7 +166,7 @@ repository's .claude/skills/ aren't available"). Our skills only worked there be
 playbooks or a brief named a file. User-scope plugins installed by `cloud/setup.sh` and account skills do load.
 So the cross-project skills ship as the plugin `setup-skills` (`mods/setup-skills`, marketplace
 `.claude-plugin/marketplace.json` at the repo root, name `claude-setup-mods`), installed by `cloud/setup.sh`
-(threads) and `install.mjs` (laptop). Prototype: only `publish`, symlinked from `mods/setup-skills/skills/publish`, so
+(threads) and `install.mjs` (laptop). Prototype: only `publish`, symlinked from `.claude/skills/publish`, so
 git keeps one source (the install dereferences the link; tested 2026-11-08, `claude plugin details` shows
 ~71 tokens always-on). The cloud proof (a fresh project thread lists the plugin skills) is checked after the merge of the 24-skill rollout; a Linux or macOS PC then lists them twice (user skills and plugin skills), and on Windows a checkout without `core.symlinks` gives the plugins no skills.
 Rule: "always do X" stays in CLAUDE.md, "how to do X" becomes a skill; no account skills for our own rules.
