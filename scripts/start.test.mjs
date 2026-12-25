@@ -2,12 +2,14 @@
 // Nothing calls it yet (#1015 does). Run: node --test scripts/start.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { logStart, refreshIssues, startsWeek, statsLine } from '../global/card-render.mjs'
 import { gateStep } from '../global/gate-rounds.mjs'
 import { handsOff, sessionFile } from '../global/rule-guard.mjs'
 import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
@@ -372,6 +374,38 @@ test('nobody waits for the project folder: a child of its own writes the log and
   assert.ok(!existsSync(file), 'the command is back before the slow list is')
   for (let i = 0; i < 100 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 100))
   assert.match(text(file), /## In work\n\n- #7 Fix the lamp \(Programmer/, 'the log came first, so its own item is in work')
+})
+
+// Every open costs about 80 ms on a cold project folder: 305 logs took 24 s, and the hook that writes the lists at each post has 5.
+test('the lists and the 7-day line open only the start logs of the last 7 days', (t) => {
+  const out = mkdtempSync(join(tmpdir(), 'start-logs-'))
+  t.after(() => rmSync(out, { recursive: true, force: true }))
+  const now = new Date('2026-12-25T10:00:00Z')
+  const log = (hoursAgo, item) => logStart({ session: randomUUID(), item, role: 'Programmer' }, out, new Date(now - hoursAgo * 36e5))
+  for (let n = 0; n < 300; n++) log(24 * (8 + (n % 40)), '#8')
+  log(1, '#7')
+  const real = fs.readFileSync
+  let opened = 0
+  fs.readFileSync = (file, ...rest) => { if (String(file).includes('brief-log')) opened++; return real(file, ...rest) }
+  syncBuiltinESMExports()
+  t.after(() => { fs.readFileSync = real; syncBuiltinESMExports() })
+  const opens = (run) => { opened = 0; const got = run(); return [opened, got] }
+  const issue = (number) => ({ number, title: `Job ${number}`, state: 'open', labels: ['plan'], updated: now.toISOString() })
+  const lists = () => { rmSync(join(out, 'ISSUES.md'), { force: true }); refreshIssues(() => ({ repo: 'o/r', issues: [issue(7), issue(8)] }), out, now); return text(join(out, 'ISSUES.md')).split('## In work')[1].split('## Waits')[0] }
+
+  const [forLists, inWork] = opens(lists)
+  assert.equal(forLists, 1, 'ISSUES.md opens the young log only')
+  assert.match(inWork, /#7/)
+  assert.doesNotMatch(inWork, /#8/)
+  const [forLine, week] = opens(() => startsWeek(out, now))
+  assert.equal(forLine, 1, 'so does the card\'s line')
+  assert.match(week, /: 1, started 1 /)
+
+  log(24 * 7 - 1, '#8') // 18 December 11:00, inside the 7 days
+  log(24 * 7 + 1, '#9') // the same day at 09:00, outside
+  assert.match(lists(), /#8/, 'the first day counts from the hour on')
+  assert.match(startsWeek(out, now), /: 2, started 2 /)
+  assert.match(statsLine(out), /^starts 303:/, 'without a date every log counts')
 })
 
 test('the log names a typed brief and the lines that were missing; a checkout leaves the card alone', (t) => {
