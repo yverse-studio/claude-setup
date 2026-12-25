@@ -8,7 +8,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pregateCheck } from '../global/rule-guard.mjs'
+import { pregateCheck } from '../global/asset-guard.mjs'
 import { inputsProblems } from './pipeline-gates.mjs'
 
 const isFile = (p) => { try { return statSync(p).isFile() } catch { return false } } // a folder is not a picture

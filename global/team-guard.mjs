@@ -45,7 +45,7 @@ export function rulesLoaded(cwd, home) {
 // One curl for all files (it honours HTTPS_PROXY). A failed or cut-off run replaces nothing; a file
 // replaces the copy only when it arrived whole. The .new names carry the pid, so two starts never share one.
 // #880: the guards come from the setup-guards plugin, mirrored here by plugins-refresh.sh (`mirror`); a guard is downloaded only when missing.
-export const GUARD_FILES = ['context-guard.mjs', 'compact-guard.mjs', 'attempt-guard.mjs', 'team-guard.mjs', 'rule-guard.mjs', 'gate-rounds.mjs', 'card-render.mjs']
+export const GUARD_FILES = ['context-guard.mjs', 'compact-guard.mjs', 'attempt-guard.mjs', 'team-guard.mjs', 'rule-guard.mjs', 'gate-rounds.mjs', 'card-render.mjs', 'asset-guard.mjs', 'laptop-guard.mjs']
 const parses = (f) => { try { execFileSync(process.execPath, ['--check', f], { stdio: 'ignore', timeout: 2000 }); return true } catch { return false } }
 // Two downloads, so a guard missing on main (renamed, or not merged yet) never costs the boot files,
 // and each keeps its own time limit inside the hook's 5 s.

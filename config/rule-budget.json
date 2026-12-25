@@ -142,7 +142,7 @@
     },
     "docs/MAP.md": {
       "count": 1,
-      "bytes": 16699
+      "bytes": 16697
     },
     "docs/TEAMS.md": {
       "count": 2,
@@ -170,7 +170,7 @@
     },
     "docs/pc-claude-user.md": {
       "count": 2,
-      "bytes": 9151
+      "bytes": 9148
     },
     "docs/permissions.md": {
       "count": 1,
@@ -234,14 +234,16 @@
     }
   },
   "maxBytes": {
+    "global/asset-guard.mjs": 40960,
     "global/attempt-guard.mjs": 5120,
     ".claude/skills/operator/roles/project-manager.md": 9216,
     "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 78848,
+    "global/laptop-guard.mjs": 9216,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 183296,
+    "global/rule-guard.mjs": 139264,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,

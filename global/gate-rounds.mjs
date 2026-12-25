@@ -309,12 +309,15 @@ export const gateBrief = (brief) => namesLook(brief) && !pictureOk(brief) ? `Pic
 // `Owner rows: <path>` (or `Build check: <path>`, slice 4) names the report; a verdict that names a `Pre-gate:` file takes its rows from that file. The list is read from the first root only, as in pregateCheck.
 const ROWS_LINE = /^[ \t>*_-]*(?:Owner rows|Build check):[ \t*_`]*(\S+?)[ \t*_`]*$/im
 const PREGATE_LINE = /^[ \t>*_-]*Pre-gate:[ \t*_`]*(?:(plan|gate)\s+)?(\S+?)[ \t*_`]*$/im
+// The rows are read by asset-guard.mjs (#1034). Only the CLI loads it, never the hook; without it no pass is counted.
+let rowRules = {}
+export const loadRows = async () => { try { rowRules = await rules.loadGuard('asset-guard.mjs') } catch { /* rowsProblem says it */ } }
 export function rowsProblem(body, env = process.env) {
   const roots = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].filter((d) => d && existsSync(d))
   const listFile = roots[0] && join(roots[0], 'OWNER-REGRESSIONS.md')
   if (!listFile || !existsSync(listFile)) return null // no list, no rows check
-  if (typeof rules.ownerRows !== 'function' || typeof rules.ownerRowProblems !== 'function') return 'gate owner rows: the installed rule-guard.mjs is older than the counter and cannot read the rows; refresh the installed guards (node install.mjs, or a new cloud thread).'
-  const list = rules.ownerRows(read(listFile))
+  if (typeof rowRules.ownerRows !== 'function' || typeof rowRules.ownerRowProblems !== 'function') return 'gate owner rows: asset-guard.mjs is missing or older than the counter, so the rows cannot be read; refresh the installed guards (node install.mjs, or a new cloud thread).'
+  const list = rowRules.ownerRows(read(listFile))
   if (list.problems.length) return `gate owner rows: OWNER-REGRESSIONS.md is red (${list.problems[0]}); fix the list first (gate.md, Owner regression rows).`
   const ask = 'a counted PASS in a project with OWNER-REGRESSIONS.md carries a line `Owner rows: <path>` naming a report whose `## Owner rows` block is green (`Rows type: code|plan|build`, or the pre-gate file; gate.md, Owner regression rows)'
   const text = String(body ?? '').replace(/`/g, '')
@@ -330,10 +333,10 @@ export function rowsProblem(body, env = process.env) {
   if (!at) return `gate owner rows: ${path} does not exist below the project files; ${ask}.`
   const report = read(at)
   const ownType = (report.match(/^[ \t>*_-]*\**Type\**:\**[ \t]*(\w+)/im)?.[1] ?? '').toLowerCase()
-  if (pre && !(rules.PREGATE_TYPES ?? []).includes(ownType)) return `gate owner rows: this verdict names the pre-gate file ${pre}, but that file has no pre-gate "Type:" line (${(rules.PREGATE_TYPES ?? []).join(', ')}); a "Rows type:" report cannot stand in for a pre-gate file (gate.md, Owner regression rows).`
+  if (pre && !(rowRules.PREGATE_TYPES ?? []).includes(ownType)) return `gate owner rows: this verdict names the pre-gate file ${pre}, but that file has no pre-gate "Type:" line (${(rowRules.PREGATE_TYPES ?? []).join(', ')}); a "Rows type:" report cannot stand in for a pre-gate file (gate.md, Owner regression rows).`
   const size = (p) => { try { return readFileSync(p).length } catch { return 0 } }
   const isFile = (p) => { const f = safe(p); return !!f && [...roots, join(at, '..')].some((d) => size(join(d, f)) > 0) }
-  const bad = rules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', type: pre ? ownType : '', isFile }) // a pre-gate file is read at the stage the verdict names and as the type checked above (a verdict's own "Pre-gate: plan" is trusted like a Rows type: plan label); a Rows type: plan report is plan level by its type
+  const bad = rowRules.ownerRowProblems(report, list, { stage: pre && preStage === 'plan' ? 'plan' : 'gate', type: pre ? ownType : '', isFile }) // a pre-gate file is read at the stage the verdict names and as the type checked above (a verdict's own "Pre-gate: plan" is trusted like a Rows type: plan label); a Rows type: plan report is plan level by its type
   return bad.length ? `gate owner rows: ${path} is red, first problem: ${bad[0]}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}. A pass is not counted until its rows block is green (gate.md, Owner regression rows).` : null
 }
 
@@ -819,6 +822,7 @@ export function cli(argv, env = process.env, gh = GH(env)) {
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
+  await loadRows()
   const { code, text } = cli(process.argv.slice(2))
   ;(code ? process.stderr : process.stdout).write(`${text}\n`)
   process.exitCode = code

@@ -4,7 +4,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { BRIEF_FIELDS, CHECKLISTS, GATE_BUILDER_ROLES, GUARD_FILES, LEAD_TIER, TEMPLATE_HASHES, badRole, badTeam, coordinatorCard, kitNames, kitRows, rosterNames } from './team-guard.mjs'
-import { GATE_ROLES, ownerRows, parseDocsList, roleOf } from './rule-guard.mjs'
+import { GATE_ROLES, roleOf } from './rule-guard.mjs'
+const { ownerRows, parseDocsList } = await import('./asset-guard.mjs').catch(() => ({})) // for SETTLED.md
 
 export const CARD_MAX = 7600 // grows on purpose only (7,400 to 7,600 for SETTLED.md, #873)
 export const INDEX_MAX = 20000
@@ -295,7 +296,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- #873: post_message renders SETTLED.md, what is settled: the active rows of OWNER-REGRESSIONS.md and the last 30 lines of every
 // decisions file PREGATE-DOCS.md lists (type `decisions`), all at the project-files root. `rows <sha8>` hashes the lines without times,
-// so a re-render of the same lines keeps it (a thread's decision card gets the rows that match it as a note, rule-guard settledNote).
+// so a re-render of the same lines keeps it.
 const SETTLED_TAIL = 30
 const stampUtc = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
 const dataLine = (t) => String(t).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)

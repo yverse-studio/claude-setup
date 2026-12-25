@@ -7,8 +7,10 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readFileSync
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { manifest, check, stamp } from './build-check.mjs'
-import { buildHandInMissing, ownerRows } from '../global/rule-guard.mjs'
+import { buildHandInMissing as handInOf, ownerRows } from '../global/asset-guard.mjs'
+import { seen } from './guard-seen.mjs'
 
+const buildHandInMissing = seen('build-check', handInOf, (role, env) => [role, env])
 const sha = (s) => createHash('sha256').update(s).digest('hex')
 const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'
 const OLD = 'old A-pose bytes'

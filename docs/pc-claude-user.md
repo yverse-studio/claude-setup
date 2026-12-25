@@ -79,7 +79,7 @@ Nothing opens on yskills' screen while Claude works, on any machine, unless he a
 2026-11-11: "ich will nicht das mir irgendwas in gesicht springt jemals wenn du arbeitest außer ich sage
 es"): no exe, browser, Explorer window, Blender UI or popup. Screenshots come from a headless browser
 (Playwright), renders from `blender -b`, helpers from `Start-Process -WindowStyle Hidden`. When he asked to
-see something, the command ends with `# yskills asked`. [guard: hook global/rule-guard.mjs]
+see something, the command ends with `# yskills asked`. [guard: hook global/laptop-guard.mjs]
 
 ## Long laptop jobs
 
@@ -116,7 +116,7 @@ Check: `powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE` shows `Current AC 
 Threads started `find /` in Git Bash on Windows. It hangs, pins one CPU core per call and grows the kernel Paged Pool past 6 GB; Task Manager's process list shows nothing, and the tool's own timeout kills the shell but leaves `find.exe` running, orphaned.
 
 - On Windows (Git Bash) `find /`, a drive root (`/c`, `C:/`), `~` and a `find` with no path are refused; search files with the Glob tool, contents with the Grep tool, or give `find` one fixed project folder (`find ./src -name x`). [guard: hook global/rule-guard.mjs, test scripts/guards.test.mjs]
-- A long foreground command (the tool timeout raised above 2 min) carries its own `timeout <seconds>` prefix, or runs through `scripts/laptop-job.mjs`, or in PowerShell uses `-Timeout` on Wait-Process or Wait-Job. [guard: hook global/rule-guard.mjs, test scripts/guards.test.mjs]
+- A long foreground command (tool timeout above 2 min) carries its own `timeout <seconds>` prefix, or runs through `scripts/laptop-job.mjs`, or in PowerShell uses `-Timeout` on Wait-Process or Wait-Job. [guard: hook global/laptop-guard.mjs, test scripts/laptop-guard.test.mjs]
 - Before a Blender or Ren'Py job, `scripts/heavy-precheck.mjs` reads the kernel Paged Pool (limit 4 GB, `HEAVY_PAGED_POOL_MAX_GB`) and every `find.exe` (orphaned or running over 10 min); red prints `PRECHECK BLOCKED: <why>` and the job does not start, the thread reports it to yskills (his fix: `taskkill /F /IM find.exe`, a restart if the pool stays high). It never kills anything and skips when it cannot read the probes. `scripts/laptop-job.mjs` runs it for every heavy job. [guard: test scripts/heavy-precheck.test.mjs]
 
 ## Dropped sessions and permissions (2026-11-03)

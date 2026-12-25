@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { ownerRows, sessionFile } from '../global/rule-guard.mjs'
-import { answered, cli, gateStep, gateBrief, namesLook, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
+import { ownerRows } from '../global/asset-guard.mjs'
+import { sessionFile } from '../global/rule-guard.mjs'
+import { answered, cli, gateStep, gateBrief, loadRows, namesLook, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const STAMPS = sweepGuardLogs() // the folder of the session files: roles, models, grants
+await loadRows() // as the counter's own main block does before cli()
 
 // #785: a Researcher that reaches a merge is told the next step (message_coordinator, a `Programmer · fix` thread at size S); a builder's merge is unchanged.
 test('a Researcher merge is refused with the path: coordinator starts a Programmer fix thread (#785)', () => {
@@ -1184,6 +1186,7 @@ test('#1013 posting: next to an older rule-guard the counter refuses with a reas
   writeFileSync(join(dir, 'counter.mjs'), readFileSync(join(root, 'global/gate-rounds.mjs'), 'utf8')); writeFileSync(join(dir, 'rule-guard.mjs'), 'export {}\n')
   writeFileSync(join(pf, 'OWNER-REGRESSIONS.md'), ROWS_LIST); writeFileSync(join(dir, 'v.md'), 'Gate 5/5 (S)\n1 CI pass')
   const old = await import(pathToFileURL(join(dir, 'counter.mjs')).href), env = { CLAUDE_SETUP_PROJECT_FILES: pf, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: 'old1' }
+  await old.loadRows()
   assert.match(old.rowsProblem('Gate 5/5 (S)', env), /older than the counter/)
   for (const as of [[], ['--as', 'evaluator']]) assert.match(old.cli(['record', 'clip', ...as, '--body-file', join(dir, 'v.md')], env).text, NO_GRANT, 'it cannot name the folder of the grant')
   rmSync(dir, { recursive: true, force: true })

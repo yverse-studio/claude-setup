@@ -6,10 +6,12 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ownerCorrectionMissing, ownerCorrectionBrief } from '../global/rule-guard.mjs'
+import { ownerCorrectionMissing as correctionOf, ownerCorrectionBrief } from '../global/asset-guard.mjs'
+import { seen } from './guard-seen.mjs'
 import { renderBrief, CARD_MAX } from '../global/card-render.mjs'
 import { buildCard } from './coordinator-card.mjs'
 
+const ownerCorrectionMissing = seen('owner-correction', correctionOf)
 const here = dirname(fileURLToPath(import.meta.url))
 const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'
 const row = (id, o = {}) => `| ${id} | 2026-12-06 | "characters stand in A-pose, they look floating" | ${o.source ?? 'https://claude.ai/code/x#cmsg_01ABC'} | all | cmd: node ok.mjs | none, a number check | ${o.old ?? 'none, nothing replaced'} | ${o.status ?? 'active'} |`

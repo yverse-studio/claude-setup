@@ -12,7 +12,7 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildCheckFile } from '../global/rule-guard.mjs'
+import { buildCheckFile } from '../global/asset-guard.mjs'
 import { runOwnerRows } from './pipeline-gates.mjs'
 import { manifest } from './build-id.mjs'
 

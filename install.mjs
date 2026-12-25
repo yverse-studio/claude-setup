@@ -140,6 +140,7 @@ items.push(['global/attempt-guard.mjs', join('claude-setup', 'attempt-guard.mjs'
 items.push(['global/live-hook.mjs', join('claude-setup', 'live-hook.mjs')])
 items.push(['global/team-guard.mjs', join('claude-setup', 'team-guard.mjs')])
 items.push(['global/rule-guard.mjs', join('claude-setup', 'rule-guard.mjs')])
+for (const f of ['asset-guard.mjs', 'laptop-guard.mjs']) items.push([`global/${f}`, join('claude-setup', f)]) // the checks rule-guard loads when a call needs them (#1034)
 items.push(['global/gate-rounds.mjs', join('claude-setup', 'gate-rounds.mjs')]) // the hard gate round counter rule-guard calls (operator/gate.md, Rounds)
 items.push(['global/card-render.mjs', join('claude-setup', 'card-render.mjs')]) // renders the coordinator card, ROSTER.md and briefs/ so a thread start refreshes a stale folder (M50 slice B)
 items.push(['global/live-shot.ps1', join('claude-setup', 'live-shot.ps1')])

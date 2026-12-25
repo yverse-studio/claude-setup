@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pregateCheck, ownerRows } from '../global/rule-guard.mjs'
+import { pregateCheck, ownerRows } from '../global/asset-guard.mjs'
 import { budgetFiles } from './rule-budget.mjs'
 import { manifest, sha256 } from './build-id.mjs'
 

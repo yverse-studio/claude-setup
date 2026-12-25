@@ -59,7 +59,7 @@ const CASES = {
   'build-check': { calls: same(POSTS, { text: 'Done: https://github.com/o/r/pull/1\nBuild: builds/game.zip' }), set: () => ({ role: 'Programmer' }) },
   'owner-correction': { calls: { [POST]: { text: 'Done: https://github.com/o/r/pull/1' } }, set: () => ({ transcript: spawned('Role: Programmer · Kit: setup · Size: S\nOwner correction: https://claude.ai/code/x#cmsg_01ABC') }) },
   'blender-busy': { calls: same(SHELLS, { command: 'blender -b f.blend' }), set: () => ({ env: { CLAUDE_SETUP_PROCS: 'blender -b --python bl_server.py' } }) },
-  'blender-runner': { calls: same(SHELLS, { command: 'blender -b f.blend' }), set: () => ({ env: { STUDIO_ROOT: 'S:/Studio' } }) },
+  'blender-runner': { calls: same(SHELLS, { command: 'blender -b f.blend' }), set: () => ({ env: { STUDIO_ROOT: '/studio' } }) },
   'find-hang': { calls: { Bash: { command: 'find / -name x' }, PowerShell: { command: 'bash -c "find / -name x"' } }, set: () => ({ env: { OS: 'Windows_NT' } }) },
   'guard-mirror': { gone: ['gate-rounds.mjs'], calls: same(FILES, { file_path: '/home/u/.claude/plugins/installed_plugins.json' }) }, // with the counter there, `gate` refuses this write first
   'long-timeout': { calls: same(SHELLS, { command: 'ffmpeg -i a.mp4 b.mp4', timeout: 600000 }), set: () => ({ env: { OS: 'Windows_NT' } }) },
@@ -127,7 +127,7 @@ test('GUARD_CHECKS lists every check the hook runs, and each has one sample call
   const src = readFileSync(join(root, 'global/rule-guard.mjs'), 'utf8')
   const block = src.split('const allSteps = [')[1].split('\n        ]')[0]
   const decide = [...src.match(/export const DECIDE_IDS = \[([^\]]*)\]/)[1].matchAll(/'([\w-]+)'/g)].map((m) => m[1])
-  const run = [...[...block.matchAll(/^ {10}\['([\w-]+)'/gm)].map((m) => m[1]), ...decide]
+  const run = [...[...block.matchAll(/^ {10}(?:\[|held\()'([\w-]+)'/gm)].map((m) => m[1]), ...decide]
   assert.deepEqual(Object.keys(GUARD_CHECKS).sort(), run.sort(), 'the hook and the table name the same checks')
   assert.deepEqual(Object.keys(CASES).sort(), Object.keys(GUARD_CHECKS).sort(), 'a check without a sample call')
   for (const [id, c] of Object.entries(GUARD_CHECKS)) assert.deepEqual(Object.keys(CASES[id].calls).sort(), [...c.tools].sort(), `${id}: one sample call per tool`)

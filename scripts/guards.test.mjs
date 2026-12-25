@@ -764,17 +764,17 @@ test('rule guard: a thread start installs the guards and boot files an old image
   const bin = mkdtempSync(join(tmpdir(), 'fakecurl-'))
   try {
     for (const f of ['rule-guard.mjs', 'team-guard.mjs', 'gate-rounds.mjs', 'context-guard.mjs', 'compact-guard.mjs', 'card-render.mjs']) cpSync(join(root, 'global', f), join(dir, f))
-    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/attempt-guard.mjs) printf '#!/usr/bin/env node\\n' > "$out" ;; *checklists.md) echo '## Garment' > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; url="$3"; shift 3\n    mkdir -p "$(dirname "$out")"\n    case "$url" in *global/attempt-guard.mjs|*global/asset-guard.mjs|*global/laptop-guard.mjs) cp "${join(root, 'global')}/\${url##*/}" "$out" ;; *checklists.md) echo '## Garment' > "$out" ;; esac\n  else shift; fi\ndone\n`, { mode: 0o755 })
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_SETUP_RULE_GUARD: '' }
     const brief = `<wake reason="spawn"><relay>\nRole: Programmer · Kit: setup · Size: S${FULL}</relay></wake>`
     const run = (prompt, session, transcript = '') => spawnSync(process.execPath, [join(dir, 'rule-guard.mjs'), 'prompt'], { input: JSON.stringify({ prompt, cwd: root, session_id: session, transcript_path: transcript }), encoding: 'utf8', env }).stdout
-    assert.match(run(brief, `old1${process.pid}`), /Guards in this session: [0-9a-f]{8} \(7\/7 installed\)/, 'the spawn start names all guards')
-    assert.ok(existsSync(join(dir, 'attempt-guard.mjs')), 'the guard the old image never listed is installed')
+    assert.match(run(brief, `old1${process.pid}`), /Guards in this session: [0-9a-f]{8} \(9\/9 installed\)/, 'the spawn start names all guards')
+    for (const f of ['attempt-guard.mjs', 'asset-guard.mjs', 'laptop-guard.mjs']) assert.ok(existsSync(join(dir, f)), `${f}: the guard the old image never listed is installed`)
     assert.ok(existsSync(join(dir, '.claude/skills/operator/checklists.md')), 'the boot file the old image never listed is installed')
     rmSync(join(dir, 'attempt-guard.mjs'))
     const transcript = join(dir, 't.jsonl')
     writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: brief } }))
-    assert.match(run('<wake reason="mention"><message>hi</message></wake>', `old2${process.pid}`, transcript), /Guards in this session: [0-9a-f]{8} \(7\/7 installed\)/, 'a thread whose brief is found in the transcript gets the line too')
+    assert.match(run('<wake reason="mention"><message>hi</message></wake>', `old2${process.pid}`, transcript), /Guards in this session: [0-9a-f]{8} \(9\/9 installed\)/, 'a thread whose brief is found in the transcript gets the line too')
     const repo = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'prompt'], { input: JSON.stringify({ prompt: brief, cwd: root, session_id: `old3${process.pid}` }), encoding: 'utf8', env }).stdout
     assert.match(repo, /Guards in this session/, 'a checkout still names its guards')
     assert.equal(existsSync(join(root, 'global', '.claude')), false, 'run from a git checkout, it writes no boot files into the repo')
@@ -1330,68 +1330,6 @@ test('rule guard: a PR in a repo with a PROGRESS.md warns when ## Jetzt is missi
   } finally { rmSync(repo, { recursive: true, force: true }) }
 })
 
-// yskills 2026-11-03: the Blender workflow tips are enforced so no progress is lost (one Blender slot, bl_server.py).
-test('rule guard: no second headless Blender while bl_server.py runs', async () => {
-  const { blenderStart, blenderServerBusy } = await import('../global/rule-guard.mjs')
-  const starts = ['blender -b x.blend', '"/c/Program Files/Blender Foundation/Blender 5.1/blender.exe" -b --python a.py', '& "C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe" --background f.blend', 'cd /x && blender.exe -b f.blend', '$BL -b f.blend', '%BL% -b --python j.py', 'Start-Process -FilePath "C:\\B\\blender.exe" -ArgumentList \'-b f.blend\'', 'nohup blender -b f.blend > log 2>&1 &'] // path-lint: fixture
-  for (const c of starts) assert.ok(blenderStart(c), c)
-  for (const c of ['python scripts/blender/pose_precheck.py', 'ls tools/blender/', 'grep -i blender log.txt', 'echo "blender-5.1"', 'git commit -m "fix: blender pose"']) assert.equal(blenderStart(c), null, c)
-  const server = '"C:/Program Files/Blender Foundation/Blender 5.1/blender.exe" -b --factory-startup --python C:/x/qa/bl_server.py -- C:/x/bl_jobs' // path-lint: fixture
-  const busy = (command, procs = `node.exe\n${server}`, tool = 'Bash') => blenderServerBusy(tool, { command }, procs)
-  assert.match(busy('blender -b f.blend --python render.py') ?? '', /bl_server\.py läuft.*bl_jobs.*submit_strip\.sh.*NIGHT-CHAIN\.md.*Persistent Blender/s)
-  assert.match(busy('& "C:\\B\\blender.exe" --background f.blend', undefined, 'PowerShell') ?? '', /bl_server/, 'PowerShell too')
-  assert.equal(busy('blender -b f.blend', 'node.exe\nbash -c "grep bl_server.py x"'), null, 'no bl_server running')
-  assert.equal(busy(server), null, 'the command that starts bl_server.py itself')
-  assert.equal(busy('blender f.blend'), null, 'not headless')
-  assert.equal(busy('blender --version'), null)
-  assert.equal(blenderServerBusy('Write', { command: 'blender -b' }, server), null)
-  let listed = 0
-  blenderServerBusy('Bash', { command: 'git status' }, () => { listed++; return server })
-  assert.equal(listed, 0, 'processes are listed only for a headless Blender start')
-
-  const read = (file_path) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: file_path, name: 'Read', input: { file_path } }] } })
-  process.env.STUDIO_ROOT ??= join(tmpdir(), 'studio-root-test') // the resolver has no default root
-  const plan = read(studioPath('companyxy', 'ch01', 'NACHT-FIX-PLAN.md'))
-  const animator = read(studioPath('repos', 'claude-setup', '.claude', 'skills', 'operator', 'roles', 'animator.md'))
-  const dir = mkdtempSync(join(tmpdir(), 'blender-guard-'))
-  rmSync(join(tmpdir(), 'claude-setup-guardlog-s1.jsonl'), { force: true }) // #729: the fixed session id keeps its guard log in tmpdir between runs
-  try {
-    const t = join(dir, 's1.jsonl')
-    mkdirSync(join(dir, 's1', 'subagents'), { recursive: true })
-    const run = (command, transcript, procs = '', agent_id) => {
-      writeFileSync(t, transcript)
-      return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: 's1', transcript_path: t, agent_id, tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, CLAUDE_SETUP_PROCS: procs, CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
-    }
-    assert.equal(run('node scripts/laptop-job.mjs --no-progress t -- blender -b f.blend', `${plan}\n${animator}`).status, 0)
-    assert.equal(run('blender -b f.blend', `${plan}\n${animator}`, server).status, 2, 'bl_server.py runs')
-    assert.match(run('blender -b f.blend', `${plan}\n${animator}`).stderr, /laptop-job\.mjs/, 'plain headless start on the laptop: refused, the runner named (#607)')
-    assert.equal(run('git status', '', server).status, 0)
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-a1.jsonl'), `${plan}\n${animator}`)
-    assert.equal(run('node scripts/laptop-job.mjs --no-progress t -- blender -b f.blend', '', '', 'a1').status, 0, "a subagent's own reads count")
-  } finally { rmSync(dir, { recursive: true, force: true }) }
-})
-
-// #607 (GameDev 2026-11-14): the slot lock and the RAM claim exist in scripts/laptop-job.mjs but nothing refused a headless start beside them. Plan: workflow-fable/2026-11-15-plan-607-blender-runner.md (T1 to T11).
-test('rule guard: on the laptop a headless Blender start outside laptop-job.mjs is refused (#607)', async () => {
-  const { blenderOutsideRunner } = await import('../global/rule-guard.mjs')
-  const L = { STUDIO_ROOT: 'C:/Studio' } // path-lint: fixture
-  const r = (command, env = L, tool = 'Bash') => blenderOutsideRunner(tool, { command }, env)
-  assert.match(r('blender -b x.blend -a') ?? '', /laptop-job\.mjs" --name <job> .* -- blender -b x\.blend -a /)
-  assert.match(r('blender -b x.blend -a') ?? '', /_claude\/_queue\/jobs/)
-  assert.equal(r('node scripts/laptop-job.mjs --name r --progress-file p -- blender -b x.blend -a'), null, 'wrapped')
-  assert.equal(r('blender --version'), null)
-  assert.equal(r('blender -b x.blend -a', {}), null, 'cloud: no STUDIO_ROOT')
-  assert.match(r('& "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" --background f.blend --python r.py', L, 'PowerShell') ?? '', /Blender 5\.2.blender\.exe/) // path-lint: fixture
-  const mixed = r('node scripts/laptop-job.mjs --name a --no-progress x -- blender -b a.blend -f 1; blender -b b.blend -a') ?? ''
-  assert.match(mixed, /b\.blend/)
-  assert.doesNotMatch(mixed, /a\.blend/, 'only the unwrapped part is named')
-  assert.equal(r('blender -b --factory-startup --python C:/x/qa/bl_server.py -- C:/x/bl_jobs'), null, 'the persistent server') // path-lint: fixture
-  for (const c of ['blender x.blend', 'blender --command extension list', 'grep -rn "blender -b" docs', 'git commit -m "fix: blender -b render"', 'node scripts/render-queue.mjs C:/Studio/_claude/_queue']) assert.equal(r(c), null, c) // path-lint: fixture
-  assert.equal(r('cat > run.sh <<EOF\nblender -b x.blend -a\nEOF'), null, 'a heredoc body is text')
-  for (const c of ['$BL -b f.blend -P r.py', 'timeout 600 blender -b f.blend -a']) assert.ok(r(c), c)
-  assert.equal(r('blender -b x.blend', L, 'Write'), null, 'not a shell tool')
-})
-
 // yskills 2026-11-03: the Animator handed off every ~30 min at 350k on a 1M model; the guard warns at 250k (work leaner), backstop at 700k (check the handoff triggers).
 test('context guard: silent below 250k, warns at 250k, backstop at 700k', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-guard-'))
@@ -1483,51 +1421,6 @@ test('rule guard: propose_skills is refused and names new-skill; hook matchers s
   const run = spawnSync('node', [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ tool_name: 'propose_skills', tool_input: {} }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '' } })
   assert.equal(run.status, 2, 'the hook exits 2 for propose_skills')
   assert.match(run.stderr, /new-skill/)
-})
-
-test('rule-guard: nothing opens on his screen unless he asked', async () => {
-  const { opensWindow } = await import('../global/rule-guard.mjs')
-  const w = (command) => opensWindow('Bash', { command })
-  const bl = '"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"' // path-lint: fixture
-  for (const c of ['explorer C:\\Users\\Claude\\Documents', 'ls ; explorer', 'Start-Process notepad.exe x.txt', 'cd x; start msedge https://a.b', 'xdg-open out.png', // path-lint: fixture
-    `${bl} scene.blend`, `${bl} x.blend -- -b`, '& "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" https://a.b', 'Invoke-Item sheet.png', // path-lint: fixture
-    'cmd /c start "" a.png', 'powershell -Command "Invoke-Item a.png"', 'node scripts/laptop-job.mjs --name r -- blender x.blend -P a.py',
-    'google-chrome https://a.b', 'chrome --headless-not https://a.b', '$p = Start-Process blender -ArgumentList x.blend -PassThru', 'Get-ChildItem *.png | ForEach-Object { Start-Process $_ }',
-    'if (Test-Path a.png) { explorer a.png }', 'nohup blender x.blend &', 'timeout 60 blender x.blend', 'xargs -I{} explorer {}', 'bash -c "explorer ."', 'cmd /k start a.png', 'npx -y playwright test --headed',
-    'npx playwright show-report', "# it's fine\nexplorer .", 'npx playwright test --headed', 'python -m webbrowser https://a.b', 'notepad a.txt']) assert.match(w(c) ?? '', /No windows/, c)
-  for (const c of ['blender -b x.blend -P a.py', `${bl} --background --python a.py`, 'blender --command extension list', 'Start-Process -WindowStyle Hidden node a.mjs',
-    'node scripts/laptop-job.mjs --name r -- blender -b x.blend -P a.py', 'chrome --headless --screenshot=a.png https://a.b', 'npx playwright test', 'grep -rn blender docs', 'npm start',
-    'git log --oneline 2>&1 | tail -3', 'explorer C:\\x # yskills asked', 'pip install bpy', 'rg -n "start|explorer" docs', 'git commit -m "docs; explorer opens no window"',
-    'grep -rn "Start-Process" docs scripts', 'git commit -m "fix: Start-Process now hidden"', 'git commit -m "guard: block \\"cmd /c start; explorer .\\" lines"', 'time grep -rn start docs', 'timeout 60 node a.mjs', 'echo Built $(date) start of run', 'echo $((1+2)) start', 'echo ${HOME} start',
-    'node a.mjs --from $(git merge-base HEAD origin/main) start', "$body = @'\nDon't open anything\nStart the server\n'@\ngh pr create --body $body", 'cat <<"END-OF-BODY" > a.md\nStart the server\nExplorer shows it\nEND-OF-BODY', 'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nBlender 5.2 is pinned\nStart the server\nExplorer shows it\nEOF\n)"',
-    'cat > notes.md <<EOF\nChrome stays headless now\nEOF']) assert.equal(w(c), null, c)
-  assert.equal(opensWindow('Write', { file_path: 'explorer.md' }), null)
-})
-
-test('rule-guard: an Archivist thread documents, it does not file references', async () => {
-  const { archivistFiles } = await import('../global/rule-guard.mjs')
-  const a = (tool, input) => archivistFiles(tool, input, 'Archivist\n')
-  for (const command of ['mv /mnt/project-files/uploads/a.jpg /mnt/project-files/refs/aussehen/', 'Copy-Item a.png C:\\Users\\Claude\\Documents\\reference\\06\\', 'cp a.png refs/x/', // path-lint: fixture
-    'cp a.png Referenzen/', 'tar xf a.tar -C refs/', 'curl -o refs/a.png https://a.b/a.png', 'cp a.png ./refs', 'cp a.png reference-images/', 'ln -s /x/a.png refs/a.png', 'cp a.png refs/heads/x.png', 'mv a.png refs/tags/', 'cd /x && cp a.png refs/', 'cp -t refs/ a.png', 'robocopy . refs\\ a.png', 'curl -sLo refs/a.png https://x/y.png', 'curl https://x/y.png > refs/a.png', 'git mv a.png refs/a.png']) assert.match(a('Bash', { command }) ?? '', /laptop lane/, command)
-  assert.match(a('Write', { file_path: '/mnt/project-files/refs/posen/x.png' }) ?? '', /laptop lane/)
-  assert.equal(a('Write', { file_path: '/mnt/project-files/refs/README.md' }), null)
-  assert.equal(a('Edit', { file_path: '/mnt/project-files/PROVEN.md' }), null)
-  assert.equal(a('Bash', { command: 'rm /mnt/project-files/_tmp/old.blend' }), null)
-  for (const command of ['git mv docs/refs/a.md docs/refs/b.md', 'curl -sL https://raw.githubusercontent.com/o/r/refs/heads/main/scripts/a.mjs', 'curl -s https://api.github.com/repos/o/r/git/refs/heads/main',
-    'git push origin refs/heads/x && cp a.py scripts/', 'tar czf /backup/refs-2026-11.tgz refs/', 'cp README.md refs', 'cp refs/a.png /backup/', 'grep -rn "cp " docs/refs/', 'grep -rln move refs/', 'rg -n "copy" refs', 'git commit -m "docs: copy the pose list to refs/"',
-    'gh pr create --title "docs: move refs index" --body "cp a refs/"', 'rsync -a refs/ /mnt/backup/refs/', 'cp -r refs /mnt/backup/refs', 'ls refs/ > refs/INDEX.md']) assert.equal(a('Bash', { command }), null, command)
-  assert.equal(archivistFiles('Write', { file_path: '/mnt/project-files/refs/posen/x.png' }, 'Animator'), null)
-  assert.equal(archivistFiles('Write', { file_path: '/mnt/project-files/refs/posen/x.png' }, null), null)
-})
-
-test('rule-guard: an Archivist thread leaves approval/ alone', async () => {
-  const { archivistFiles } = await import('../global/rule-guard.mjs')
-  const a = (tool, input) => archivistFiles(tool, input, 'Archivist\n')
-  for (const command of ['rm -rf lib/characters/CH_yumeka/approval', 'rm lib/characters/CH_yumeka/approval/A.png', 'mv lib/characters/CH_yumeka/approval/A.png /tmp/x/', 'Remove-Item lib\\characters\\CH_otonari\\approval\\A.png', 'cd x && rm approval/B.png', 'git rm lib/characters/CH_yumeka/approval/A.png', 'git mv lib/characters/CH_yumeka/approval/A.png /tmp/x/', 'truncate -s 0 approval/A.png', 'mv -t /tmp/x approval/A.png', 'Move-Item -Destination out\\x -Path approval\\A.png', 'rm approval/_superseded/../A.png', 'mv approval/A.png x/approval/_superseded/../']) assert.match(a('Bash', { command }) ?? '', /approval\//, command)
-  assert.match(a('Write', { file_path: 'lib/characters/CH_yumeka/approval/A.png' }) ?? '', /approval\//)
-  for (const command of ['cp lib/characters/CH_yumeka/approval/A.png /tmp/x/', 'ls lib/characters/CH_yumeka/approval/', 'mv a.png lib/characters/CH_yumeka/approval/_superseded/', 'mv lib/characters/CH_yumeka/approval/A.png lib/characters/CH_yumeka/approval/_superseded/', 'rm /tmp/approvals.txt', 'mv -t x/approval/_superseded approval/A.png']) assert.equal(a('Bash', { command }), null, command)
-  assert.equal(a('Edit', { file_path: 'lib/characters/CH_yumeka/approval/INDEX.md' }), null)
-  assert.equal(archivistFiles('Write', { file_path: 'x/approval/A.png' }, 'Animator'), null)
 })
 
 // yskills 2026-11-12: every thread opens with a start receipt the hook builds from the transcript (role, kit, size, Skill calls, rules hash).
@@ -2396,24 +2289,6 @@ test('rule guard: on Windows find / and find with no path are refused, find with
   assert.equal(f('tasklist | C:\\Windows\\System32\\find.exe /c "node"', W, 'PowerShell'), null) // path-lint: fixture
   for (const c of ['find --version', 'find --help', 'command -v find', 'git commit -m "docs: find / hangs\n\nmore text"', 'git commit -m "$(cat <<\'EOF\'\nfix: find / on Windows\nEOF\n)"', 'cd src && find . -name x', 'echo $(date)', 'find ./src > out.txt', 'xargs -n1 echo', 'cd /c/Studio/repos && find . -name x']) assert.equal(f(c), null, `allowed: ${c}`)
 })
-test('rule guard: on Windows a long foreground command needs its own timeout (tool timeout kills the shell, not the child)', async () => {
-  const { longNeedsTimeout } = await import('../global/rule-guard.mjs')
-  const W = { OS: 'Windows_NT' }
-  const t = (command, timeout, env = W, tool = 'Bash') => longNeedsTimeout(tool, { command, timeout }, env, 'linux')
-  assert.match(t('ffmpeg -i a.mp4 b.mp4', 600000) ?? '', /timeout <seconds>.*laptop-job\.mjs/s)
-  assert.match(t('npm ci', 300000, W, 'PowerShell') ?? '', /Wait-Process/)
-  for (const c of ['timeout 500 ffmpeg -i a.mp4 b.mp4', 'timeout -k 5 500 ffmpeg x', 'cd x && timeout 90 npm ci', 'timeout -s KILL 30 ffmpeg x', 'timeout -k 5 -s TERM 30 x', 'timeout --signal=KILL 30 x', 'cd /x && export A=1 && timeout 60 ffmpeg x', 'mkdir -p out && timeout 60 npm ci', 'node scripts/laptop-job.mjs --timeout-min 20 -- ffmpeg x']) assert.equal(t(c, 600000), null, c)
-  assert.equal(t('Wait-Process -Id 4 -Timeout 300', 600000, W, 'PowerShell'), null, 'PowerShell -Timeout')
-  assert.ok(t('Invoke-WebRequest u -TimeoutSec 5; ffmeg x', 600000, W, 'PowerShell'), '-TimeoutSec of another cmdlet is no wrapper')
-  assert.match(t('timeout /t 500 && ffmpeg x', 600000) ?? '', /timeout/, 'the cmd.exe sleep is no timeout wrapper')
-  for (const c of ['ffmpeg x # timeout 5', 'npm ci; echo "no timeout 5 here"', 'cat docs/laptop-job.mjs.md; ffmpeg x']) assert.ok(t(c, 600000), `refused: ${c}`)
-  assert.ok(t('timeout 300 npm ci', 600000, W, 'PowerShell'), 'PowerShell: timeout is the cmd sleep')
-  assert.equal(longNeedsTimeout('Bash', { command: 'npm run dev', timeout: 600000, run_in_background: true }, W, 'linux'), null, 'a background start is a service')
-  assert.equal(t('ffmpeg x', 120000), null, 'the default 2 min is short')
-  assert.equal(t('ffmpeg x', undefined), null, 'no tool timeout given')
-  assert.equal(t('ffmpeg x', 600000, {}), null, 'cloud: not a Windows host')
-  assert.equal(t('ffmpeg x', 600000, W, 'Write'), null)
-})
 test('rule guard: the pre hook refuses find / on a Windows host (live process) and lets find ./src pass', () => {
   const session = `find-live-${process.pid}-${Date.now()}`
   const run = (command) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, OS: 'Windows_NT', CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
@@ -2423,16 +2298,6 @@ test('rule guard: the pre hook refuses find / on a Windows host (live process) a
   assert.equal(run('find / -name x').status, 2, 'second refusal')
   assert.equal(run('find / -name x').status, 2, 'a safety check is never capped (the third call: a form check would pass here)')
   assert.equal(run('find ./src -name x').status, 0)
-})
-
-test('rule guard: the pre hook refuses a long command without its own timeout, and heals on the third identical refusal (live process)', () => {
-  const session = `long-live-${process.pid}-${Date.now()}`
-  const run = (command, timeout) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ session_id: session, tool_name: 'Bash', tool_input: { command, timeout } }), env: { ...process.env, OS: 'Windows_NT', CLAUDE_SETUP_RULE_GUARD: '' }, encoding: 'utf8' })
-  assert.equal(run('timeout 600 ffmpeg x', 600000).status, 0)
-  assert.equal(run('ffmpeg x', 600000).status, 2)
-  assert.match(run('ffmpeg x', 600000).stderr, /timeout <seconds>/)
-  assert.equal(run('ffmpeg x', 600000).status, 0, 'a form check passes its third hit')
-  assert.equal(run('ffmpeg x', 60000).status, 0)
 })
 
 // The find guard reads a command line the way bash does (gate rounds 1 to 3 of #758 and the security pass on its regex version): what bash runs is checked, what bash treats as text is not.
@@ -2473,17 +2338,10 @@ test('rule guard: the find guard follows bash, not the text (heredoc bodies, quo
   f(big)
   assert.ok(performance.now() - t0 < 500, 'a 100 KB message is scanned in well under the hook budget')
 })
-test('rule guard: the timeout wrapper is read as a command, not as text', async () => {
-  const { longNeedsTimeout } = await import('../global/rule-guard.mjs')
-  const W = { OS: 'Windows_NT' }
-  const t = (command, tool = 'Bash') => longNeedsTimeout(tool, { command, timeout: 600000 }, W, 'linux')
-  for (const c of ['/usr/bin/timeout 300 npm test', 'time timeout 300 npm test', 'if true; then timeout 60 npm ci; fi', 'A=1 timeout 60 npm ci', 'timeout 1.5h npm ci', 'node "C:/Studio/repos/claude-setup/scripts/laptop-job.mjs" --timeout-min 20 -- ffmpeg x', '(timeout 60 npm ci)']) assert.equal(t(c), null, c) // path-lint: fixture
-  for (const c of ['npm ci', 'npm ci && echo "timeout 60 npm ci"', 'npm ci # timeout 60', 'node scripts/other.mjs laptop-job.mjs.bak', 'timeout /t 60', 'timeout -s 60 npm ci', "echo 'x' && npm ci"]) assert.ok(t(c), `refused: ${c}`)
-})
-
 // Final gate round 1 of #758: a substitution inside double quotes is parsed to its real end, so the quotes and heredocs inside it belong to it.
 test('rule guard: quotes and heredocs inside a substitution do not end the outer string', async () => {
-  const { findHang, shellWords, longNeedsTimeout } = await import('../global/rule-guard.mjs')
+  const { findHang, shellWords } = await import('../global/rule-guard.mjs')
+  const { longNeedsTimeout } = await import('../global/laptop-guard.mjs')
   const W = { OS: 'Windows_NT' }
   const f = (command) => findHang('Bash', { command }, W, 'linux')
   const cmds = (t) => shellWords(t).filter((w) => !/^[()]$/.test(w[0])).map((w) => w.join(' '))
@@ -2501,7 +2359,8 @@ test('rule guard: quotes and heredocs inside a substitution do not end the outer
 
 // Counted gate round 2 of #758: here-strings, case patterns, [[ ]], arrays, function names, extglob and ${...} are read as bash reads them.
 test('rule guard: a here-string is no heredoc, and the word find as a pattern, array value or function name is no command', async () => {
-  const { findHang, shellWords, longNeedsTimeout } = await import('../global/rule-guard.mjs')
+  const { findHang, shellWords } = await import('../global/rule-guard.mjs')
+  const { longNeedsTimeout } = await import('../global/laptop-guard.mjs')
   const W = { OS: 'Windows_NT' }
   const f = (command) => findHang('Bash', { command }, W, 'linux')
   const cmds = (t) => shellWords(t).filter((w) => !/^[()]$/.test(w[0])).map((w) => w.join(' '))

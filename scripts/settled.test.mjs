@@ -10,8 +10,10 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { refreshSettled, renderSettled, buildCard, CARD_MAX } from '../global/card-render.mjs'
-import { settledNote } from '../global/rule-guard.mjs'
+import { settledNote as noteOf } from '../global/asset-guard.mjs'
+import { seen } from './guard-seen.mjs'
 
+const settledNote = seen('settled-read', noteOf)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
 const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'

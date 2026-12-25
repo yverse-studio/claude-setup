@@ -330,7 +330,10 @@ test('#631: the plan gate row names the old scene a plan copies, once, in the pa
 })
 
 // #689: the pre-gate file check. Fixtures live in a temp project-files folder; every red case feeds one violation to a green file.
-import { pregateProblems, pregateCheck, pregateMissing, PREGATE_TOOL_NAMES } from '../global/rule-guard.mjs'
+import { pregateProblems, pregateCheck, pregateMissing as pregateOf } from '../global/asset-guard.mjs'
+import { PREGATE_TOOL_NAMES } from '../global/rule-guard.mjs'
+import { seen } from './guard-seen.mjs'
+const pregateMissing = seen('pregate', pregateOf, (role, env) => [role, env])
 
 const PG_DOCS = {
   'docs/recipe.md': 'Passed recipe: the real garment route with a fitted shell, scored 4.9 on Mira bikini.\nSecond line about fitting.',
@@ -526,7 +529,8 @@ test('#689 gate round 1: every tool the hook checks is in the installed PreToolU
 })
 
 // ---- #866 owner regression list: the shape check, the rows job, the rows block in the pre-gate check ----
-import { ownerRows, ownerRowProblems, sessionFile } from '../global/rule-guard.mjs'
+import { ownerRows, ownerRowProblems } from '../global/asset-guard.mjs'
+import { sessionFile } from '../global/rule-guard.mjs'
 import { runOwnerRows } from './pipeline-gates.mjs'
 
 const H12 = 'a1b2c3d4e5f6'
