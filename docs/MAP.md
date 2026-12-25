@@ -169,7 +169,6 @@ Unity and Unreal are not used (they need the editor on the PC for every look); G
 | Ask rule (what needs yskills) | `CLAUDE.md` (Hard rules) | operator `SKILL.md`, `docs/USING.md` |
 | Every ask of yskills carries its clickable link (thread, PR, setting, folder) | `docs/pc-claude-user.md` (What still needs yskills' hands) | `CLAUDE.md`, coordinator card, `global/rule-guard.mjs` (replyRule) |
 | Permission prompts, the allow list and autoMode, safety-check refusals and the way around each | `docs/permissions.md` (settings in `global/settings.json`) | `CLAUDE.md`, operator `SKILL.md`, `gate.md`, `README.md`, `docs/pc-claude-user.md` |
-| What this repo has to defend, from whom, and which risks we accept | `docs/SECURITY.md` (a product has its own, from `templates/SECURITY.md`) | `gate.md` (check 4), `roles/security.md` |
 | Workflows with keys run from main only (`environment: production`) | `docs/permissions.md` (Layer 4) | `docs/permissions.md` only |
 | Auto-run, pauses and taste calls | `CLAUDE.md` (Hard rules) | operator `SKILL.md`, `docs/WORKFLOW.md` |
 | How a game build is played before the gate (blind pass, full run, death, ad hooks; the report and its nine verdicts, Controls and World life first) | `operator/roles/playtester.md`, template `operator/templates/playtest-report.md`, checked in game CI by `publish/templates/new-game/scripts/playtest-check.mjs` (+ `scripts/playtest-check.test.mjs`) | `operator/run.md` (step 5), `game-3d` |
