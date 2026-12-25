@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { buildCard } from './coordinator-card.mjs'
 import { fill } from './project-instructions.mjs'
+import { persona, personaShort } from '../global/rule-guard.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const KAOMOJI = /[(٩][^\s]{2,}[)۶]/u
@@ -41,4 +42,17 @@ test('config/persona.json is Luna with a kaomoji (the hook injects it into every
   const d = JSON.parse(readFileSync(join(root, 'config/persona.json'), 'utf8')).data
   assert.equal(d.name, 'Luna')
   assert.match(d.personality, KAOMOJI)
+})
+
+// #1039: "German like him" and "his language" were read as "the language he used last". The card's line has its test in coordinator-card.test.mjs.
+test('every place that names the reply language says German always, never "his language"', () => {
+  const r = (f) => readFileSync(join(root, f), 'utf8')
+  const places = {
+    'project-instructions.md': fill('vacation-game'), 'persona.json': persona(root), 'persona fallback': persona(join(root, 'no-such-dir')),
+    'short reminder': personaShort(root), 'CLAUDE.md': r('CLAUDE.md'), 'briefs.md': r('.claude/skills/operator/briefs.md'),
+  }
+  for (const [name, text] of Object.entries(places)) {
+    assert.doesNotMatch(text, /German like him|his (last )?language|German\s+labels only if/i, name)
+    assert.match(text, /German (always|only)|German\s+labels, also when/, name)
+  }
 })
