@@ -57,7 +57,10 @@ read 2026-10-26):
 - **autoMode**: read from user settings only (never from a repo's `.claude/settings.json`). It keeps
   `"$defaults"` in every list (without it the built-in blocks vanish) and adds the org, our domains,
   the standing approval, and allow lines for the gated merge, setup-repo edits on a branch, routine
-  GitHub writes and a verified replace.
+  GitHub writes, a verified replace, local media and 3D jobs (Blender, Python, ffmpeg in the working,
+  shared or approved device folders) and self check-ins via `send_later` (yskills 2026-12-25: the media
+  jobs were classifier-checked call by call, since the allow list names only web commands, and stalled game
+  threads; `send_later` is allow-listed already, the line spells out a normal check-in where the classifier still judges it).
 
 Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/settings.json` took effect
 in the running session at once, so user settings are read there (the settings page says they are
