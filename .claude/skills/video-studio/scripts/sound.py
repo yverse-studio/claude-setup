@@ -50,6 +50,8 @@ def default_library():
 def missing_audio(path):
     """The stop message: what is missing, which named folder was passed over, and the whole way to restore it."""
     skipped = "".join(f" {p} was skipped: no manifest.json there." for p in library_places() if not (p / "manifest.json").is_file())
+    if not library_places():
+        skipped = " Neither STUDIO_ROOT nor VIDEO_STUDIO_SOUND is set, so an unpacked library is not found."
     return (f"error: {path} is missing: the audio is not in the repo.{skipped} Unpack video-studio-sound-v1.tar.gz into <STUDIO_ROOT>/{STUDIO_SOUND}"
             f" (or the folder VIDEO_STUDIO_SOUND names) and copy {SKILL_SOUND_DIR / 'manifest.json'} next to it (sound/README.md)")
 
@@ -323,6 +325,8 @@ def cmd_mix(a):
     preset = PRESETS[a.preset]
     if a.music and not preset["music"]:
         sys.exit(f"preset {a.preset} has no music bed")
+    if a.music and not Path(a.music).is_file():
+        sys.exit(missing_audio(a.music))
     sfx_dir = a.sfx_dir or DEFAULT_SFX_DIR
     if not Path(sfx_dir).is_dir():
         if a.sfx_dir:

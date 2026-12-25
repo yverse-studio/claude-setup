@@ -23,6 +23,7 @@ LICENCES = {"CC0-1.0", "public-domain", "own-synthesis"}
 PRESETS = {"real_talk", "explainer", "big"}
 SFX_CATEGORIES = {"hit", "pop", "whoosh", "riser", "tick", "thud", "scratch", "bell", "glitch"}
 MUSIC_MOODS = {"chill", "funky", "playful", "drive", "cinematic", "retro", "tense"}
+MUSIC_ENDINGS = [".mp3", ".ogg", ".wav", ".flac", ".m4a"]
 SFX_PEAK_DBFS = -3.0
 SAMPLE_RATE = 48000
 MIN_BPM, MAX_BPM = 40, 240
@@ -86,11 +87,12 @@ def imported_problems(entry):
         return []
     name, found = entry.get("id", "?"), []
     proof, file, kind = str(entry.get("proof") or ""), str(entry.get("file") or ""), entry.get("kind")
-    if not proof.startswith("licences/") or ".." in proof.split("/"):
-        found.append(f"{name}: proof {entry.get('proof')!r} is not a path in licences/")
+    if not re.fullmatch(r"licences/[^/]+(/[^/]+)*/[^/]+\.\w+", proof) or ".." in proof.split("/"):
+        found.append(f"{name}: proof {entry.get('proof')!r} is not licences/<source>/<file>")
     stem = f"{kind}/{entry.get('category') if kind == 'sfx' else entry.get('mood')}/{name}"  # the path add_one writes
-    if file.rpartition(".")[0] != stem or "/" in file.rpartition(".")[2]:
-        found.append(f"{name}: file {entry.get('file')!r} is not {stem}.<ext>")
+    endings = [".wav"] if kind == "sfx" else MUSIC_ENDINGS
+    if file not in [stem + e for e in endings]:
+        found.append(f"{name}: file {entry.get('file')!r} is not {stem} with {' or '.join(endings)}")
     if entry.get("kind") == "music" and entry.get("bpm") is None:
         found.append(f"{name}: music without bpm")
     if entry.get("lufs") is None and entry.get("rms") is None:
@@ -200,6 +202,9 @@ def add(library, curation):
 
 def main(argv):
     if len(argv) in (3, 4) and argv[1] == "check" and argv[3:] in ([], ["--manifest-only"]):
+        if not (Path(argv[2]) / "manifest.json").is_file():
+            print(f"no manifest.json in {argv[2]}: copy the one of the skill's sound/ there (sound/README.md)")
+            return 1
         found = problems(argv[2], check_files=not argv[3:])
         for line in found:
             print(line)

@@ -278,6 +278,19 @@ class LibraryPlace(unittest.TestCase):
         self.assertIn(f"{self.lib} was skipped: no manifest.json there", text)
         self.assertIn(f"copy {sound.SKILL_SOUND_DIR / 'manifest.json'}", text)
 
+    def test_the_stop_message_says_when_no_variable_is_set(self):
+        with mock.patch.dict(os.environ):
+            for k in ("VIDEO_STUDIO_SOUND", "STUDIO_ROOT"):
+                os.environ.pop(k, None)
+            self.assertIn("Neither STUDIO_ROOT nor VIDEO_STUDIO_SOUND is set", sound.missing_audio("x.wav"))
+
+    def test_mix_stops_before_it_writes_when_the_bed_is_missing(self):
+        a = types.SimpleNamespace(preset="big", music=sound.SKILL_SOUND_DIR / "music/funky/disco-funk-loop.mp3", sfx_dir=self.lib, cues="none.json", video="a.mp4", seed=0, force_music=False, o=str(self.root / "out"))
+        with self.assertRaises(SystemExit) as err:
+            sound.cmd_mix(a)
+        self.assertIn("disco-funk-loop.mp3 is missing: the audio is not in the repo", str(err.exception))
+        self.assertFalse((self.root / "out").exists())
+
     def test_mix_stops_when_the_audio_is_not_unpacked(self):
         cues = self.root / "cues.json"
         cues.write_text('[{"t": 0.5, "sfx": "thud"}]')
