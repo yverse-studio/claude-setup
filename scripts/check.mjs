@@ -437,8 +437,9 @@ for (const h of ['Who uses it and where it runs', 'What would hurt most', 'Who c
   if (!new RegExp(`^## ${h}\\s*$`, 'm').test(securityTemplate)) errors.push(`templates/SECURITY.md: lacks "## ${h}"`)
 }
 if (!/^Last read:/m.test(securityTemplate)) errors.push('templates/SECURITY.md: lacks the "Last read:" line')
-for (const f of ['.claude/skills/scaffold/SKILL.md', '.claude/skills/operator/roles/security.md']) {
-  if (!readFileSync(join(root, f), 'utf8').includes('docs/SECURITY.md')) errors.push(`${f}: lacks "docs/SECURITY.md"`)
+// scaffold is matched on the template's path: it stands only in the step that makes the page. gate.md hands the page to check 4.
+for (const [f, text] of [['scaffold/SKILL.md', 'templates/SECURITY.md'], ['operator/roles/security.md', 'docs/SECURITY.md'], ['operator/gate.md', 'docs/SECURITY.md']]) {
+  if (!readFileSync(join(root, '.claude/skills', f), 'utf8').includes(text)) errors.push(`${f}: lacks "${text}"`)
 }
 
 // Tracking plan: one home (roles/analytics.md); the template must carry every heading analytics-check.mjs requires.

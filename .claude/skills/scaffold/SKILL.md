@@ -44,7 +44,7 @@ need it, and say so in the PR. Follow the order; each step commits on its own.
 9. `PLAN.md`, `features.json`, `PROGRESS.md` from the operator's `templates/` (PLAN.md and
    features.json already exist from step 3 of `operator`; copy the rest), and `docs/SECURITY.md`
    from `templates/SECURITY.md` with its four answers filled from PLAN.md (who uses it, what hurts
-   most, who attacks and how, what we accept). Reviewers read it; a line left as `<...>` fails the PR.
+   most, who attacks and how, what we accept). Leave no `<...>` line. [advisory]
 10. `.env.example` with every variable the code reads and no values (`VITE_*` and
     `NUXT_PUBLIC_*` are public); `.gitignore` with `node_modules`, `.output`, `.nuxt`, `dist`,
     `.env*` (not `.env.example`), `.dev.vars`, `.wrangler`, `.shots/`.

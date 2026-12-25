@@ -1,8 +1,8 @@
 # Security
 
-Last read: <YYYY-MM-DD> (re-read before every launch; fix a line that is no longer true before anyone relies on it)
+Last read: <YYYY-MM-DD>
 
-Four answers, each a few lines. `security-reviewer` and `red-team` read this page first and judge against it. A stale line blinds them, so keep it true.
+Four answers, each a few lines. Who reads this page and when it is read again: claude-setup `.claude/skills/operator/roles/security.md`.
 
 ## Who uses it and where it runs
 
