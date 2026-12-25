@@ -466,8 +466,8 @@ function ghProblem(s, ctx = {}) {
   return merge ? 'gate ledger: a merge goes through the counter (gate.md, Rounds): "' + CLI + ' merge <owner/repo#n> [--squash|--merge|--rebase] [--delete-branch]". It refuses a PR without a counted pass.' : null
 }
 
-// The session files the guards write in the temp dir: the role (who may judge) and the brief lock.
-const STAMP = /claude-setup-(role|spawnrole|badbrief|model|brief|artifacts)-/i // any letters: Windows opens the same file
+// The session files the guards write in the temp dir: the role (who may judge), the start record (start.mjs) and the brief lock.
+const STAMP = /claude-setup-(role|start|spawnrole|badbrief|model|brief|artifacts)-/i // any letters: Windows opens the same file
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically: .., ./ and // collapse and backslashes read as slashes, so <dir>/x/../ledger.json is the ledger. A NAME= prefix stays.

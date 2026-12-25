@@ -243,6 +243,7 @@
     "global/live-hook.mjs": 2048,
     "global/rule-guard.mjs": 183296,
     "global/skill-overrides.mjs": 4096,
+    "global/start.mjs": 16000,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,
     "docs/TEAMS.md": 34816,
