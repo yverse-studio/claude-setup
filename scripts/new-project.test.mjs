@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectFromBranch, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
+import { projectFromBranch, projectConfig, projectFromEnv, syncsDeploy, validName, wranglerConfig, packageJson, buildCommands, writeScaffold, describe, redact, hookIdFrom, connectRepo, ensureBuilds, syncBuildCommands, buildState, pickBuildToken, writeRepoReadme } from './new-project.mjs'
 
 test('names are workers.dev safe', () => {
   assert.ok(validName('duo-test'))
@@ -205,6 +205,10 @@ test('a game project is a static Vite + three.js Worker without a database or lo
   assert.equal(pkg.scripts.play, 'node scripts/play.mjs')
   assert.equal(pkg.scripts.shots, 'node scripts/shots.mjs')
   assert.equal(pkg.scripts.phone, 'node scripts/phone.mjs')
+  assert.equal(pkg.scripts.people, 'node scripts/people-check.mjs')
+  assert.equal(pkg.scripts.critic, 'node scripts/critic-loop.mjs')
+  for (const file of ['scripts/critic-loop.mjs', 'test/critic-loop.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the builder's critic loop for a moving slice`)
+  for (const file of ['scripts/people-check.mjs', 'scripts/people-page.js', 'scripts/people-verdict.mjs', 'test/people-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} films the people for the World life row`)
   for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'scripts/phone-frame.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
   assert.ok(pkg.devDependencies['playwright-core'])
   // A game's check (`node --test test/*.test.mjs`, vitest) and its Workers Builds have no Chromium: no browser test may sit in that glob (#861).
@@ -283,6 +287,7 @@ async function tokenFreeRun(name, workerHit) {
   globalThis.fetch = async (url, init) => {
     calls.push(`${init?.method || 'GET'} ${url}`)
     if (String(url).includes('/workers/workers?')) return new Response(JSON.stringify({ result: workerHit ? [workerHit] : [] }), { status: 200 })
+    if (String(url).includes('/d1/database')) return new Response(JSON.stringify({ result: init?.method === 'POST' ? { uuid: 'd1-fake' } : [] }), { status: 200 })
     return new Response('{"result":null}', { status: 500 })
   }
   try {
@@ -377,4 +382,71 @@ test('a failing read-back after the sync does not fail the run', async () => {
   let n = 0
   const { cf } = fakeCf(() => { n += 1; if (n > 1) throw new Error('Cloudflare GET: 503'); return { ok: true, status: 200, json: { success: true, result: [] }, text: '' } })
   await syncBuildCommands(cf, 't', { production: { build_command: 'npm run build' }, previews: { build_command: 'npm run build' } }, {})
+})
+
+test('a game keeps a database only when the reviewed registry says d1 true', () => {
+  const on = projectConfig('blob', { kind: 'game', d1: true })
+  assert.deepEqual([on.kind, on.d1, on.secret], ['game', true, false])
+  assert.deepEqual([on.commands.production.deploy_command, on.commands.previews.deploy_command], ['npm run deploy', 'npm run deploy:preview'])
+  assert.equal(projectConfig('blob', { kind: 'game' }).d1, false)
+  assert.equal(projectConfig('blob', { kind: 'game', d1: false }).d1, false)
+  const c = wranglerConfig({ name: 'blob', d1: true, liveId: 'live', previewId: 'prev', kind: 'game' })
+  assert.equal(c.assets.binding, 'ASSETS')
+  assert.equal(c.d1_databases[0].database_id, 'live')
+  assert.equal(c.previews.d1_databases[0].database_id, 'prev')
+  const fromMain = projectFromBranch('new/blob', (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null))
+  assert.equal(fromMain.d1, true)
+})
+
+test('an unregistered game dispatched with D1 true still gets no database', () => {
+  const none = () => null
+  assert.equal(projectFromEnv('blob', { KIND: 'game', D1: 'true' }, none).d1, false)
+  assert.equal(projectFromEnv('shop', { KIND: 'site', D1: 'true' }, none).d1, true)
+  assert.equal(projectFromEnv('blob', { KIND: 'game', D1: 'true' }, (f) => (f === 'projects/blob.json' ? { kind: 'game', d1: true } : null)).d1, true)
+})
+
+test('deploy commands are synced only for a game with D1, other projects keep theirs', async () => {
+  const mk = () => [
+    { trigger_uuid: 'p', trigger_name: 'prod', build_command: 'npm run build', deploy_command: 'npx wrangler deploy' },
+    { trigger_uuid: 'v', trigger_name: 'prev', build_command: 'npm run build', deploy_command: 'npx wrangler preview' },
+  ]
+  const ok = (result) => ({ ok: true, status: 200, json: { success: true, result }, text: '' })
+  const commands = buildCommands(true)
+  const run = async (opts) => {
+    const triggers = mk()
+    const { cf, calls } = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : {}))
+    await syncBuildCommands(cf, 't', commands, { previews_base_config: { build_command: 'npm run check && npm run build', deploy_command: 'npx wrangler preview', root_directory: '/' } }, opts)
+    return calls.filter((c) => c.init?.method === 'PATCH')
+  }
+  const on = await run({ deploy: true })
+  const bodies = Object.fromEntries(on.map((c) => [c.path, c.init.body]))
+  assert.deepEqual(bodies['/builds/workers/t'], { previews_base_config: { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy:preview', root_directory: '/' } })
+  assert.deepEqual(bodies['/builds/triggers/p'], { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy' })
+  assert.deepEqual(bodies['/builds/triggers/v'], { build_command: 'npm run check && npm run build', deploy_command: 'npm run deploy:preview' })
+  const off = await run({})
+  const offBodies = Object.fromEntries(off.map((c) => [c.path, c.init.body]))
+  assert.equal(offBodies['/builds/workers/t'], undefined, 'the preview config already has the build command and keeps its deploy command')
+  assert.deepEqual(offBodies['/builds/triggers/p'], { build_command: 'npm run check && npm run build' })
+  assert.deepEqual(offBodies['/builds/triggers/v'], { build_command: 'npm run check && npm run build' })
+  // a second run with the synced values changes nothing
+  const triggers = [{ trigger_uuid: 'p', build_command: commands.production.build_command, deploy_command: 'npm run deploy' }, { trigger_uuid: 'v', build_command: commands.previews.build_command, deploy_command: 'npm run deploy:preview' }]
+  const again = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : {}))
+  await syncBuildCommands(again.cf, 't', commands, { previews_base_config: { build_command: commands.previews.build_command, deploy_command: 'npm run deploy:preview' } }, { deploy: true })
+  assert.equal(again.calls.filter((c) => c.init?.method === 'PATCH').length, 0)
+})
+
+test('only a game with D1 syncs deploy commands, and ensureBuilds forwards the flag', async () => {
+  assert.equal(syncsDeploy({ kind: 'game', d1: true }), true)
+  for (const p of [{ kind: 'game', d1: false }, { kind: 'site', d1: true }, { kind: 'site', d1: false }, { kind: 'repo', d1: false }]) assert.equal(syncsDeploy(p), false)
+  const ok = (result) => ({ ok: true, status: 200, json: { success: true, result }, text: '' })
+  const commands = buildCommands(true)
+  const run = async (syncDeploy) => {
+    const triggers = [{ trigger_uuid: 'p', build_command: commands.production.build_command, deploy_command: 'npx wrangler deploy' }]
+    const { cf, calls } = fakeCf((path) => ok(path.endsWith('/triggers') ? triggers : { previews_base_config: { build_command: commands.previews.build_command, deploy_command: 'npx wrangler preview' } }))
+    await ensureBuilds(cf, { tag: 't', git: {}, org: 'o', name: 'n', branch: 'main', d1: true, buildTokenUuid: 'b', commands, syncDeploy })
+    return calls.filter((c) => c.init?.method === 'PATCH')
+  }
+  assert.ok((await run(true)).some((c) => c.init.body.deploy_command === 'npm run deploy'))
+  assert.equal((await run(false)).length, 0)
+  assert.equal((await run(undefined)).length, 0)
 })

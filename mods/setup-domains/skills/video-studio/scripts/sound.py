@@ -11,6 +11,7 @@ Strong-cue weights are ported from the brag analyzer (MIT), analyze_music_cues.p
 """
 import argparse
 import json
+import os
 import random
 import re
 import subprocess
@@ -29,7 +30,33 @@ LOUDNESS = dict(lufs=-14, tp=-1.5, lra=11)
 AAC_MARGIN_DB = 0.5  # AAC encoding overshoots the limiter a little
 STRONG_TOLERANCE, STRONG_THRESHOLD, STRONG_MIN_GAP = 0.15, 0.45, 1.0
 SR, TAKES, EPS = 48000, 3, 1e-9
-DEFAULT_SFX_DIR = Path(__file__).resolve().parent.parent / "sound"  # the shared library (#265)
+SKILL_SOUND_DIR = Path(__file__).resolve().parent.parent / "sound"  # manifest and track list only; the audio is not in the repo (#884)
+
+
+STUDIO_SOUND = "lib/sounds/video-studio"  # `sounds_video` in config/paths.json; a plugin copy has no table, so a test keeps the two equal
+
+
+def library_places():
+    """Where the audio may be, best first: $VIDEO_STUDIO_SOUND, then <STUDIO_ROOT>/lib/sounds/video-studio."""
+    own, root = os.environ.get("VIDEO_STUDIO_SOUND"), os.environ.get("STUDIO_ROOT")
+    return [Path(p) for p in (own, root and Path(root) / STUDIO_SOUND) if p]
+
+
+def default_library():
+    """The first place that holds a manifest.json, else the skill's sound/ (manifest only)."""
+    return next((p for p in library_places() if (p / "manifest.json").is_file()), SKILL_SOUND_DIR)
+
+
+def missing_audio(path):
+    """The stop message: what is missing, which named folder was passed over, and the whole way to restore it."""
+    skipped = "".join(f" {p} was skipped: no manifest.json there." for p in library_places() if not (p / "manifest.json").is_file())
+    if not library_places():
+        skipped = " Neither STUDIO_ROOT nor VIDEO_STUDIO_SOUND is set, so an unpacked library is not found."
+    return (f"error: {path} is missing: the audio is not in the repo.{skipped} Unpack video-studio-sound-v1.tar.gz into <STUDIO_ROOT>/{STUDIO_SOUND}"
+            f" (or the folder VIDEO_STUDIO_SOUND names) and copy {SKILL_SOUND_DIR / 'manifest.json'} next to it (sound/README.md)")
+
+
+DEFAULT_SFX_DIR = default_library()  # the shared library (#265)
 MUSIC_ACTIVE, MUSIC_BEAT = 0.6, 0.12  # measured: brag 0.99/0.33, speech-like 0.5/0.07, noise 1.0/0.08
 
 
@@ -298,6 +325,8 @@ def cmd_mix(a):
     preset = PRESETS[a.preset]
     if a.music and not preset["music"]:
         sys.exit(f"preset {a.preset} has no music bed")
+    if a.music and not Path(a.music).is_file():
+        sys.exit(missing_audio(a.music))
     sfx_dir = a.sfx_dir or DEFAULT_SFX_DIR
     if not Path(sfx_dir).is_dir():
         if a.sfx_dir:
@@ -319,6 +348,8 @@ def cmd_mix(a):
             sys.exit(f"error: {note}, or pass --force-music")
         print(f"warning: source already has a bed; final-nomusic is not music-free. {note}", file=sys.stderr)
     picked = pick_from_library(cues, sfx_dir, a.preset, Path(a.video).name) if manifest else pick_takes(cues, takes, a.seed)
+    if gone := [f for _, f in picked if not Path(f).is_file()]:
+        sys.exit(missing_audio(gone[0]))
     for c, f in picked:
         print(f"cue {c['t']:.3f} {c['sfx']} -> {f.relative_to(sfx_dir) if manifest else f.name} ({'library' if manifest else 'folder'} take, preset {a.preset})")
     out = Path(a.o)

@@ -24,6 +24,8 @@ How professional playtests are run, reduced to what one agent can do. Sources an
 4. **Evidence, not impressions.** Run Playwright with `executablePath: '/opt/pw-browsers/chromium'` and the SwiftShader flags from `game-3d` §4; record with `recordVideo` (WebM, the cloud Chromium has no H.264) and a screenshot at every moment it criticises. One short clip or shot per verdict row, named in the evidence line with the time in the run (`02:10`).
 5. **One tester is one tester.** Nielsen Norman: about five users find most usability problems; one agent finds fewer. A pass is "no problem found by this pass", never "players will like it". A verdict that rests on taste (is it fun) is written as the tester's view with the moment that caused it, and yskills decides.
 
+**People, filmed:** `npm run people -- <url> --query <place>` (`game-3d` `refs/testing.md`; an older game copies the scripts) once per place with people and once beside someone who speaks. Open each `people.jpg`, keep it with its `people.json` in the report folder and name it in the World life row. Any fault it prints fails that row, never a Minor; `accepted: <fault> <why>` only for one that is meant. [guard: test scripts/playtest-check.test.mjs]
+
 ## What it judges against
 
 - `design/GDD.md`: core loop, session length, difficulty table, feedback lines, ad placement, the NOT list. No GDD means no pass: report that and stop, with no verdict rows.
@@ -52,3 +54,4 @@ Added at the end of each project (operator step 9): date, project and its type, 
 
 - 2026-10-18 (Igelgarten, game): the bot wins seeds 1 to 3 and four gates passed, but no one judged how it feels. Play a real run with touch on the preview before the gate.
 - 2026-11-12 (vacation-game, game): the market had 24+ look rounds while the walk had no mouse look, no first-person view and every NPC stood still (`crowd.js`: "No animation yet"); yskills found it, not the studio. Controls and World life are verdict rows now and come before any look round (`gate.md`, Game PRs).
+- 2026-12-23 (vacation-game, game): green playtests and gates while people stood 15 cm in the pavement, talked past the player and walked through a wall. Each check compared the game with itself (a foot with its own lowest point, a path with the planner's own boxes), looked only at the market, and the one report that saw the standing crowd called it Minor. Measure the drawn picture against the world: the ground, the player's eye, the wall.

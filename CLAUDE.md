@@ -26,7 +26,7 @@ Everything else loads on demand: `docs/MAP.md` names the one home of each rule, 
 - Reuse before you build. A fix starts with a failing test. "Works" needs the check that proves it; UI needs screenshots at
   390px and 1440px. [advisory]
 - One role per thread; only the coordinator starts threads; every Agent call names its `model`; who leads, builds and judges: `docs/TEAMS.md`. [guard: hook global/team-guard.mjs]
-- Replies to yskills: his language, short, result first, at most 5 items, a direct link (PR, card, thread or file) on every ask; a decision is a card. [guard: hook global/rule-guard.mjs]
+- Replies to yskills: German only, short, result first, at most 5 items, a direct link (PR, card, thread or file) on every ask; a decision is a card. [guard: hook global/rule-guard.mjs]
 - A thread that posted `Done:` with its link resolves itself. [guard: hook global/rule-guard.mjs]
 - Conventional commits, small PRs, one concern. [guard: hook global/rule-guard.mjs]
 

@@ -42,7 +42,7 @@ Crowd tiers, LOD and budgets stay in [`crowds-and-lod.md`](crowds-and-lod.md); i
    full resolution.
 8. **Cheap wet streets** [U]: mirror only the light sources (flipped, squashed billboards under the ground inside a
    puddle mask, UV ripple when raining); a three.js `Reflector` renders the scene again, so only where a scene needs
-   true mirroring. Figures in rain: darker albedo, lower roughness.
+   true mirroring. Figures in rain: darker albedo, lower roughness. Which shader term to pick, its cheap version and when to skip it: [`realism-terms.md`](realism-terms.md).
 9. **Simulation is the budget** [U]: AI and reaction ticks at fixed rates by distance (`crowds-and-lod.md`), never per
    frame; a reaction stops the player at most 1.5 s unless blocking is the mechanic.
 10. **Traffic is part of the street** [U]: where the real place has vehicles, they move (vacation-game 2026-11-30,

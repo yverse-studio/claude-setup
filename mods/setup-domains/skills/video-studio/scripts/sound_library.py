@@ -2,7 +2,7 @@
 
 Usage:
   python sound_library.py add <library> <curation.json>   import, convert, measure, tag
-  python sound_library.py check <library>                  exit 0 only when every entry is clean
+  python sound_library.py check <library> [--manifest-only]  exit 0 only when every entry is clean (manifest-only: no audio files needed, what CI runs)
   from sound_library import pick                           pick(library, category, preset, last) for `mix`
 
 <library> holds manifest.json, sfx/<category>/, music/<mood>/ and licences/<source>/.
@@ -23,6 +23,7 @@ LICENCES = {"CC0-1.0", "public-domain", "own-synthesis"}
 PRESETS = {"real_talk", "explainer", "big"}
 SFX_CATEGORIES = {"hit", "pop", "whoosh", "riser", "tick", "thud", "scratch", "bell", "glitch"}
 MUSIC_MOODS = {"chill", "funky", "playful", "drive", "cinematic", "retro", "tense"}
+MUSIC_ENDINGS = [".mp3", ".ogg", ".wav", ".flac", ".m4a"]
 SFX_PEAK_DBFS = -3.0
 SAMPLE_RATE = 48000
 MIN_BPM, MAX_BPM = 40, 240
@@ -77,18 +78,33 @@ def entry_problems(entry, library, check_files=True):
         found.append(f"{name}: licence proof {entry.get('proof')!r} missing or outside licences/")
     if not inside(library, entry.get("file")):
         found.append(f"{name}: file {entry.get('file')!r} missing or outside the library")
-    if kind == "music" and bpm is None:
+    return found
+
+
+def imported_problems(entry):
+    """What only an imported entry has (a curation pick not yet): paths, bpm, loudness. Needs no audio, so CI checks it too."""
+    if not isinstance(entry, dict):
+        return []
+    name, found = entry.get("id", "?"), []
+    proof, file, kind = str(entry.get("proof") or ""), str(entry.get("file") or ""), entry.get("kind")
+    if not re.fullmatch(r"licences/[^/]+(/[^/]+)*/[^/]+\.\w+", proof) or ".." in proof.split("/"):
+        found.append(f"{name}: proof {entry.get('proof')!r} is not licences/<source>/<file>")
+    stem = f"{kind}/{entry.get('category') if kind == 'sfx' else entry.get('mood')}/{name}"  # the path add_one writes
+    endings = [".wav"] if kind == "sfx" else MUSIC_ENDINGS
+    if file not in [stem + e for e in endings]:
+        found.append(f"{name}: file {entry.get('file')!r} is not {stem} with {' or '.join(endings)}")
+    if entry.get("kind") == "music" and entry.get("bpm") is None:
         found.append(f"{name}: music without bpm")
     if entry.get("lufs") is None and entry.get("rms") is None:
         found.append(f"{name}: not loudness-measured")
     return found
 
 
-def problems(library):
-    """Every reason the library is not clean; empty means clean."""
+def problems(library, check_files=True):
+    """Every reason the library is not clean; empty means clean. check_files=False checks the manifest alone (the audio lives outside the repo)."""
     found, seen = [], set()
     for entry in load(library)["entries"]:
-        found += entry_problems(entry, library)
+        found += entry_problems(entry, library, check_files) + imported_problems(entry)
         name = entry.get("id") if isinstance(entry, dict) else None
         if name in seen:
             found.append(f"{name}: duplicate id")
@@ -185,8 +201,11 @@ def add(library, curation):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == "check":
-        found = problems(argv[2])
+    if len(argv) in (3, 4) and argv[1] == "check" and argv[3:] in ([], ["--manifest-only"]):
+        if not (Path(argv[2]) / "manifest.json").is_file():
+            print(f"no manifest.json in {argv[2]}: copy the one of the skill's sound/ there (sound/README.md)")
+            return 1
+        found = problems(argv[2], check_files=not argv[3:])
         for line in found:
             print(line)
         print(f"{len(load(argv[2])['entries'])} entries, {len(found)} problems")

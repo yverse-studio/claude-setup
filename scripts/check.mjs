@@ -43,6 +43,8 @@ function check(kind, file, expected) {
   if (!fm.description) errors.push(`${file}: missing description`)
   if (fm.name && fm.name !== expected) errors.push(`${file}: name "${fm.name}" does not match "${expected}"`)
   if (kind === 'agent' && fm.model && !MODELS.has(fm.model)) errors.push(`${file}: model "${fm.model}" is not one of ${[...MODELS].join(', ')}`)
+  // Without `effort` an agent runs at its model's default; a sync from ECC (scripts/sync-ecc.mjs) drops the line.
+  if (kind === 'agent' && !/^(low|medium|high|xhigh|max)$/.test(fm.effort ?? '')) errors.push(`${file}: effort "${fm.effort ?? ''}" is not one of low, medium, high, xhigh, max (docs/TEAMS.md, Models line)`)
   if (seen[kind].has(expected)) errors.push(`${kind} "${expected}" defined twice: ${seen[kind].get(expected)} and ${file}`)
   seen[kind].set(expected, file)
 }
@@ -293,7 +295,7 @@ for (const f of anyText('.')) {
 const budgetLine = readFileSync(join(root, 'docs/WORKFLOW.md'), 'utf8').match(/^Budget: .*$/m)?.[0]
 if (!budgetLine) errors.push('docs/WORKFLOW.md: the Budget line (Token budget) is missing')
 else if (!/gate verdict tier is in the Models line/.test(budgetLine) || /gate verdict tier is (Opus|Sonnet|Haiku|Fable)/.test(budgetLine)) errors.push('docs/WORKFLOW.md: the Budget line must point to the Models line for the gate verdict tier and name no tier for it (yskills 2026-11-22)')
-else if (!/Reviewer's verdict, which is Fable/.test(readFileSync(join(root, 'docs/TEAMS.md'), 'utf8'))) errors.push("docs/TEAMS.md: the Models line must say the Reviewer's verdict is Fable (yskills 2026-11-22)")
+else if (!/Opus \(claude-[\w.-]+\)[^\n]*Reviewer's verdict included[^\n]*Opus 5\.6 xhigh/.test(readFileSync(join(root, 'docs/TEAMS.md'), 'utf8'))) errors.push("docs/TEAMS.md: the Models line must say the Reviewer's verdict is Opus 5.6 xhigh (yskills 2026-12-23)")
 for (const f of ['.claude/skills/operator/gate.md', '.claude/skills/operator/roles/tester.md', '.claude/skills/operator/roles/reviewer.md', '.claude/skills/operator/roles/playtester.md', 'docs/WORKFLOW.md']) {
   if (/\b(Sonnet|Haiku) (review|subagent of the gate|gate|verdict)|never for an S or M gate|Opus only on size L/i.test(readFileSync(join(root, f), 'utf8'))) errors.push(`${f}: runs a gate below Opus; gates are Opus or Fable (docs/TEAMS.md, Models line)`)
 }
@@ -423,6 +425,17 @@ for (const part of ['## Method', '## Bar', 'copy-check.mjs', 'Terms table']) {
 const copyTemplate = readFileSync(join(root, '.claude/skills/operator/templates/copy-deck.md'), 'utf8')
 for (const h of COPY_HEADINGS) {
   if (!new RegExp(`^## ${h}\\s*$`, 'm').test(copyTemplate)) errors.push(`templates/copy-deck.md: lacks "## ${h}"`)
+}
+
+// Per-project security page: the template carries the four questions and the date line; scaffold creates it, the security role hands it to the reviewers.
+const securityTemplate = readFileSync(join(root, '.claude/skills/operator/templates/SECURITY.md'), 'utf8')
+for (const h of ['Who uses it and where it runs', 'What would hurt most', 'Who could attack and how', 'What we accept']) {
+  if (!new RegExp(`^## ${h}\\s*$`, 'm').test(securityTemplate)) errors.push(`templates/SECURITY.md: lacks "## ${h}"`)
+}
+if (!/^Last read:/m.test(securityTemplate)) errors.push('templates/SECURITY.md: lacks the "Last read:" line')
+// scaffold is matched on the template's path: it stands only in the step that makes the page. gate.md hands the page to check 4.
+for (const [f, text] of [['scaffold/SKILL.md', 'templates/SECURITY.md'], ['operator/roles/security.md', 'docs/SECURITY.md'], ['operator/gate.md', 'docs/SECURITY.md']]) {
+  if (!readFileSync(join(root, '.claude/skills', f), 'utf8').includes(text)) errors.push(`${f}: lacks "${text}"`)
 }
 
 // Tracking plan: one home (roles/analytics.md); the template must carry every heading analytics-check.mjs requires.

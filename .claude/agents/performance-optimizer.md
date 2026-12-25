@@ -3,6 +3,7 @@ name: performance-optimizer
 description: "Finds and fixes bottlenecks: slow code, bundle size, memory leaks, render cost."
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
+effort: medium
 ---
 
 ## Prompt Defense Baseline
