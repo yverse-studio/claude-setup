@@ -1679,7 +1679,7 @@ export function withReports(calls, transcriptPath, deadline = Infinity, reviewer
   const skipped = new Set(all.slice(0, -REPORT_CALLS)) // older readable calls are not read; `unread` lets the counter say so instead of "no reviewer returned this"
   return calls.map((c) => {
       if (skipped.has(c)) return { ...c, unread: REPORT_CALLS }
-      if (!wanted.has(c)) return c
+      if (!wanted.has(c) || c.report) return c // a cloud call already carries its handed-back report
       const id = AGENT_ID.exec(c.result)?.[1]
       const path = id ? agentTranscript(transcriptPath, id) : ''
       if (path) return { ...c, report: agentReport(path, c.input?.prompt, deadline) }
@@ -1893,23 +1893,35 @@ async function loadCounter() {
 const gateBudget = () => { const v = Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS); return Number.isFinite(v) && v > 0 ? v : 3300 } // the env value is for tests; anything else is 3300
 const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
 // Cloud: no transcript file (#960 diag 'no-path', 2026-12-23), so the gate proofs read what PostToolUse (mode `calls`) logged of the main
-// session's Agent/Task calls and cards. A session stamp (STAMP), read only without a transcript; a background agent proves nothing.
+// session's Agent/Task calls and cards. A session stamp (STAMP), read only without a transcript. A cloud agent's report comes back through
+// SubagentHandback (auto mode, hooks doc): that call fires inside the subagent (agent_id) and is joined to its launch by agentId.
 export const callLogFile = (session) => join(tmpdir(), `claude-setup-calls-${String(session).replace(/\W/g, '')}`)
 const LOGGED = /^(Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget)$/
+const HANDBACK = 'SubagentHandback'
 const LOG_CAP = 60000 // per result; a reviewer's headline and a director's plan sit well inside it
 export const responseText = (r) => typeof r === 'string' ? r
   : Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : '')).join('\n')
     : Array.isArray(r?.content) ? responseText(r.content) : typeof r?.content === 'string' ? r.content : typeof r?.result === 'string' ? r.result : r == null ? '' : JSON.stringify(r)
 export function logCall(payload = {}) {
-  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId, transcript_path: tp } = payload ?? {}
-  if (!session || agentId || !LOGGED.test(name) || (tp && existsSync(tp))) return false // a subagent's own calls are not the session's; a session with a transcript needs no log
+  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId, transcript_path: tp, model } = payload ?? {}
+  if (!session || (tp && existsSync(tp))) return false // a session with a transcript needs no log
+  if (name === HANDBACK) { // a report: only from inside a subagent, keyed by its id
+    if (!agentId) return false
+    appendFileSync(callLogFile(session), `${JSON.stringify({ name, agentId: String(agentId), model: String(model ?? ''), report: String(input?.message ?? '').slice(0, LOG_CAP), at: Date.now() })}\n`)
+    return true
+  }
+  if (agentId || !LOGGED.test(name)) return false // a subagent's own calls are not the session's
   const kept = /^(Agent|Task)$/.test(name) ? { subagent_type: String(input?.subagent_type ?? ''), model: String(input?.model ?? ''), prompt: String(input?.prompt ?? '') } : {}
-  appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
+  const run = /^(Agent|Task)$/.test(name) && response && typeof response === 'object' ? { agentId: String(response.agentId ?? ''), resolvedModel: String(response.resolvedModel ?? '') } : {}
+  appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, ...run, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
   return true
 }
+// The session's calls, each Agent call carrying the report its subagent handed back (and the model that subagent ran on) when one arrived.
 export function loggedCalls(session, keep = 200) {
   if (!session) return []
-  return read(callLogFile(session)).split('\n').filter(Boolean).slice(-keep).flatMap((l) => { try { const c = JSON.parse(l); return c && typeof c.name === 'string' ? [{ input: {}, result: '', ...c }] : [] } catch { return [] } })
+  const rows = read(callLogFile(session)).split('\n').filter(Boolean).slice(-keep).flatMap((l) => { try { const c = JSON.parse(l); return c && typeof c.name === 'string' ? [c] : [] } catch { return [] } })
+  const back = new Map(rows.filter((r) => r.name === HANDBACK && r.agentId).map((r) => [r.agentId, r]))
+  return rows.filter((r) => r.name !== HANDBACK).map((c) => { const h = c.agentId && back.get(c.agentId); return { input: {}, result: '', ...c, ...(h ? { report: h.report, reportModel: h.model } : {}) } })
 }
 
 export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd, session = '') {
@@ -2067,7 +2079,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       try {
         if (process.env.CLAUDE_SETUP_RULE_GUARD === 'off') return
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
-        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
+        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId, model: hookModel } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
         try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
@@ -2112,6 +2124,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
         let tr // read once per process: a 175 MB file is 1 s a read
         const transcript = () => (tr ??= transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+        // the session's model: its transcript, else the model the hook input names (Claude Code 2.1.345+; a subagent's call names the subagent's, so not that)
+        const runModel = () => sessionModel(transcript()) ?? (!agentId && typeof hookModel === 'string' && hookModel ? hookModel : null)
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
@@ -2132,7 +2146,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd, session)],
+          ['gate', () => gateBlock(tool, input ?? {}, transcript, runModel(), true, gateRole, transcriptPath, cwd, session)],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
@@ -2160,7 +2174,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
           const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
-          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd, session)
+          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, runModel(), false, gateRole, transcriptPath, cwd, session)
         }
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }

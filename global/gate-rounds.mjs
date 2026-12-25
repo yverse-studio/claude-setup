@@ -113,10 +113,13 @@ export function reviewerProof(body, calls = []) {
   return !!line && calls.some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && (lead(c.result) === line || (c.report && lead(c.report) === line)) && !norm(c.input?.prompt ?? '').includes(line))
 }
 // Cloud director (model unknown): the whole plan came out of this session's Agent call on Fable, whose prompt held neither the plan's first
-// line nor the --plan path or file name (a Fable told to echo the file is no director; gate.md, Rounds item 2 names the rest as a Limit).
+// line, any plan line of 40+ characters, nor the --plan path or file name (a Fable told to echo the plan is no director). Limit (#1025): a
+// Fable told to echo a file under another name still passes.
 export function directorProof(plan, calls = [], file = '') {
-  const text = norm(plan), line = norm(leadLine(plan)), names = [file, basename(String(file))].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2)
-  return text.length >= 200 && calls.some((c) => { const p = String(c.input?.prompt ?? ''); return /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(c.input?.model ?? '')) && norm(c.result ?? '').includes(text) && !norm(p).includes(line) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
+  const text = norm(plan), names = [file, basename(String(file))].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2)
+  const lines = [norm(leadLine(plan)), ...String(plan).split('\n').map(norm).filter((l) => l.length >= 40)].filter(Boolean)
+  return text.length >= 200 && calls.some((c) => { const p = String(c.input?.prompt ?? ''); const ran = c.reportModel || c.resolvedModel || c.input?.model // the harness's model of the run first, the asked one only when it names none
+    return /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(ran ?? '')) && [c.result, c.report].some((t) => norm(t ?? '').includes(text)) && !lines.some((l) => norm(p).includes(l)) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
 }
 export function authorProblem(body, ctx = {}) {
   if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
