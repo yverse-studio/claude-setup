@@ -85,10 +85,12 @@ def imported_problems(entry):
     if not isinstance(entry, dict):
         return []
     name, found = entry.get("id", "?"), []
-    for key, folder in (("proof", "licences"), ("file", "sfx" if entry.get("kind") == "sfx" else "music")):
-        parts = str(entry.get(key) or "").split("/")
-        if parts[0] != folder or ".." in parts:
-            found.append(f"{name}: {key} {entry.get(key)!r} is not a path in {folder}/")
+    proof, file, kind = str(entry.get("proof") or ""), str(entry.get("file") or ""), entry.get("kind")
+    if not proof.startswith("licences/") or ".." in proof.split("/"):
+        found.append(f"{name}: proof {entry.get('proof')!r} is not a path in licences/")
+    stem = f"{kind}/{entry.get('category') if kind == 'sfx' else entry.get('mood')}/{name}"  # the path add_one writes
+    if file.rpartition(".")[0] != stem or "/" in file.rpartition(".")[2]:
+        found.append(f"{name}: file {entry.get('file')!r} is not {stem}.<ext>")
     if entry.get("kind") == "music" and entry.get("bpm") is None:
         found.append(f"{name}: music without bpm")
     if entry.get("lufs") is None and entry.get("rms") is None:

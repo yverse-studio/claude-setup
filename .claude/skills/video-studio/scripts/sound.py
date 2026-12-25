@@ -33,13 +33,25 @@ SR, TAKES, EPS = 48000, 3, 1e-9
 SKILL_SOUND_DIR = Path(__file__).resolve().parent.parent / "sound"  # manifest and track list only; the audio is not in the repo (#884)
 
 
+STUDIO_SOUND = "lib/sounds/video-studio"  # `sounds_video` in config/paths.json; a plugin copy has no table, so a test keeps the two equal
+
+
+def library_places():
+    """Where the audio may be, best first: $VIDEO_STUDIO_SOUND, then <STUDIO_ROOT>/lib/sounds/video-studio."""
+    own, root = os.environ.get("VIDEO_STUDIO_SOUND"), os.environ.get("STUDIO_ROOT")
+    return [Path(p) for p in (own, root and Path(root) / STUDIO_SOUND) if p]
+
+
 def default_library():
-    """The shared library: $VIDEO_STUDIO_SOUND, else <STUDIO_ROOT>/lib/sounds/video-studio, else the skill's sound/ (manifest only)."""
-    root = os.environ.get("STUDIO_ROOT")
-    for c in (os.environ.get("VIDEO_STUDIO_SOUND"), root and Path(root) / "lib/sounds/video-studio"):
-        if c and (Path(c) / "manifest.json").is_file():
-            return Path(c)
-    return SKILL_SOUND_DIR
+    """The first place that holds a manifest.json, else the skill's sound/ (manifest only)."""
+    return next((p for p in library_places() if (p / "manifest.json").is_file()), SKILL_SOUND_DIR)
+
+
+def missing_audio(path):
+    """The stop message: what is missing, which named folder was passed over, and the whole way to restore it."""
+    skipped = "".join(f" {p} was skipped: no manifest.json there." for p in library_places() if not (p / "manifest.json").is_file())
+    return (f"error: {path} is missing: the audio is not in the repo.{skipped} Unpack video-studio-sound-v1.tar.gz into <STUDIO_ROOT>/{STUDIO_SOUND}"
+            f" (or the folder VIDEO_STUDIO_SOUND names) and copy {SKILL_SOUND_DIR / 'manifest.json'} next to it (sound/README.md)")
 
 
 DEFAULT_SFX_DIR = default_library()  # the shared library (#265)
@@ -333,7 +345,7 @@ def cmd_mix(a):
         print(f"warning: source already has a bed; final-nomusic is not music-free. {note}", file=sys.stderr)
     picked = pick_from_library(cues, sfx_dir, a.preset, Path(a.video).name) if manifest else pick_takes(cues, takes, a.seed)
     if gone := [f for _, f in picked if not Path(f).is_file()]:
-        sys.exit(f"error: {gone[0]} is missing: the audio is not in the repo. Unpack video-studio-sound-v1.tar.gz into <STUDIO_ROOT>/lib/sounds/video-studio (sound/README.md) or set VIDEO_STUDIO_SOUND")
+        sys.exit(missing_audio(gone[0]))
     for c, f in picked:
         print(f"cue {c['t']:.3f} {c['sfx']} -> {f.relative_to(sfx_dir) if manifest else f.name} ({'library' if manifest else 'folder'} take, preset {a.preset})")
     out = Path(a.o)

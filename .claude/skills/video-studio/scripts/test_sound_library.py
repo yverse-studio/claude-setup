@@ -60,12 +60,13 @@ class ManifestOnly(unittest.TestCase):
             self.assertEqual(main(["x", "check", root, "--manifest"]), 2)  # an unknown flag is usage, never a pass
 
     def test_the_manifest_rules_still_fail(self):
-        music = {**CLEAN, "kind": "music", "mood": "chill", "file": "music/chill/a.mp3", "bpm": 90}
+        music = {**CLEAN, "id": "bed", "kind": "music", "mood": "chill", "file": "music/chill/bed.mp3", "bpm": 90}
         self.assertEqual(problems(library([music], files=()), check_files=False), [])
-        for broken in ({**CLEAN, "licence": "CC-BY-4.0"}, {**CLEAN, "proof": None}, {**CLEAN, "proof": "licences/../x"}, {**CLEAN, "file": "/etc/passwd"},
-                       {**CLEAN, "file": None}, {**CLEAN, "lufs": None}, {**music, "bpm": None}):
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(["x", "check", str(library([broken], files=())), "--manifest-only"]), 1, broken)
+        for base, broken in ((CLEAN, {"licence": "CC-BY-4.0"}), (CLEAN, {"url": None}), (CLEAN, {"tags": []}), (CLEAN, {"proof": None}),
+                             (CLEAN, {"proof": "licences/../x"}), (CLEAN, {"file": None}), (CLEAN, {"file": "/etc/passwd"}), (CLEAN, {"file": "sfx/thud/thud-soft-1.wav"}),
+                             (CLEAN, {"file": "sfx/hit/thud-soft-01.wav"}), (CLEAN, {"lufs": None}), (music, {"bpm": None})):
+            found = problems(library([{**base, **broken}], files=()), check_files=False)
+            self.assertEqual(len(found), 1, (broken, found))
 
 
 class Paths(unittest.TestCase):
