@@ -32,7 +32,7 @@ test('fails on a too short reason', () => {
 
 test('passes for a hook, a test or a python file, and with CRLF line endings', () => {
   assert.equal(checkLessons(body('Lessons: global/attempt-guard.mjs, scripts/guards.test.mjs')), true)
-  assert.equal(checkLessons(body('Lessons: .claude/skills/watch/scripts/watch.py (Learnings)')), true)
+  assert.equal(checkLessons(body('Lessons: mods/setup-skills/skills/watch/scripts/watch.py (Learnings)')), true)
   assert.equal(checkLessons(body('Lessons: none, because the check covers it').replace(/\n/g, '\r\n')), true)
 })
 

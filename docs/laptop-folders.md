@@ -65,7 +65,7 @@ No scripts inside an asset: data and at most one recipe file; build scripts live
 │  │                  nsfw/reference/{boards,camera,poses,motion,contact}/
 │  │                  _engine/ (pair engine: core, projects, docs) · _retarget/ (tools)
 │  │                  _source/ (raw, read-only): free packs at the top, 18+ ones in nsfw/_source/{video,games}/
-│  ├─ sounds/         {foley,ambience,human,music,ui}/SN_<name>/ · nsfw/
+│  ├─ sounds/         {foley,ambience,human,music,ui}/SN_<name>/ · video-studio/ (CC0 SFX and beds, sound/README.md) · nsfw/
 │  └─ footage/        <YYYY-MM-DD>-<shoot>/ (source/ export/proxy/ STATUS.md): his real shoots
 ├─ projects/          games/<name>/ videos/<YYYY-MM-DD>-<name>/ films/<name>/   README names its repo; STATUS.md
 │  └─ games/<name>/   reference/look/ · ch<NN>/<scene>/ (<scene>.blend reference/ preview/ render/ gate/ STATUS.md)
@@ -107,7 +107,7 @@ A cloud thread has no files of its own on the laptop. When its work needs them:
 1. **Reach the laptop** only through the one Remote Control lane (the coordinator starts it) or folder access that the project already approved. Laptop work from a cloud thread is routed there, never run twice in parallel.
 2. **Start at `START.md`** in the root, then this page. Ask the resolver for paths; never copy a path out of an old chat or brief.
 3. **Save with `new.py`**: a new thing is created by `python tools/laptop/new.py <kind> <name>` through the lane, then filled. No hand-made folders.
-4. **Downloads go to `inbox/`** (top level of the root) and are processed within 7 days by the [`asset-intake`](../.claude/skills/asset-intake/SKILL.md) skill (Character TD: licence, fit on all bases, preview, `lib/`; no licence = `inbox/_quarantine/`); the untouched original is kept once in the `source/` of the main asset.
+4. **Downloads go to `inbox/`** (top level of the root) and are processed within 7 days by the [`asset-intake`](../mods/setup-domains/skills/asset-intake/SKILL.md) skill (Character TD: licence, fit on all bases, preview, `lib/`; no licence = `inbox/_quarantine/`); the untouched original is kept once in the `source/` of the main asset.
 5. **Big files have one fixed route, no new service.** Cloud to laptop: write the file under `/mnt/project-files/<project>/transfer/`, then `device_commit_files` it into the inbox folder `config/paths.json` names (per the tool description 400 MB per file, 1,024 MB per call). Laptop to cloud: `device_stage_files`. Above 400 MB: split and rejoin as [`renpy.md`](renpy.md) describes. GitHub LFS and releases are out (18+ assets stay off GitHub), and so is R2 (a new service); 18+ does not use this route either (rule 6). The limits come from the tool description; the live hash check (20 MB there and back, `sha256sum` equal) is still open.
 6. **18+ never goes into a repo that has a remote**, in no form (image, text, code, bundle), and never into the cloud project files; it stays in `lib/`, `projects/` and the local snapshots.
    For an offline project the project files are its working copy; nothing from them reaches a git remote. The owner decides per project what may live there.
@@ -128,6 +128,6 @@ After a root move, the cloud copy of the entry file is regenerated or marked as 
 | Snapshot config (K2), `tidy_check.py` (hub-link exception), the `new.py` templates (`footage` kind; `video` with `gen/ edit/ render/`) | laptop lane, same freeze |
 | Flamenco (storage, `cxy_script_job.js`, worker config), the scene generator and `md2rpy` config, `tools/BLENDER_EXE.txt`, Desktop shortcuts, Windows scheduled tasks | laptop lane, same freeze |
 | `START.md`, `AGENTS.md`, every `README.md`, `_claude/_queue/WHO.md`, `docs/handoff/*` | text, relative to the root |
-| claude-setup: this page, `docs/MAP.md`, `AGENTS.md`, `global/rule-guard.mjs`, `scripts/guards.test.mjs`, `scripts/blender/*`, `scripts/cxy/*`, skills and docs that name a folder | one PR per path change; the lint keeps them clean |
+| claude-setup: this page, `docs/MAP.md`, `global/rule-guard.mjs`, `scripts/guards.test.mjs`, `scripts/blender/*`, `scripts/cxy/*`, skills and docs that name a folder | one PR per path change; the lint keeps them clean |
 | Cloud project files (`MAP.md`, `FIND.md`, `PROVEN.md`, `PIPELINE.md`, `STRUCTURE-MAP.png`), project memory, open thread briefs | the Archivist; the cloud files use the same `dead_names` |
 | **Claude app: approved folders and the default folder** | the one manual holder (owner click in the project's folder settings); the old GitHub clone folder in Documents is dropped only after the studio migration confirms nothing there is still in use |

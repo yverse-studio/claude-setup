@@ -131,4 +131,4 @@ Deploys and previews: the `publish` skill.
 Anthropic's harness posts (planner, generator and a separate evaluator; progress in files; a
 fresh context per job; hard thresholds) and the ECC hackathon winner's flow (research and
 scaffold first, thin vertical slices, test first, review before commit, lessons saved as skills).
-Sources and what was left out: `docs/RESEARCH.md`.
+Sources and what was left out: `history/docs/RESEARCH.md`.

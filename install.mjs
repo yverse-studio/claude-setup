@@ -8,7 +8,7 @@
 //   1. backs up ~/.claude/CLAUDE.md and ~/.claude/settings.json
 //   2. installs the ECC hook runtime (npx ecc-universal, pinned in config/ecc.json)
 //   3. installs plugins from config/plugins.json with the claude CLI
-//   4. copies .claude/skills, agents and rules into ~/.claude (curated ECC subset + our own)
+//   4. copies .claude/skills, agents and rules into ~/.claude (curated ECC subset, operator, scaffold; own skills come from the plugins, #881)
 //   5. writes CLAUDE.md into the managed block of ~/.claude/CLAUDE.md
 //   6. merges global/settings.json into ~/.claude/settings.json
 //   7. reports useful command-line tools that are missing (gh, ffmpeg, docker...)
@@ -86,8 +86,9 @@ else {
 // ---------------------------------------------------------------- 3. plugins
 step('Plugins')
 const pluginState = {}
-if (SKIP_PLUGINS) log('  skipped (--skip-plugins)')
-else if (!hasClaude) warn('skipped plugins: no claude CLI')
+// #881: the own skills come only from the setup-skills and setup-domains plugins, so no plugins means none of them.
+if (SKIP_PLUGINS) warn('skipped plugins (--skip-plugins): no own skills (setup-skills, setup-domains) on this machine')
+else if (!hasClaude) warn('skipped plugins: no claude CLI, so no own skills (setup-skills, setup-domains) on this machine')
 else {
   for (const m of plugins.marketplaces) {
     const r = run('claude', ['plugin', 'marketplace', 'add', m.source], { allowFail: true, quiet: true })
@@ -220,9 +221,10 @@ const team = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'c
 const teamHooks = [['SessionStart', 'startup|clear|compact', 'start'], ['PreToolUse', 'Agent|Task|mcp__.*start_thread.*|mcp__.*create_session', 'pre']]
 for (const event of new Set(teamHooks.map(([e]) => e))) settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !/team-(brief|guard)\.mjs/.test(JSON.stringify(h)))
 for (const [event, matcher, mode] of teamHooks) settings.hooks[event].push({ matcher, hooks: [team(mode)] })
-// Rule guard (global/rule-guard.mjs): CLAUDE.md rules that were text only (no PR mails, short replies, one Artifact, conventional commits, no WebFetch in the cloud, stop notes, the repeats of docs/research/2026-10-27-repeats.md); one entry each, replaced on every install.
+// Rule guard (global/rule-guard.mjs): CLAUDE.md rules that were text only (no PR mails, short replies, one Artifact, conventional commits, no WebFetch in the cloud, stop notes, the repeats of history/docs/research/2026-10-27-repeats.md); one entry each, replaced on every install.
 const rule = (mode) => ({ type: 'command', command: `node "${join(CLAUDE_DIR, 'claude-setup', 'rule-guard.mjs')}" ${mode}`, timeout: 5, ...(mode === 'pre-safety' ? { onFailure: 'block' } : {}) }) // #885; #876: the form half has none, so a slow form check never stops a call
 const RULE_PRE = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills'
+settings.hooks.PostToolUse = settings.hooks.PostToolUse.filter((h) => !JSON.stringify(h).includes('rule-guard.mjs')) // PRs 1024 and 1027 put one here, the counter needs none (#1013)
 for (const [event, matcher, mode] of [['PreToolUse', RULE_PRE, 'pre-safety'], ['PreToolUse', RULE_PRE, 'pre-form'], ['UserPromptSubmit', '', 'prompt'], ['Stop', '', 'stop']]) {
   if (mode !== 'pre-form') settings.hooks[event] = (settings.hooks[event] ?? []).filter((h) => !JSON.stringify(h).includes('rule-guard.mjs')) // once per event: the two PreToolUse entries sit side by side
   settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [rule(mode)] })

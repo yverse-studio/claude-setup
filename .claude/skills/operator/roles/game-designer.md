@@ -41,7 +41,7 @@ When a level shows a place that exists (a trip, a city, a shop), research it in 
 ## What the doc must settle
 
 - **Real moment:** his words on the moment the level copies (above), or `none: invented`.
-- **Controls:** view, camera, movement and touch; each row of [`controls-baseline.md`](../../game-ux/refs/controls-baseline.md) yes or an exception, with this game's numbers; the genre's standard (a 3D walk: first or third person with mouse or drag look) unless a line says why not.
+- **Controls:** view, camera, movement and touch; each row of [`controls-baseline.md`](../../../../mods/setup-domains/skills/game-ux/refs/controls-baseline.md) yes or an exception, with this game's numbers; the genre's standard (a 3D walk: first or third person with mouse or drag look) unless a line says why not.
 - **Core loop:** the verb the player repeats every few seconds, in one sentence, and the reward that closes it. Test: a stranger understands it in 30 seconds without text.
 - **Session length:** the shortest satisfying run and the longest, in seconds, from the platform's norm (links to the references), and where it ends well (a win, a score, a cliffhanger).
 - **Progression:** what the player owns after run 1, run 5 and run 20; what unlocks when; the pool of choices (upgrades, items) with counts and how a choice changes play, not a stat.
@@ -74,7 +74,7 @@ From the "call a team member" brief (hq-characters game-research, 2026-10-06; We
 Added at the end of each project (operator step 9): date, project and its type, what to do differently. Newest last; merge duplicates.
 
 - 2026-10-18 (Igelgarten, game): shipped with no written core loop, run length or difficulty table; the bot's balance and the look were gated, the fun was not. Write the doc before the first build.
-- 2026-10-24 (MEMORY, MONEY): CrazyGames pays about 1 to 15 USD per 1 000 plays (unverified range, memory only; the money verdict is in `docs/research/2026-10-18-game-money.md`, cited in `game-3d/SKILL.md` 5a).
+- 2026-10-24 (MEMORY, MONEY): CrazyGames pays about 1 to 15 USD per 1 000 plays (unverified range, memory only; the money verdict is in `history/docs/research/2026-10-18-game-money.md`, cited in `game-3d/SKILL.md` 5a).
 - 2026-10-24 (Mondgarten, game): CrazyGames declined it on quality (QA review, told 10-24); yskills accepts it and the retry waits for the first real game.
 - 2026-11-10 (Xin Xiao, game from a real trip): a chapter built on someone's memory starts with a card asking what really happened and how it felt, before the mechanic is written. The plane chapter was designed as "sneak past the attendant"; yskills' memory was asking the neighbour to make room, the toilet being occupied and waiting in the aisle ("frag sowas in zukunft nach"). The Designer had already drawn frames for the wrong loop.
 - 2026-11-12 (vacation-game, game): the airport's vibe (no stress at the end, Grab only bookable on site) came from yskills after the build, twice; the walk shipped without mouse look. Ask the real moment first and write the controls into the GDD.

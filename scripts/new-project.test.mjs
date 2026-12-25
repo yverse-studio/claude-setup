@@ -206,6 +206,8 @@ test('a game project is a static Vite + three.js Worker without a database or lo
   assert.equal(pkg.scripts.shots, 'node scripts/shots.mjs')
   assert.equal(pkg.scripts.phone, 'node scripts/phone.mjs')
   assert.equal(pkg.scripts.people, 'node scripts/people-check.mjs')
+  assert.equal(pkg.scripts.critic, 'node scripts/critic-loop.mjs')
+  for (const file of ['scripts/critic-loop.mjs', 'test/critic-loop.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the builder's critic loop for a moving slice`)
   for (const file of ['scripts/people-check.mjs', 'scripts/people-page.js', 'scripts/people-verdict.mjs', 'test/people-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} films the people for the World life row`)
   for (const file of ['scripts/phone.mjs', 'scripts/phone-verdict.mjs', 'scripts/phone-frame.mjs', 'test/phone-verdict.test.mjs']) assert.ok(existsSync(join(dir, file)), `${file} is the phone-boot gate line as a command`)
   assert.ok(pkg.devDependencies['playwright-core'])

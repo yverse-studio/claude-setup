@@ -10,7 +10,6 @@ import { test } from 'node:test'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
-import { resolveLink } from './link-target.mjs'
 import { GUARD_FILES, TEMPLATE_HASHES, guardSetManifest, setHash } from '../global/team-guard.mjs'
 
 // #922: refresh installs the guards only with a guards.json whose hashes they match; the fake curl serves this manifest (contentFor: what it writes for each guard).
@@ -84,6 +83,10 @@ function installedHooks() {
     for (let i = 0; i < 2; i++) {
       const r = spawnSync(process.execPath, [join(root, 'install.mjs'), '--skip-plugins', '--skip-hooks'], { env, encoding: 'utf8' })
       assert.equal(r.status, 0, r.stdout + r.stderr)
+      if (i) break
+      const file = join(home, '.claude', 'settings.json'), old = JSON.parse(readFileSync(file, 'utf8')) // PRs 1024 and 1027 left this entry on the laptop, the next install takes it out (#1013)
+      old.hooks.PostToolUse.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: `node "${join(home, '.claude', 'claude-setup', 'rule-guard.mjs')}" calls`, timeout: 5 }] })
+      writeFileSync(file, JSON.stringify(old))
     }
     const settings = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
     return { home, env, settings }
@@ -138,7 +141,7 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     assert.equal(run().status, 0)
     const md = join(copy, 'CLAUDE.md')
     writeFileSync(md, `${readFileSync(md, 'utf8')}\n- Always do the untagged thing.\n`)
-    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    const skill = join(copy, 'mods/setup-skills/skills/watch/SKILL.md')
     writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^description: [^\r\n]*/m, `description: "Use when ${'x'.repeat(220)}"`))
     const agent = join(copy, '.claude/agents/evaluator.md')
     writeFileSync(agent, readFileSync(agent, 'utf8').replace(/^maxTurns: [^\r\n]*\r?\n/m, '').replace(/^effort: [^\r\n]*\r?\n/m, ''))
@@ -160,7 +163,7 @@ test('check.mjs fails when a skill is over 20,000 bytes (#879)', () => {
     cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
     const run = () => spawnSync(process.execPath, [join(copy, 'scripts', 'check.mjs')], { encoding: 'utf8' })
     assert.equal(run().status, 0)
-    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    const skill = join(copy, 'mods/setup-skills/skills/watch/SKILL.md')
     writeFileSync(skill, `${readFileSync(skill, 'utf8')}\n${'x'.repeat(20000)}\n`)
     const r = run()
     assert.equal(r.status, 1)
@@ -353,7 +356,7 @@ test('team guard: blocks Agent and thread starts without model, passes with one'
 test('team guard: an unknown or wrong role is refused with the roles that kit accepts; Story Writer and Story Editor are Roster roles on story', async () => {
   const { decide, rolesForKit } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const brief = (role, kit, size = 'M') => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/TEAMS.md and .claude/skills/storyteller checked; adapt, because the story team exists${FULL.replace(/\nGate:[^\n]*/, '')}\nGate: Reviewer · story gate before owner`, title: `${role} · kapitel`, model: 'claude-x-1' })
+  const brief = (role, kit, size = 'M') => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/TEAMS.md and mods/setup-domains/skills/storyteller checked; adapt, because the story team exists${FULL.replace(/\nGate:[^\n]*/, '')}\nGate: Reviewer · story gate before owner`, title: `${role} · kapitel`, model: 'claude-x-1' })
   const out = (role, kit) => decide('mcp__hearthbot__start_thread', brief(role, kit), [], [], teams).block ?? ''
   assert.deepEqual(out('Story Writer', 'story'), '', 'Story Writer passes on story')
   assert.match(out('Storyteller', 'story'), /is no role.*on the story kit pick one of .*Story Writer, Story Editor/, 'an unknown role lists the story kit roles')
@@ -368,7 +371,7 @@ test('team guard: an unknown or wrong role is refused with the roles that kit ac
 test('team guard: a Character TD thread starts on game and story, needs the Gate and Sheet lines, a typo in the role blocks', async () => {
   const { decide } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const brief = (kit, { role = 'Character TD', size = 'M', gate = true, sheet = true } = {}) => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/clothing-pipeline.md and .claude/skills/asset-intake checked; adapt, because the fit rules exist${FULL.replace(/\nGate:[^\n]*/, '')}${gate ? '\nGate: Reviewer · gate asset intake before owner' : ''}${sheet ? '\nSheet: n/a intake of a download, no new body or look' : ''}\nPre-gate: gate/hoodie/PREGATE.md`, title: `${role} · hoodie`, model: 'claude-x-1' })
+  const brief = (kit, { role = 'Character TD', size = 'M', gate = true, sheet = true } = {}) => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/clothing-pipeline.md and mods/setup-domains/skills/asset-intake checked; adapt, because the fit rules exist${FULL.replace(/\nGate:[^\n]*/, '')}${gate ? '\nGate: Reviewer · gate asset intake before owner' : ''}${sheet ? '\nSheet: n/a intake of a download, no new body or look' : ''}\nPre-gate: gate/hoodie/PREGATE.md`, title: `${role} · hoodie`, model: 'claude-x-1' })
   for (const kit of ['game', 'story']) assert.deepEqual(decide('mcp__hearthbot__start_thread', brief(kit), [], [], teams), {}, `Character TD passes on ${kit}`)
   for (const kit of ['site', 'app', 'setup']) assert.match(decide('mcp__hearthbot__start_thread', brief(kit), [], [], teams).block ?? '', /not on the `\w+` kit's team/, `Character TD is skipped on ${kit}`)
   assert.equal(decide('mcp__hearthbot__start_thread', brief('game', { gate: false }), [], [], teams).block, undefined, 'size M without the Gate line is a recoverable gap, no block (#761)')
@@ -939,7 +942,7 @@ test('rule guard: the spawn brief is checked from the transcript when the prompt
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-// The repeats audit 2026-10-27 (docs/research/2026-10-27-repeats.md): what yskills had to say most, as checks.
+// The repeats audit 2026-10-27 (history/docs/research/2026-10-27-repeats.md): what yskills had to say most, as checks.
 test('rule guard: replies that ask for an Allow, post Done: without proof or claim nothing is open', async () => {
   const { decide, replyRule } = await import('../global/rule-guard.mjs')
   const post = (text, extra = {}) => decide('mcp__hearthbot__post_message', { text, ...extra }, {}, [], extra.board ?? null)
@@ -1557,16 +1560,11 @@ test('rule-guard: a skill that cannot load shows in the receipt and its file is 
     const names = ['impeccable', 'publish', 'design-critic']
     const status = skillStatus(names, { root, home, cwd: home })
     assert.deepEqual(status.loaded, ['publish'])
-    assert.equal(missingNote(status), 'missing: impeccable, design-critic (read .claude/skills/impeccable/SKILL.md, .claude/agents/design-critic.md instead)')
+    assert.equal(missingNote(status), 'missing: impeccable, design-critic (read mods/setup-skills/skills/impeccable/SKILL.md, .claude/agents/design-critic.md instead)')
     assert.equal(missingNote({ missing: [] }), 'missing: none')
     assert.match(missingNote({ missing: [{ name: 'nope', path: null }] }), /no file for nope/, 'a name with no file anywhere is still said')
     const full = join(home, 'full')
-    cpSync(join(root, 'mods', 'setup-skills'), join(full, 'setup-skills'), { recursive: true, dereference: true })
-    // a Windows clone (core.symlinks=false) holds each skill link as a text file; copy the folder it names (#419)
-    for (const n of readdirSync(join(full, 'setup-skills', 'skills'))) {
-      const at = join(full, 'setup-skills', 'skills', n)
-      if (statSync(at).isFile()) { rmSync(at); cpSync(resolveLink(join(root, 'mods', 'setup-skills', 'skills', n)), at, { recursive: true, dereference: true }) }
-    }
+    cpSync(join(root, 'mods', 'setup-skills'), join(full, 'setup-skills'), { recursive: true })
     writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'setup-skills@x': [{ installPath: join(full, 'setup-skills') }] } }))
     assert.deepEqual(skillStatus(['impeccable', 'ui-review'], { root, home, cwd: home }).missing, [], 'a fresh plugin copy carries the design skills')
     assert.ok(existsSync(join(full, 'setup-skills', 'skills', 'ui-review', 'scripts', 'design-check.mjs')), 'design-check.mjs resolves from the skill folder')
@@ -1575,7 +1573,7 @@ test('rule-guard: a skill that cannot load shows in the receipt and its file is 
     assert.match(line, / · missing: impeccable, design-critic \(read /, 'the receipt carries it')
     const reads = (arg) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: arg }] } })
     assert.match(fallbackUnread(status, '') ?? '', /impeccable\/SKILL\.md.*design-critic\.md/, 'unread fallback files are named')
-    assert.equal(fallbackUnread(status, [reads({ file_path: '/x/.claude/skills/impeccable/SKILL.md' }), reads({ file_path: '/x/.claude/agents/design-critic.md' })].join('\n')), null)
+    assert.equal(fallbackUnread(status, [reads({ file_path: '/x/mods/setup-skills/skills/impeccable/SKILL.md' }), reads({ file_path: '/x/.claude/agents/design-critic.md' })].join('\n')), null)
     assert.equal(fallbackUnread({ loaded: [], missing: [] }, ''), null, 'nothing missing, nothing to read')
     assert.equal(roleOf('Role: Designer · Kit: game', readFileSync(join(root, 'docs/TEAMS.md'), 'utf8'))?.name, 'Designer')
   } finally { rmSync(home, { recursive: true, force: true }) }
@@ -1597,10 +1595,10 @@ test('rule-guard: the hook blocks a first reply until the fallback files are rea
     assert.equal(unread.status, 2, 'the right receipt is not enough: the fallback files are read first')
     assert.match(unread.stderr, /read what stands in for it[\s\S]*impeccable\/SKILL\.md/)
     const read = (f) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `r${f.length}`, name: 'Read', input: { file_path: `/home/user/claude-setup/${f}` } }] } })
-    const done = [spawned, ...['.claude/skills/impeccable/SKILL.md', '.claude/skills/ui-review/SKILL.md', '.claude/agents/design-critic.md', '.claude/skills/operator/roles/designer.md'].map(read)].join('\n')
+    const done = [spawned, ...['mods/setup-skills/skills/impeccable/SKILL.md', 'mods/setup-skills/skills/ui-review/SKILL.md', '.claude/agents/design-critic.md', '.claude/skills/operator/roles/designer.md'].map(read)].join('\n')
     assert.equal(run(done, `${receipt}\nHi (◕‿◕)`).status, 0, 'files read, receipt copied: the reply goes out')
     assert.equal(blocked.status, 2)
-    assert.match(blocked.stderr, /missing: frontend-design, impeccable, ui-review \(read \.claude\/skills\/impeccable\/SKILL\.md, \.claude\/skills\/ui-review\/SKILL\.md instead; no file for frontend-design\)/, 'an empty home says what is missing, with the file to read')
+    assert.match(blocked.stderr, /missing: frontend-design, impeccable, ui-review \(read mods\/setup-skills\/skills\/impeccable\/SKILL\.md, mods\/setup-skills\/skills\/ui-review\/SKILL\.md instead; no file for frontend-design\)/, 'an empty home says what is missing, with the file to read')
     // No checkout at or above the cwd (a project thread that did not add_repo): never a false `none`.
     rmSync(join(dir, 'claude-setup'), { force: true })
     rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }) // #729: this session already used its two form refusals; the bare case is a fresh session
@@ -2170,6 +2168,8 @@ test('rule-guard: a pointer-only playbook is read before the first reply (#728)'
   const run = (transcript, text = 'Hi (◕‿◕)') => { writeFileSync(tfile, transcript); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: tfile, tool_name: 'mcp__hearthbot__post_message', tool_input: { text } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
   try {
     writeFileSync(rolefile, 'Game Designer')
+    // #881: the role's skills load from the plugins in a real thread; here they stand as user skills of the test home
+    for (const n of ['game-3d', 'game-ux']) { mkdirSync(join(dir, '.claude', 'skills', n), { recursive: true }); writeFileSync(join(dir, '.claude', 'skills', n, 'SKILL.md'), `# ${n}`) }
     assert.ok(statSync(join(root, '.claude/skills/operator/roles/game-designer.md')).size > 9000, 'the case needs a playbook over the card cap')
     const receipt = run(spawned).stderr.match(/TEAMS\.md\): (Thread · .*)/)?.[1] ?? ''
     assert.match(receipt, /^Thread · Game Designer/)

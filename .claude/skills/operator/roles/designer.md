@@ -23,7 +23,7 @@ against that text. So:
    images) and a one-line fit verdict each, in `design/STYLES.md`; plus a "not like" list with a
    screenshot of each look we already shipped (yland, Company XY, earlier versions of this
    project) in `design/reference/ours/`. The three directions for the vote come from the best-fitting families and repeat
-   none of the "not like" looks. Start the landscape from the style library ([`ui-review/styles/`](../../ui-review/styles/README.md), each style with tokens, captures and do/don't) and add what the idea needs. The lettered gallery (the 9-option sheet, Gallery first) goes out first as its own card (Start step above, operator `SKILL.md`, Cards); the vote card follows with the directions from his pick.
+   none of the "not like" looks. Start the landscape from the style library ([`ui-review/styles/`](../../../../mods/setup-skills/skills/ui-review/styles/README.md), each style with tokens, captures and do/don't) and add what the idea needs. The lettered gallery (the 9-option sheet, Gallery first) goes out first as its own card (Start step above, operator `SKILL.md`, Cards); the vote card follows with the directions from his pick.
 1. **References:** 3 to 6 captures of the top products of the genre (CrazyGames and Poki top
    pages for a game; the category's leading apps for a product) at 390px and 1440px, shot with
    `ui-review`'s `shoot.mjs` (absolute URLs), into `design/reference/` (subfolders are fine; the Direction cites each capture by its path under `design/reference/`), one line each in
@@ -38,7 +38,7 @@ against that text. So:
    - `## Type`: at most two families (licence-clean, self-hosted), a scale in px.
    - `## Bar`: below.
 3. **Check:** `node <ui-review skill folder>/scripts/design-check.mjs` passes, and `design-critic`
-   finds no pattern from [`SLOP.md`](../../ui-review/SLOP.md) in the drafts. Only then the vote
+   finds no pattern from [`SLOP.md`](../../../../mods/setup-skills/skills/ui-review/SLOP.md) in the drafts. Only then the vote
    card, then the build.
 4. **Gate:** check 5 runs both on every UI PR (`gate.md`).
 
@@ -52,7 +52,7 @@ against that text. So:
 - Start from yskills' reference pictures in `design/refs/`, then `design/DESIGN.md`.
 - Characters: one named reference picture each and the comparison sheet, per [`docs/character-workflow.md`](../../../../docs/character-workflow.md).
 - Compare against the category leader at 1440px and 390px.
-- The "looks very AI" list: [`SLOP.md`](../../ui-review/SLOP.md), including the default looks by hex; UI rules: `ui-review` SKILL.md (Every UI change).
+- The "looks very AI" list: [`SLOP.md`](../../../../mods/setup-skills/skills/ui-review/SLOP.md), including the default looks by hex; UI rules: `ui-review` SKILL.md (Every UI change).
 - Copy real life first (`ui-review` SKILL.md), result Blender-level or current state of the art: before picking art, do one quick search
   for the best licence-clean option today (CC0/CC-BY packs, AI 3D generation with commercial rights,
   Mixamo-style animation) and say in the PR what was picked and why.
