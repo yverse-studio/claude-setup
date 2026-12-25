@@ -272,7 +272,9 @@ function planRows(out) {
   const n = p.items.filter((it) => !OVER.test(it.status)).length
   return { repo: 'PLAN.json', issues: p.items.map((it) => ({ number: it.id, title: it.title, state: OVER.test(it.status) ? 'closed' : 'open', status: it.status, deps: it.deps, waits: it.waits_on, who: it.waits_owner, fb: it.fallback, since: it.waits_since, owner: it.owner, updated: p.updated, milestone: { title: p.goal, open: n, closed: p.items.length - n } })) }
 }
-const started = (out, now) => { try { return readdirSync(join(out, 'brief-log')).map((f) => json(join(out, 'brief-log', f))).filter((e) => e?.item && now - new Date(e.at) < 7 * 864e5 && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at)) } catch { return [] } }
+// Start logs since a Date (null: all). The name starts with the day: older ones stay closed, an open is slow on the mount (#1033).
+const startLogs = (out, since) => { try { const day = since?.toISOString().slice(0, 10) ?? ''; return readdirSync(join(out, 'brief-log')).filter((f) => REAL_LOG.test(f) && f >= day).map((f) => json(join(out, 'brief-log', f))).filter((e) => e && (!since || new Date(e.at) >= since)) } catch { return [] } }
+const started = (out, now) => startLogs(out, new Date(now - 7 * 864e5)).filter((e) => e.item && !(FALSE_STARTS.includes(e.outcome) && !e.lifted)).sort((a, b) => a.at.localeCompare(b.at))
 const markStale = (file, now) => { // #937
   const [h, ...r] = (existsSync(file) ? readFileSync(file, 'utf8') : '').split('\n')
   if (h.startsWith('# Plan issues of ')) safeWrite(file, [`${h.replace(/ · fetch failed .*$/, '')} · fetch failed ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, ...r].join('\n'), 'ISSUES.md')
@@ -401,11 +403,7 @@ export function noteRelay(session, lifted, out = projectFolder()) {
 }
 // The count over a folder (`starts N: ...; top reason: ...`); `since` a Date or null.
 export function statsLine(out = projectFolder(), since = null) {
-  const dir = out ? join(out, 'brief-log') : ''
-  const entries = []
-  for (const f of (dir && existsSync(dir) ? readdirSync(dir) : []).filter((n) => REAL_LOG.test(n))) {
-    try { const e = JSON.parse(readFileSync(join(dir, f), 'utf8')); if (!since || new Date(e.at) >= since) entries.push(e) } catch { /* a cut file counts as nothing */ }
-  }
+  const entries = startLogs(out, since)
   const count = Object.fromEntries(OUTCOMES.map((o) => [o, entries.filter((e) => e.outcome === o).length]))
   const bad = FALSE_STARTS.reduce((n, o) => n + count[o], 0)
   const reasons = new Map()

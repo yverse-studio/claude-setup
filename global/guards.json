@@ -5,7 +5,7 @@
   "team-guard.mjs": "4ebead4f401f",
   "rule-guard.mjs": "c952ba7265ef",
   "gate-rounds.mjs": "f25ec3be4c14",
-  "card-render.mjs": "9e21e148aeae",
+  "card-render.mjs": "c697a4e98cef",
   "git-hooks/pre-push": "bec289c12648",
   "agents-sync.sh": "1c8a4e4190cd",
   "skill-overrides.mjs": "a81e130c1521",
