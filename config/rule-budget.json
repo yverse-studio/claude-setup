@@ -220,7 +220,7 @@
     "global/context-guard.mjs": 4096,
     "global/gate-rounds.mjs": 70656,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 200704,
+    "global/rule-guard.mjs": 203264,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,
     "docs/TEAMS.md": 35328,

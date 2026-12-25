@@ -1896,7 +1896,7 @@ const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
 // session's Agent/Task calls and cards. A session stamp (STAMP), read only without a transcript. A cloud agent's report comes back through
 // SubagentHandback (auto mode, hooks doc): that call fires inside the subagent (agent_id) and is joined to its launch by agentId.
 export const callLogFile = (session) => join(tmpdir(), `claude-setup-calls-${String(session).replace(/\W/g, '')}`)
-const LOGGED = /^(Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget)$/
+const LOGGED = /^(Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget|mcp__hearthbot__read_messages_by_id)$/
 const HANDBACK = 'SubagentHandback'
 const LOG_CAP = 60000 // per result; a reviewer's headline and a director's plan sit well inside it
 export const responseText = (r) => typeof r === 'string' ? r
@@ -1915,6 +1915,48 @@ export function logCall(payload = {}) {
   const run = /^(Agent|Task)$/.test(name) && response && typeof response === 'object' ? { agentId: String(response.agentId ?? ''), resolvedModel: String(response.resolvedModel ?? '') } : {}
   appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, ...run, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
   return true
+}
+// Cloud owner tap: the project chat (coordinator) posts a card, yskills taps it, and the server relays the answer to a thread as a <cited ... author="user">
+// entry of a coordinator relay (the relay's own sentence "is your user's own answer on a decision card" comes right before it, both ahead of the relay's <note>;
+// the server escapes "<" inside a note, so words a Claude wrote in a note never form that shape). The prompt hook logs such an answer when the session has no
+// transcript file; the gate takes it as the tap only when a logged read_messages_by_id of that card shows the label yskills chose is the card's FIRST option
+// (the waive rule). Limit: without a transcript a thread's own scheduled prompt cannot be told from a relay by its text alone; a session with a transcript
+// keeps the stronger proof (humanAfter).
+export const ownerFile = (session) => join(tmpdir(), `claude-setup-owner-${String(session).replace(/\W/g, '')}`)
+const OWNER_ANSWER = /your user[’']s own answer on a decision card[^<]*<cited id="(cmsg_\w+)" author="user"[^>]*>\s*Chose "([^"\n]+)" on the decision card/g
+export function ownerAnswers(prompt) {
+  const text = String(prompt ?? ''), out = []
+  for (let i = text.indexOf('<relay from="coordinator"'); i >= 0; i = text.indexOf('<relay from="coordinator"', i + 1)) {
+    const note = text.indexOf('<note>', i), close = text.indexOf('</relay>', i)
+    const head = text.slice(i, note >= 0 && (close < 0 || note < close) ? note : close < 0 ? text.length : close) // only what comes before the relay's note
+    for (const m of head.matchAll(OWNER_ANSWER)) out.push({ id: m[1], label: m[2] })
+  }
+  return out
+}
+export function logOwnerAnswers(session, prompt, transcriptPath = '') {
+  if (!session || (transcriptPath && existsSync(transcriptPath))) return false // a session with a transcript uses humanAfter
+  const found = ownerAnswers(prompt)
+  for (const a of found) appendFileSync(ownerFile(session), `${JSON.stringify({ ...a, at: Date.now() })}\n`)
+  return found.length > 0
+}
+// The first option's label of a card, from a logged read_messages_by_id result (server data, not a thread's text).
+export function cardFirstLabel(id, calls = []) {
+  for (const c of [...calls].reverse()) { // the newest read of the card wins
+    if (c.name !== 'mcp__hearthbot__read_messages_by_id' || !String(c.result).includes(id)) continue
+    const raw = String(c.result), a = raw.indexOf('{"messages"'), b = raw.lastIndexOf('}')
+    try {
+      const m = JSON.parse(raw.slice(a, b + 1)).messages?.find((x) => x?.id === id)
+      const label = JSON.parse(m?.body ?? 'null')?.decision?.options?.[0]?.label
+      if (typeof label === 'string' && label) return label
+    } catch { /* an unreadable result proves nothing */ }
+  }
+  return null
+}
+export function cloudOwnerTap(session, ref, calls = []) {
+  const id = String(ref ?? '').match(/cmsg_\w+/)?.[0]
+  if (!id || !session) return false
+  const first = cardFirstLabel(id, calls)
+  return !!first && read(ownerFile(session)).split('\n').some((l) => { try { const a = JSON.parse(l); return a.id === id && a.label === first } catch { return false } })
 }
 // The session's calls, each Agent call carrying the report its subagent handed back (and the model that subagent ran on) when one arrived.
 export function loggedCalls(session, keep = 200) {
@@ -1935,7 +1977,7 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   try {
     const t = transcript()
     const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), ownerTap: (ref) => !t && !(transcriptPath && existsSync(transcriptPath)) && cloudOwnerTap(session, ref, loggedCalls(session)) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
@@ -2083,6 +2125,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
         try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
+          try { logOwnerAnswers(session, prompt, transcriptPath) } catch { /* a log that cannot be written only leaves the waive refused */ }
           const briefOnce = join(tmpdir(), `claude-setup-brief-${String(session).replace(/\W/g, '')}`)
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
           // locked (Reviewer thread 2026-11-12: the lookup found only the bare spawn wake and locked a working thread).
