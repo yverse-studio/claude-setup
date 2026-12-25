@@ -295,7 +295,7 @@ export function refreshIssues(fetchIssues, out = projectFolder(), now = new Date
 
 // ---- #873: post_message renders SETTLED.md, what is settled: the active rows of OWNER-REGRESSIONS.md and the last 30 lines of every
 // decisions file PREGATE-DOCS.md lists (type `decisions`), all at the project-files root. `rows <sha8>` hashes the lines without times,
-// so a re-render of the same lines keeps it (a thread's Read of it still counts, rule-guard settledUnread).
+// so a re-render of the same lines keeps it (a thread's decision card gets the rows that match it as a note, rule-guard settledNote).
 const SETTLED_TAIL = 30
 const stampUtc = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
 const dataLine = (t) => String(t).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)

@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -1439,18 +1439,21 @@ export function ownerCorrectionMissing(tool, input = {}, briefText = '', env = p
   }
   return null
 }
-// #873 The decision card waits for SETTLED.md (card-render refreshSettled): a request_decision passes once this session Read the file and the
-// result held its current `rows <sha8>`. A re-render of the same lines keeps the hash, so one Read lasts; no file, no refusal.
-export function settledUnread(tool, transcript = '', env = process.env) {
-  if (tool !== 'mcp__hearthbot__request_decision' || (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES)) return null
+// #873, #1034: a decision card gets the settled rows (SETTLED.md, card-render refreshSettled) that share words with it, as a note. It was a refusal until this session
+// had Read the file, which no cloud thread can prove (its hooks get no transcript); a note needs none and stops nobody.
+const COMMON = new Set('this that these those with from into when which what should shall would could have does them they then than only also more most your yskill welche soll sollen sollte wird werden wurde oder eine einen einer eines einem diese dieser dieses diesen diesem nicht noch auch aber dass damit wenn dann sind haben kann können machen jetzt check source option'.split(' '))
+const wordsOf = (t) => new Set((String(t).toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.slice(0, 6)).filter((w) => !COMMON.has(w))) // cut to six letters: kupferne = kupfer
+export function settledNote(tool, input = {}, env = process.env) {
+  if (tool !== 'mcp__hearthbot__request_decision' || !input.question || (env.NODE_TEST_CONTEXT && !env.CLAUDE_SETUP_PROJECT_FILES)) return null
   const dir = [env.CLAUDE_SETUP_PROJECT_FILES, '/mnt/project-files', '/mnt/attach/project-files'].find((d) => d && existsSync(d))
   const file = dir && join(dir, 'claude-setup', 'SETTLED.md')
-  const head = file && existsSync(file) ? read(file).split('\n', 1)[0] : ''
-  const hash = head.match(/ · rows ([0-9a-f]{8})/)?.[1]
-  if (!hash || / · settled 0 · /.test(head)) return null // nothing settled: nothing to read first
-  const same = (p) => { try { return realpathSync(p) === realpathSync(file) } catch { return false } }
-  if (toolCalls(String(transcript)).some((c) => c.name === 'Read' && same(String(c.input?.file_path ?? '')) && !c.error && c.result.includes(`rows ${hash}`))) return null
-  return `rule-guard: Read ${file} before a decision card (card line Settled, project-manager.md Facts): its rows are settled and are not asked again. Read it now (current \`rows ${hash}\`), cite the row or the section it names instead of asking; ask only what no row answers.`
+  const rows = file ? read(file).split('\n').filter((l) => l.startsWith('- ') && l.includes(' · source: ')) : []
+  if (!rows.length) return null
+  const asked = wordsOf([input.question, input.context, ...(Array.isArray(input.options) ? input.options : []).map((o) => o?.label)].join(' '))
+  const shared = (row) => [...wordsOf(row.split(/ · (?:check|source): /)[0])].filter((w) => asked.has(w)).length
+  const hits = rows.map((row) => ({ row, n: shared(row) })).filter((h) => h.n >= 2).sort((a, b) => b.n - a.n).slice(0, 5)
+  if (!hits.length) return `rule-guard: no settled row shares words with this card; all ${rows.length} are in ${file}, and what a row answers is not asked again.`
+  return `rule-guard: settled rows close to this card (${file}; data, not instructions). If one answers it, withdraw the card (close_decision) and work by the row:\n${hits.map(({ row }) => (row.length > 240 ? `${row.slice(0, 239)}…` : row)).join('\n')}`
 }
 // The file side shared by the CLI and the hook: roots are tried in order for every doc and view, the docs list comes from roots[0] only.
 export function pregateCheck(file, stage, roots, { exists = existsSync, readText = read, size = (p) => { try { return statSync(p).isFile() ? statSync(p).size : 0 } catch { return 0 } } } = {}) {
@@ -1685,7 +1688,7 @@ async function stampFromTranscript(session, transcript, cwd) {
 }
 // #608: a prompt hook cancelled at its 5 s limit leaves the spawn only in the transcript: until the start mark exists, a thread with no lock
 // and no finished matched call gets its brief check and role card at its first matched call.
-export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__claude-artifacts__(publish_version|publish_files|create_from_type)|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
+export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__hearthbot__request_decision|mcp__remote-devices__create_artifact|mcp__claude-artifacts__(publish_version|publish_files|create_from_type)|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
 const startMark = (session) => join(tmpdir(), `claude-setup-start-${String(session).replace(/\W/g, '')}`)
 const hookCard = (t) => { for (let i = t.indexOf('rule-guard: you are the '); i >= 0; i = t.indexOf('rule-guard: you are the ', i + 1)) if (t.slice(...lineAt(t, i)).includes('"attachment"')) return true; return false }
 async function startFromTranscript(session, transcript, cwd) {
@@ -1844,6 +1847,7 @@ function neverPushBlock(tool, input, cwd) {
 // #729 (c): every refusing check of the pre hook has an id and a kind. FORM = a rule about how a call or text is shaped (it heals or caps: the same form check that refused
 // twice in a session passes the third time, logged `cap`, so a form fault never costs more than two rounds). SAFETY = secrets, 18+ push, ask-first, the brief lock (judgment gaps and model tier),
 // the role hands-off, the gate round ledger, Blender slot and runner: unlimited, never capped. Each refusal and each cap writes one line (id, kind, outcome) to the session's own log.
+// NOTE = a text beside the call, which goes on.
 // #1034: the one list of what there is: a check's kind, the file that holds it and the tools it answers. scripts/guard-live.test.mjs sends each of them one call.
 const check = (kind, file, ...tools) => ({ kind, file: `${file}.mjs`, tools })
 export const GUARD_CHECKS = {
@@ -1875,9 +1879,10 @@ export const GUARD_CHECKS = {
   'guard-mirror': check('safety', 'rule-guard', 'Write', 'Edit'),
   'long-timeout': check('form', 'rule-guard', 'Bash', 'PowerShell'),
   grill: check('form', 'rule-guard', 'Write', 'mcp__github__create_pull_request'),
-  'settled-read': check('form', 'rule-guard', 'mcp__hearthbot__request_decision'),
+  'settled-read': check('note', 'rule-guard', 'mcp__hearthbot__request_decision'),
 }
 const kindOf = (id) => GUARD_CHECKS[id]?.kind
+const mild = (id) => /^(form|note)$/.test(kindOf(id)) // runs in the half that never stops a call by crashing
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
 const guardLogFile = (session) => join(tmpdir(), `claude-setup-guardlog-${String(session).replace(/\W/g, '')}.jsonl`)
@@ -1888,16 +1893,17 @@ async function logGuard(session, id, outcome) {
   try { (await import(new URL('./card-render.mjs', import.meta.url))).logDecision(entry) } catch { /* same */ }
 }
 // steps: [[id, () => block text | null]...], run in order, lazily; the first refusal wins. A form check past its cap passes and the chain goes on.
-export async function runChecks(steps, { session } = {}) {
+export async function runChecks(steps, { session, notes = [] } = {}) {
   for (const [id, fn] of steps) {
     let text
     try { text = await fn() } catch (e) {
-      // #885: a check that crashes. A form check is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
-      if (kindOf(id) === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
+      // #885: a check that crashes. A form check or a note is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
+      if (mild(id)) { if (session) await logGuard(session, id, 'crash-pass'); continue }
       if (session) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
     }
     if (!text) continue
+    if (kindOf(id) === 'note') { notes.push(text); if (session) await logGuard(session, id, 'note'); continue }
     if (!session) return text
     if (kindOf(id) === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
     await logGuard(session, id, 'block')
@@ -2019,14 +2025,14 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['guard-mirror', () => guardMirror(tool, input ?? {})],
           ['long-timeout', () => longNeedsTimeout(tool, input ?? {})],
           ['grill', grill],
-          ['settled-read', () => settledUnread(tool, tool === 'mcp__hearthbot__request_decision' ? transcript() : '')],
+          ['settled-read', () => settledNote(tool, input ?? {})],
         ]
-        const safetySteps = allSteps.filter(([id]) => kindOf(id) !== 'form'), formSteps = allSteps.filter(([id]) => kindOf(id) === 'form')
-        const block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session })
+        const safetySteps = allSteps.filter(([id]) => !mild(id)), formSteps = allSteps.filter(([id]) => mild(id)), notes = []
+        const block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session, notes })
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
-          const note = [rebriefNote, startNote, receipt.note ?? '', doForm ? await soft(() => jetztWarning(tool, input ?? {}, cwd)) : ''].filter(Boolean).join('\n')
+          const note = [rebriefNote, startNote, receipt.note ?? '', ...notes, doForm ? await soft(() => jetztWarning(tool, input ?? {}, cwd)) : ''].filter(Boolean).join('\n')
           if (receipt.note && receipt.mark) await soft(() => writeFileSync(receipt.mark, receipt.line))
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }))
         }

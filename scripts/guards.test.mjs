@@ -2274,7 +2274,7 @@ test('rule guard: refusing checks have an id and a kind, log one line per refusa
     lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
     'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
     'dupe-check': 'form', pregate: 'safety', 'build-check': 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-    'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
+    'settled-read': 'note', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
   }, 'the whole table: a flipped kind is a test failure')
   const session = `cap-test-${process.pid}-${Date.now()}`
   const form = [['grill', () => 'add a plan']]
@@ -2289,6 +2289,9 @@ test('rule guard: refusing checks have an id and a kind, log one line per refusa
   for (const id of safetyIds) assert.equal(log.filter((l) => l.id === id && l.outcome === 'block').length, 5, `${id} logged five blocks`)
   assert.ok(log.every((l) => l.id && l.kind && l.outcome && l.at), 'each line has id, kind, outcome and time')
   assert.equal(log.some((l) => GUARD_CHECKS[l.id].kind === 'safety' && l.outcome === 'cap'), false, 'a safety check is never capped')
+  const notes = []
+  assert.equal(await runChecks([['settled-read', () => 'a row'], ['settled-read', () => { throw new Error('x') }], ['grill', () => null]], { session: `${session}-note`, notes }), null, 'a note, and a note that crashes, stop nothing')
+  assert.deepEqual([notes, readGuardLog(`${session}-note`).map((l) => l.outcome)], [['a row'], ['note', 'crash-pass']])
   assert.equal(await runChecks([['dupe-check', () => null], ['grill', () => 'second']], { session: `${session}-two` }), 'second', 'a check that passes writes nothing and the chain goes on')
 })
 test('rule guard: decide has one id per rule, the hook runs every id and the log names it (#878)', async () => {

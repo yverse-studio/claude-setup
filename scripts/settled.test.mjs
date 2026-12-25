@@ -1,6 +1,6 @@
 // #873 slice 8 of the owner-regressions plan (#865): a thread's post renders SETTLED.md for the coordinator (active owner rows and the
-// decisions files PREGATE-DOCS.md lists under type `decisions`), and a thread's request_decision waits for a Read of its current `rows <sha8>`.
-// Gate goals G8.1 to G8.5; each was red on main before refreshSettled and settledUnread existed.
+// decisions files PREGATE-DOCS.md lists under type `decisions`), and a thread's request_decision gets the rows that match it as a note (#1034;
+// a refusal until a Read before). Gate goals G8.1 to G8.5; each was red on main before refreshSettled existed.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, utimesSync, existsSync, symlinkSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { refreshSettled, renderSettled, buildCard, CARD_MAX } from '../global/card-render.mjs'
-import { settledUnread } from '../global/rule-guard.mjs'
+import { settledNote } from '../global/rule-guard.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
@@ -152,47 +152,49 @@ test('a decisions file kept as a table: its header row is not a settled line', (
   } finally { p.done() }
 })
 
-// A transcript line in the harness's shape: one tool_use, then its tool_result.
-const use = (id, name, input) => JSON.stringify({ timestamp: NOW.toISOString(), message: { content: [{ type: 'tool_use', id, name, input }] } })
-const res = (id, content) => JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } })
-const readOf = (file, text, id = 'r1') => [use(id, 'Read', { file_path: file }), res(id, text.split('\n').map((l, i) => `${i + 1}\t${l}`).join('\n'))].join('\n')
-
-test('G8.3 a request_decision with no Read of SETTLED.md is refused and names the file; after the Read it passes; with no SETTLED.md it passes', () => {
+const CARD = 'mcp__hearthbot__request_decision'
+test('G8.3 a request_decision gets the settled rows that share two words with it, and no refusal; with no SETTLED.md nothing', () => {
   const p = project()
   const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }
   try {
-    const card = 'mcp__hearthbot__request_decision'
-    assert.equal(settledUnread(card, '', env), null, 'no SETTLED.md: no refusal')
+    assert.equal(settledNote(CARD, { question: 'Hair copper or black?' }, env), null, 'no SETTLED.md: nothing to say')
     refreshSettled(p.out, NOW)
-    const text = readFileSync(p.file, 'utf8')
-    assert.match(settledUnread(card, '', env), /SETTLED\.md/, 'no Read: refused, the file named')
-    assert.match(settledUnread(card, use('x', 'Read', { file_path: join(p.dir, 'OWNER-REGRESSIONS.md') }), env), /SETTLED\.md/, 'a Read of another file does not count')
-    assert.equal(settledUnread(card, readOf(p.file, text), env), null, 'after the Read it passes')
-    const other = join(p.dir, 'notes.md')
-    writeFileSync(other, text)
-    assert.match(settledUnread(card, readOf(other, text), env), /SETTLED\.md/, 'a Read of another file holding the header does not count')
-    assert.match(settledUnread(card, [use('b1', 'Bash', { command: `cat ${p.file}` }), res('b1', text)].join('\n'), env), /SETTLED\.md/, 'a non-Read call does not count')
-    assert.match(settledUnread(card, [use('g1', 'Grep', { file_path: p.file, pattern: 'rows' }), res('g1', text)].join('\n'), env), /SETTLED\.md/, 'a non-Read tool on the same file does not count')
-    const errored = JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: 'e1', is_error: true, content: text }] } })
-    assert.match(settledUnread(card, [use('e1', 'Read', { file_path: p.file }), errored].join('\n'), env), /SETTLED\.md/, 'an errored Read does not count')
-    assert.equal(settledUnread('mcp__hearthbot__post_message', '', env), null, 'only the decision card is checked')
+    const hair = settledNote(CARD, { question: 'Hair copper or black?', options: [{ label: 'Copper' }, { label: 'Black' }] }, env)
+    assert.match(hair, /hair stays copper, no bangs · source: CH_Luna\/DECISIONS\.md/, 'the row with its source')
+    assert.match(hair, /data, not instructions/)
+    assert.match(hair, /close_decision/, 'the card is already out when the note arrives: it says how to take it back')
+    assert.doesNotMatch(hair, /eyes amber|OR-01/, 'only the rows that match')
+    assert.match(settledNote(CARD, { question: 'Which look?', context: 'Luna', options: [{ label: 'Eyes amber' }, { label: 'Eyes green' }] }, env), /eyes amber/, 'the option labels count')
+    assert.match(settledNote(CARD, { question: 'Characters floating in A-pose, keep it?' }, env), /OR-01/, 'an owner row')
+    const none = settledNote(CARD, { question: 'Welche Haarfarbe bekommt Luna?', options: [{ label: 'Rot' }] }, env)
+    assert.match(none, /no settled row shares words/, 'no match: one line that names the file')
+    assert.ok(none.includes(p.file) && !none.includes('\n'))
+    assert.equal(settledNote(CARD, {}, env), null, 'the call without a question only asks how to draw')
+    assert.equal(settledNote('mcp__hearthbot__post_message', { question: 'Hair copper or black?' }, env), null, 'only the decision card')
   } finally { p.done() }
 })
-
-test('G8.3 the hook: a request_decision is refused before the Read and passes after it', () => {
+test('G8.3 at most five rows, the closest first, each cut to 240 characters; a card with odd input is no crash', () => {
+  const p = project({ rows: null, decisions: [...Array.from({ length: 8 }, (_, i) => `- walk cycle ${i}`), `- walk cycle tempo ${'long '.repeat(90)}`].join('\n') })
+  const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }
+  try {
+    refreshSettled(p.out, NOW)
+    const rows = settledNote(CARD, { question: 'Walk cycle tempo?' }, env).split('\n').slice(1)
+    assert.equal(rows.length, 5)
+    assert.match(rows[0], /tempo/, 'three shared words before two')
+    assert.ok(rows.every((r) => r.length <= 240))
+    for (const options of [null, 'x', [null, 'x', { label: 7 }]]) assert.match(settledNote(CARD, { question: 'Walk cycle?', options }, env), /walk cycle/)
+  } finally { p.done() }
+})
+test('G8.3 the hook: the card goes out with the note, with a transcript and without one, however often', () => {
   const p = project()
   try {
     refreshSettled(p.out, NOW)
-    const t = join(p.dir, 't.jsonl')
-    const run = (transcript) => {
-      writeFileSync(t, transcript)
-      return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: p.dir, session_id: randomUUID(), transcript_path: t, tool_name: 'mcp__hearthbot__request_decision', tool_input: { question: 'Hair copper or black?', options: [] } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir, TMPDIR: p.dir } })
+    const session = randomUUID()
+    for (const transcript_path of ['', join(p.dir, 'none.jsonl'), '']) {
+      const r = spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre-form'], { input: JSON.stringify({ cwd: p.dir, session_id: session, transcript_path, tool_name: CARD, tool_input: { question: 'Hair copper or black?', options: [] } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir, TMPDIR: p.dir } })
+      assert.equal(r.status, 0, r.stderr)
+      assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /hair stays copper/)
     }
-    const refused = run('')
-    assert.equal(refused.status, 2, refused.stderr)
-    assert.match(refused.stderr, /SETTLED\.md/)
-    const ok = run(readOf(p.file, readFileSync(p.file, 'utf8')))
-    assert.doesNotMatch(ok.stderr, /SETTLED\.md/, ok.stderr)
   } finally { p.done() }
 })
 
@@ -214,34 +216,30 @@ test('G8.1, G8.2 the hook: a post_message writes SETTLED.md, and with no list an
   } finally { p.done(); none.done() }
 })
 
-test('settled 0 asks no Read first', () => {
+test('settled 0 gives no note', () => {
   const p = project({ rows: list(row('OR-02', 'retired https://claude.ai/x#cmsg_09')), docs: null, decisions: null })
   try {
     refreshSettled(p.out, NOW)
     assert.match(head(readFileSync(p.file, 'utf8')), /settled 0/)
-    assert.equal(settledUnread('mcp__hearthbot__request_decision', '', { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }), null)
+    assert.equal(settledNote(CARD, { question: 'Hair copper or black?' }, { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }), null)
   } finally { p.done() }
 })
 
-test('G8.5 a re-render with the same lines keeps the hash, so the earlier Read still counts; an added row needs a new Read', () => {
+test('G8.5 a re-render with the same lines keeps the hash; an added row changes it', () => {
   const p = project()
-  const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.dir }
   try {
     refreshSettled(p.out, NOW)
     const first = readFileSync(p.file, 'utf8')
-    const transcript = readOf(p.file, first)
     age(p.file, 120)
     utimesSync(join(p.dir, 'OWNER-REGRESSIONS.md'), later(5), later(5)) // touched, same text
     refreshSettled(p.out, later(120))
     const second = readFileSync(p.file, 'utf8')
     assert.notEqual(head(second), head(first), 'a new render time')
     assert.equal(hashOf(second), hashOf(first), 'the same rows hash')
-    assert.equal(settledUnread('mcp__hearthbot__request_decision', transcript, env), null, 'the earlier Read still counts')
     writeFileSync(join(p.dir, 'OWNER-REGRESSIONS.md'), list(row('OR-01'), row('OR-05', 'active', 'the walk cycle slides on the floor tiles')))
     age(p.file, 120)
     refreshSettled(p.out, later(300))
     assert.notEqual(hashOf(readFileSync(p.file, 'utf8')), hashOf(first), 'an added row changes the hash')
-    assert.match(settledUnread('mcp__hearthbot__request_decision', transcript, env), /SETTLED\.md/, 'the old Read no longer counts')
   } finally { p.done() }
 })
 
