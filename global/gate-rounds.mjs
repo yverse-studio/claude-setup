@@ -140,18 +140,16 @@ export function parseHeadline(text) {
   return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /\b(important|risky|wichtig)\b/i.test(line) }
 }
 const lastPass = (l) => !!l.rounds.at(-1)?.pass
-// The first round of the passing run that ends the ledger: polish rounds count from there, not from an older pass.
-const firstPass = (l) => { let n = null; for (const r of [...l.rounds].reverse()) { if (!r.pass) break; n = r.n } return n }
-export const POLISH_ROUNDS = 2 // after a PASS at most 2 more rounds toward 5/5 (gate.md, Scored gates)
 
 // null = the round may happen; else the reason. A round right after a passing round needs no director or card (a mergeable
-// version exists), for 2 rounds; a round after a fall-back below the threshold is a normal round again.
+// version exists; gate.md, Rounds 8), also a re-gate of a new head after main moved; a round after a fall-back below the
+// threshold is a normal round again. The 2 fix rounds toward 5/5 are Scored gates item 6 (pick and go), not this counter.
 export function roundProblem(l, round) {
   const last = lastRound(l)
   if (!Number.isInteger(round) || round < 1) return `round "${round}" is not a number`
   if (round > last + 1) return `round ${round} skips ahead: ${l.asset} stands at round ${last} in its ledger. Rounds count up by one per asset and never start over, a fresh thread goes on from the ledger (gate.md, Rounds).`
   if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
-  if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
+  if (lastPass(l)) return null
   if (round <= FREE_ROUNDS) return null
   if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
   if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`

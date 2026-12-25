@@ -254,9 +254,18 @@ test('a pass is not sticky: a fall back under the threshold blocks the merge and
   assert.match(s.gate(4, '4.60').stderr, /Fable director/)
 })
 
-test('after a pass at most 2 polish rounds run without a director', () => {
-  const s = session(); s.gate(1, '4.60'); s.gate(2, '4.70'); s.gate(3, '4.80')
-  assert.match(s.gate(4, '4.90').stderr, /Fable director/)
+test('a round right after a pass needs no director, however many passes came before (vacation-game#152: fail, pass, pass, pass, then round 5 on a new head)', () => {
+  const s = session(); s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70')
+  assert.equal(s.gate(5, '4.70').status, 0, 'a re-gate of a new head after a pass is not a fifth failed attempt')
+  const t = session(); t.gate(1, '4.60'); t.gate(2, '4.70'); t.gate(3, '4.80')
+  assert.equal(t.gate(4, '4.90').status, 0, 'gate.md Rounds 8: a round after a PASS needs no director or card')
+})
+
+test('three rounds without a pass still need the director, also when a pass came and fell back', () => {
+  const s = session(); s.gate(1, '3.0'); s.gate(2, '3.0'); s.gate(3, '3.0')
+  assert.match(s.gate(4, '4.60').stderr, /Fable director/)
+  const q = session(); q.gate(1, '4.60'); q.gate(2, '3.0'); q.gate(3, '3.0')
+  assert.match(q.gate(4, '4.60').stderr, /Fable director/)
 })
 
 test('a post that another guard refuses is not counted', () => {
