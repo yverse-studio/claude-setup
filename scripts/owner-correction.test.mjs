@@ -11,7 +11,7 @@ import { seen } from './guard-seen.mjs'
 import { renderBrief, CARD_MAX } from '../global/card-render.mjs'
 import { buildCard } from './coordinator-card.mjs'
 
-const ownerCorrectionMissing = seen('owner-correction', correctionOf, (brief, env) => ['', env, () => brief])
+const ownerCorrectionMissing = seen('owner-correction', correctionOf, (brief, env) => ({ env, transcript: () => brief }))
 const here = dirname(fileURLToPath(import.meta.url))
 const ORH = '| ID | Date | Owner said | Source | Applies | Check | Ref | Old files | Status |\n|---|---|---|---|---|---|---|---|---|'
 const row = (id, o = {}) => `| ${id} | 2026-12-06 | "characters stand in A-pose, they look floating" | ${o.source ?? 'https://claude.ai/code/x#cmsg_01ABC'} | all | cmd: node ok.mjs | none, a number check | ${o.old ?? 'none, nothing replaced'} | ${o.status ?? 'active'} |`

@@ -53,7 +53,11 @@ const CASES = {
   receipt: { calls: { [POST]: { text: 'Bin dran' } }, set: () => ({ cwd: root, transcript: spawned('Role: Game Designer · Kit: game · Size: S') }) },
   'propose-skills': { calls: { propose_skills: { proposals: [] } } },
   'opens-window': { calls: { Bash: { command: 'explorer .' } } },
-  'archivist-files': { calls: { Bash: { command: 'cp a.png refs/a.png' }, ...same(FILES, { file_path: '/x/refs/a.png' }) }, set: () => ({ role: 'Archivist' }) },
+  'archivist-files': { calls: { Bash: { command: 'rm approval/a.png' }, PowerShell: { command: 'Remove-Item approval\\a.png' }, ...same(FILES, (w) => ({ file_path: join(w.dir, 'approval', 'a.png') })) }, set: (w) => { // in a thread without a role stamp
+    mkdirSync(join(w.dir, 'approval'))
+    for (const f of ['INDEX.md', 'a.png']) writeFileSync(join(w.dir, 'approval', f), 'x')
+    return {}
+  } },
   'dupe-check': { calls: same(SHELLS, { command: 'curl -O https://sketchfab.com/3d-models/coat-0123456789abcdef' }) },
   pregate: { calls: same(POSTS, { text: 'Done: https://github.com/o/r/pull/1' }), set: () => ({ role: 'Character TD' }) },
   'build-check': { calls: same(POSTS, { text: 'Done: https://github.com/o/r/pull/1\nBuild: builds/game.zip' }), set: () => ({ role: 'Programmer' }) },

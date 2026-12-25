@@ -14,8 +14,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { blenderStart } = laptop
 const opensWindow = seen('opens-window', laptop.opensWindow)
 const blenderServerBusy = seen('blender-busy', laptop.blenderServerBusy)
-const blenderOutsideRunner = seen('blender-runner', laptop.blenderOutsideRunner, (env) => ['', env])
-const longNeedsTimeout = seen('long-timeout', laptop.longNeedsTimeout, (env) => ['', env])
+const blenderOutsideRunner = seen('blender-runner', laptop.blenderOutsideRunner, (env) => ({ env }))
+const longNeedsTimeout = seen('long-timeout', laptop.longNeedsTimeout, (env) => ({ env }))
 
 test('rule-guard: nothing opens on his screen unless he asked', async () => {
   const w = (command) => opensWindow('Bash', { command })

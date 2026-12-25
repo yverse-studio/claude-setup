@@ -1369,7 +1369,7 @@ export const GUARD_CHECKS = {
   }),
   ...from('gate-rounds.mjs', { gate: ['safety', ...SHELLS, 'Write', 'Edit', 'mcp__github__merge_pull_request', 'mcp__github__add_issue_comment'] }),
   ...from('asset-guard.mjs', {
-    'archivist-files': ['safety', 'Bash', 'Write', 'Edit'],
+    'archivist-files': ['safety', ...SHELLS, 'Write', 'Edit'],
     pregate: ['safety', ...PREGATE_TOOL_NAMES],
     'build-check': ['safety', ...PREGATE_TOOL_NAMES],
     'owner-correction': ['safety', POST],
@@ -1377,15 +1377,15 @@ export const GUARD_CHECKS = {
   }),
   ...from('laptop-guard.mjs', { 'opens-window': ['safety', 'Bash'], 'blender-busy': ['safety', ...SHELLS], 'blender-runner': ['safety', ...SHELLS], 'long-timeout': ['form', ...SHELLS] }),
 }
-// Which calls could a check of the two other files answer? A little wider than the check (scripts/guard-seen.mjs holds every refused sample against it):
-// only these load the file, and only these are refused while it is missing or broken.
+// Which calls could a check of the two other files answer? A little wider than the check (scripts/guard-seen.mjs proves it); only these load the file,
+// and only these are refused while it cannot load.
 export const PREGATE_ROLES = /^(animator|character td)$/i, BUILD_ROLES = /^(programmer|animator|character td|playtester|tester)$/i
 export const PREGATE_TOOLS = new RegExp(`^(${PREGATE_TOOL_NAMES.join('|')})$`)
 const OPENS = /\b(explorer|invoke-item|ii|xdg-open|notepad|mspaint|rundll32|chrome|chromium|msedge|firefox|brave|blender|playwright|webbrowser|start|saps)\b/i
 const BLENDS = (command) => /blender|%bl|\$\{?(env:)?bl/i.test(command) && /-b/.test(command)
 const MAY_REFUSE = {
   'opens-window': ({ tool, command }) => tool === 'Bash' && OPENS.test(command),
-  'archivist-files': ({ role, command, path }) => role === 'Archivist' && /ref|approval/i.test(command + path),
+  'archivist-files': ({ role, command, path, cwd }) => Boolean(command + path) && (role === 'Archivist' ? /ref|approval/i : /approval/i).test(command + path + cwd),
   pregate: ({ tool, input, text, role }) => PREGATE_TOOLS.test(tool) && PREGATE_ROLES.test(role) && (/gate request:|done:|\.(png|jpe?g|webp|webm|mp4|gif)\b/i.test(text) || input.attached_outputs?.length > 0),
   'build-check': ({ tool, input, text, role }) => PREGATE_TOOLS.test(tool) && BUILD_ROLES.test(role) && DONE.test(text) && /build|\.(zip|apk|dmg|exe|app)\b/i.test(text + JSON.stringify(input.attached_outputs ?? '')),
   'owner-correction': ({ tool, text, transcript }) => tool === POST && DONE.test(text) && /owner correction:/i.test(transcript()),
@@ -1394,7 +1394,7 @@ const MAY_REFUSE = {
   'blender-runner': ({ command, env }) => Boolean(env.STUDIO_ROOT) && BLENDS(command),
   'long-timeout': ({ command, input, env }) => Boolean(command) && Number(input.timeout) > 120000 && !input.run_in_background && winHost(env),
 }
-export const mayRefuse = (id, tool, input = {}, role = '', env = process.env, transcript = () => '') => MAY_REFUSE[id]({ tool, input, env, transcript, role: String(role).trim(), command: shellCommand(tool, input), text: String(input.text ?? ''), path: FILE_TOOLS.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : '' })
+export const mayRefuse = (id, tool, input = {}, { role = '', cwd = '', env = process.env, transcript = () => '' } = {}) => MAY_REFUSE[id]({ tool, input, env, cwd, transcript, role: String(role).trim(), command: shellCommand(tool, input), text: String(input.text ?? ''), path: FILE_TOOLS.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : '' })
 const kindOf = (id) => GUARD_CHECKS[id]?.kind
 const mild = (id) => /^(form|note)$/.test(kindOf(id)) // never stops a call by crashing
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
@@ -1515,9 +1515,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (doForm && tool === 'mcp__hearthbot__post_message') { try { const cr = await import(new URL('./card-render.mjs', import.meta.url)); cr.refreshIssues(() => planIssues(cwd, 4000)); cr.refreshSettled() } catch { /* same */ } } // #873: SETTLED.md beside it
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
-        // The first refusal wins, so the order counts
         let decided // one decideRule run, each refusal logs under its own id (#878)
-        const held = (id, run) => [id, async () => (mayRefuse(id, tool, input ?? {}, gateRole, process.env, transcript) ? run(await loadGuard(GUARD_CHECKS[id].file)) : null)] // a check of another file
+        const held = (id, run) => [id, async () => (mayRefuse(id, tool, input ?? {}, { role: gateRole, cwd, transcript }) ? run(await loadGuard(GUARD_CHECKS[id].file)) : null)] // a check of another file
         const allSteps = [
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
@@ -1528,7 +1527,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['receipt', () => receipt.block ?? null],
           ['propose-skills', () => proposeSkillsBlocked(tool)],
           held('opens-window', (m) => m.opensWindow(tool, input ?? {})),
-          held('archivist-files', (m) => m.archivistFiles(tool, input ?? {}, gateRole)),
+          held('archivist-files', (m) => m.archivistFiles(tool, input ?? {}, gateRole, cwd)),
           ['dupe-check', () => dupeCheckMissing(tool, input ?? {}, sessionTranscript)],
           held('pregate', (m) => m.pregateMissing(tool, input ?? {}, gateRole)),
           held('build-check', (m) => m.buildHandInMissing(tool, input ?? {}, gateRole)),

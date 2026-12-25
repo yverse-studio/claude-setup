@@ -4,8 +4,9 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { BUILD_ROLES, DONE, PREGATE_ROLES, PREGATE_TOOLS, commandsOf, coordinatorRelays, read, spawnPrompt } from './rule-guard.mjs'
+import { homedir } from 'node:os'
+import { dirname, join, posix } from 'node:path'
+import { BUILD_ROLES, DONE, PREGATE_ROLES, PREGATE_TOOLS, commandsOf, coordinatorRelays, read, shellCommand, spawnPrompt } from './rule-guard.mjs'
 
 // The Archivist documents scripts and workflows; yskills' references are filed by the laptop lane, never by it
 // (roles/archivist.md; yskills 2026-11-11). role: the session's role, as roleContext stored it. Only where a file
@@ -15,8 +16,9 @@ const INDEX_FILE = /\.(md|tsv|csv|json|txt)$/i
 const DEST_FLAG = { cp: /^(-t|--target-directory)$/, mv: /^(-t|--target-directory)$/, tar: /^-C$/, unzip: /^-d$/, curl: /^(-\w*o|--output)$/, wget: /^(-O|-P)$/, 'expand-archive': /^-Destination(Path)?$/i, 'copy-item': /^-Destination$/i, 'move-item': /^-Destination$/i }
 const FILE_VERBS = /^(mv|cp|rsync|move|copy|robocopy|ln|move-item|copy-item|tar|unzip|expand-archive|curl|wget)$/
 const lands = (dest) => Boolean(dest) && !dest.includes('://') && !/backup/i.test(dest) && REF_DIR.test(dest) && !INDEX_FILE.test(dest)
+const shellTokens = (command) => (command.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((t) => t.replace(/^["']|["']$/g, ''))
 function filesIntoRefs(command) {
-  const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((t) => t.replace(/^["']|["']$/g, ''))
+  const words = shellTokens(command)
   const out = words.findIndex((t) => /^>>?$/.test(t))
   if (lands(out >= 0 ? words[out + 1] : (command.match(/(?:^|\s)>>?([^\s>&]+)/) ?? [])[1])) return true
   const at = /^(git|sudo)$/i.test(words[0] ?? '') ? 1 : 0
@@ -29,37 +31,41 @@ function filesIntoRefs(command) {
   const dest = named >= 0 ? args[named + 1] : DEST_FLAG[verb] && !/-item$|^(cp|mv)$/.test(verb) ? '' : last
   return lands(dest) && (named >= 0 || verb === 'robocopy' || plain.length < 2 || plain.slice(0, -1).some((t) => !INDEX_FILE.test(t)))
 }
-// The images yskills chose live in CH_<name>/approval/ and a cleanup never touches them (docs/character-workflow.md, Approved references).
-const APPROVAL_DIR = /(^|[\\/])approval([\\/]|$)/i
-const inSuperseded = (t) => /approval[\\/]_superseded([\\/]|$)/i.test(t) && !/\.\./.test(t)
-const GONE_VERBS = /^(rm|rmdir|del|erase|remove-item|unlink|shred|truncate)$/
-function leavesApproval(command) {
-  const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((t) => t.replace(/^["']|["']$/g, ''))
-  const at = /^(git|sudo)$/i.test(words[0] ?? '') ? 1 : 0
-  const verb = (words[at] ?? '').toLowerCase()
-  const args = words.slice(at + 1).filter((t) => !t.startsWith('-'))
-  if (GONE_VERBS.test(verb)) return args.some((t) => APPROVAL_DIR.test(t) && !inSuperseded(t))
-  if (/^(mv|move|move-item|mi)$/.test(verb)) {
-    const all = words.slice(at + 1)
-    const named = all.findIndex((t) => /^(-t|--target-directory(=.*)?|-destination)$/i.test(t))
-    const dest = named < 0 ? args.at(-1) ?? '' : all[named].includes('=') ? all[named].split('=')[1] : all[named + 1] ?? ''
-    const from = named < 0 ? args.slice(0, -1) : args.filter((t) => t !== dest)
-    return !inSuperseded(dest) && from.some((t) => APPROVAL_DIR.test(t) && !inSuperseded(t))
-  }
-  return false
+// The images yskills chose live in <thing>/approval/ beside an INDEX.md, and no thread of any role deletes, moves out or overwrites one (docs/character-workflow.md, Approved references; #700).
+// A folder counts by that INDEX.md, so a product's src/approval/ is none; for an Archivist every approval/ counts. Not seen: a script, a wrapper (`bash -c`, `cmd /c`, xargs), a variable, a glob
+// above the folder, the delete of a folder that holds an approval/, a shell copy over a picture.
+const GONE_VERBS = /^(rm|rmdir|rd|ri|del|erase|remove-item|unlink|shred|truncate|ren|rename|rename-item|rni)$/
+const pathAt = (t, dir) => {
+  const p = t.replace(/^(~|\$\{?HOME\}?|\$env:USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, () => process.env.CLAUDE_SETUP_HOME || homedir()).replace(/\\/g, '/').replace(/^\/([a-z])(?=\/)/i, process.platform === 'win32' ? '$1:' : '$&')
+  return posix.normalize(/^(\/|[a-z]:)/i.test(p) ? p : `${dir}/${p}`)
 }
-function approvalHit(tool, input) {
-  const path = /^(Write|Edit|NotebookEdit)$/.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : ''
-  const cmd = tool === 'Bash' ? String(input.command ?? '') : ''
-  const bad = (APPROVAL_DIR.test(path) && !INDEX_FILE.test(path)) || commandsOf(cmd).some(leavesApproval)
-  return bad ? 'rule-guard: approval/ holds the images yskills chose and is off-limits to cleanup (docs/character-workflow.md, Approved references). Reading, copying out and the INDEX file are fine; a replaced choice goes to approval/_superseded/. Say it to the coordinator in one line (message_coordinator).' : null
+const superseded = (p) => /\/approval\/_superseded(\/|$)/i.test(p)
+const chosen = (p, strict) => !superseded(p) && p.split('/').some((s, i, all) => /^approval$/i.test(s) && (strict || existsSync([...all.slice(0, i + 1), 'INDEX.md'].join('/'))))
+function leavesApproval(command, dir, strict) {
+  const words = shellTokens(command)
+  while (/^(git|sudo|-C)$/i.test(words[0] ?? '')) if (words.shift() === '-C') dir = pathAt(words.shift() ?? '', dir)
+  const verb = (words.shift() ?? '').toLowerCase(), args = words.filter((t) => !t.startsWith('-')), hit = (t) => chosen(pathAt(t, dir), strict)
+  if (GONE_VERBS.test(verb)) return args.some(hit)
+  if (!/^(mv|move|move-item|mi)$/.test(verb)) return false
+  const named = words.findIndex((t) => /^(-t|--target-directory(=.*)?|-destination)$/i.test(t))
+  const dest = named < 0 ? args.at(-1) ?? '' : words[named].split('=')[1] ?? words[named + 1] ?? ''
+  return !superseded(pathAt(dest, dir)) && (named < 0 ? args.slice(0, -1) : args.filter((t) => t !== dest)).some(hit)
 }
-export function archivistFiles(tool, input = {}, role = '') {
-  if (String(role ?? '').trim() !== 'Archivist') return null
-  const hit = approvalHit(tool, input)
-  if (hit) return hit
-  const path = /^(Write|Edit|NotebookEdit)$/.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : ''
-  const cmd = tool === 'Bash' ? String(input.command ?? '') : ''
+function approvalHit(cmd, path, cwd, strict) {
+  let dir = pathAt('.', cwd)
+  const file = path && pathAt(path, dir)
+  if (file && !INDEX_FILE.test(file) && chosen(file, strict) && (strict || existsSync(file))) return true
+  return !/#\s*yskills asked\s*$/i.test(cmd) && commandsOf(cmd).some((c) => {
+    const to = c.match(/^(?:cd|pushd|set-location)\s+(?:"([^"]*)"|'([^']*)'|(\S+))/i)
+    if (to) dir = pathAt(to[1] ?? to[2] ?? to[3], dir)
+    return leavesApproval(c, dir, strict)
+  })
+}
+export function archivistFiles(tool, input = {}, role = '', cwd = process.cwd()) {
+  const path = /^(Write|Edit|NotebookEdit)$/.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : '', cmd = shellCommand(tool, input)
+  const archivist = String(role ?? '').trim() === 'Archivist'
+  if (approvalHit(cmd, path, cwd, archivist)) return 'rule-guard: approval/ holds the images yskills chose; no thread deletes, moves out or overwrites one (docs/character-workflow.md, Approved references). Reading, copying out, a picture under a new name and the INDEX file are fine; a replaced choice goes to approval/_superseded/ (`approve.mjs supersede`). Only when yskills asked for exactly this: end the shell command with `# yskills asked`.'
+  if (!archivist) return null
   const files = (REF_DIR.test(path) && !INDEX_FILE.test(path)) || commandsOf(cmd).some(filesIntoRefs)
   return files ? 'rule-guard: the Archivist documents scripts, workflows and gate passes and keeps the indexes; it never files reference material (operator roles/archivist.md). Hand this to the coordinator in one line (message_coordinator): references go to the laptop lane. An index entry (.md, .tsv, .json) is fine.' : null
 }
