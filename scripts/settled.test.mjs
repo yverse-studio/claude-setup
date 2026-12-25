@@ -168,6 +168,7 @@ test('G8.3 a request_decision gets the settled rows that share two words with it
     assert.doesNotMatch(hair, /eyes amber|OR-01/, 'only the rows that match')
     assert.match(settledNote(CARD, { question: 'Which look?', context: 'Luna', options: [{ label: 'Eyes amber' }, { label: 'Eyes green' }] }, env), /eyes amber/, 'the option labels count')
     assert.match(settledNote(CARD, { question: 'Characters floating in A-pose, keep it?' }, env), /OR-01/, 'an owner row')
+    assert.match(settledNote(CARD, { question: 'Paint the copper roof?' }, env), /no settled row shares words/, 'one shared word is no match')
     const none = settledNote(CARD, { question: 'Welche Haarfarbe bekommt Luna?', options: [{ label: 'Rot' }] }, env)
     assert.match(none, /no settled row shares words/, 'no match: one line that names the file')
     assert.ok(none.includes(p.file) && !none.includes('\n'))
