@@ -36,7 +36,7 @@ What the file holds and why (docs: code.claude.com permissions, permission-modes
 read 2026-10-26):
 
 - **allow**: narrow rules for routine work (git, gh, npm scripts, node checks, the GitHub and remote
-  MCP tools incl. merge, workflow dispatch, `add_repo`). No generic file commands (`cat`, `grep`,
+  MCP tools, workflow dispatch, `add_repo`; the two merge tools still listed are dead lines, deny wins). No generic file commands (`cat`, `grep`,
   `find`, `cp`, `mv`): a Bash allow would read past the `Read(**/.env)` deny, and `find -exec` runs
   anything; auto mode passes them by itself. No `npm install` (install scripts), only `npm ci`; no
   `push_files` / `create_or_update_file` (they can write `main`); `git push` to `main` is denied. An allow rule resolves at once, without the
@@ -52,8 +52,12 @@ read 2026-10-26):
   (it can't be narrowed by argument), so the classifier and the autoMode workflow list decide.
   `scripts/guards.test.mjs` checks that no ask-first command matches an allow rule, and that the
   deletes are allowed.
-- **deny**: secrets files, `wrangler login`, force-push or delete of `main`/`master`, and local
+- **deny**: secrets files (`**/` reaches only the start folder and added ones, `//**/` the whole disk),
+  `wrangler login`, force-push or delete of `main`/`master`, and local
   deploy commands (deploys go only through Workers Builds: a deny answers at once, an ask would stall).
+  Since #1032 also a merge past the counter (`gate.md`, Rounds), edits of the installed guards, rule pages
+  and plugins, the files only our own programs write, `find` over a drive or the home folder, and skill
+  cards. Each of these has a row in `scripts/deny-rules.test.mjs`: what it stops, and the near miss that passes.
 - **autoMode**: read from user settings only (never from a repo's `.claude/settings.json`). It keeps
   `"$defaults"` in every list (without it the built-in blocks vanish) and adds the org, our domains,
   the standing approval, and allow lines for the gated merge, setup-repo edits on a branch, routine
@@ -65,6 +69,17 @@ read 2026-10-26):
 Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/settings.json` took effect
 in the running session at once, so user settings are read there (the settings page says they are
 not; the test wins).
+
+What a deny rule stops (tried on Claude Code 2.1.358, 2026-12-25; the table per place is in #1032). It stops a mistake, not intent:
+
+- **A command rule** also holds after `cd … &&`, in a pipe, a loop and `$(…)`, and behind `timeout`, `VAR=x` or a full
+  path. It misses `bash -c "…"`, a script file and an option before the subcommand (`gh pr -R o/r merge`).
+- **An `Edit(…)` rule** also holds for `>`, `tee`, `cp`, `mv`, `rm`, `sed -i`, `touch` and `mkdir`. It misses `git`, `tar`, `ln`,
+  `install`, `dd`, `truncate`, `perl` and `node`, every file command inside `$(…)`, and `> $HOME/…`.
+- **`$HOME`** in a command becomes the real folder before the match when Claude Code's own process has `HOME` set, as in the
+  cloud. So a rule there names the folder (`find /root *`).
+- **A text that only quotes a banned route** (`gh api … -f body="…"`) is refused too: put it in a file, `-F body=@<file>`.
+- **Undo:** a PR, and on the laptop also by hand, because `install.mjs` only adds deny rules.
 
 ## Layer 3: Claude's own safety check
 

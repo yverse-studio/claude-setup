@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
+import { matches as ruleMatches } from './fixtures/deny-match.mjs'
 import { resolveLink } from './link-target.mjs'
 import { GUARD_FILES, TEMPLATE_HASHES, guardSetManifest, setHash } from '../global/team-guard.mjs'
 
@@ -20,14 +21,7 @@ const privateTmp = sweepGuardLogs()
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
 
-// Claude Code's Bash rule matching, reduced to what these rules use: "cmd:*" is a prefix, "*" is any text.
-const matches = (rule, command) => {
-  const body = rule.match(/^Bash\((.*)\)$/)?.[1]
-  if (body === undefined) return false
-  if (body.endsWith(':*')) return command.startsWith(body.slice(0, -2))
-  if (body.endsWith(' *') && command === body.slice(0, -2)) return true // a trailing " *" also matches the bare command
-  return new RegExp(`^${body.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(command)
-}
+const matches = (rule, command) => ruleMatches(rule, 'Bash', command)
 const denied = (command, deny) => deny.some((r) => matches(r, command))
 
 for (const file of ['global/settings.json', '.claude/settings.json']) {
