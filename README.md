@@ -45,7 +45,7 @@ tools that are missing (gh, ffmpeg, docker, python, uv, fnm) with the install co
 | Settings | Auto permission mode, an allow list and autoMode lines so routine work never prompts, asks only before deletes, secret rotation and npm publish, denies local deploys, force-push of `main` and reading `.env` and key files (a deny rule is not a sandbox), high effort, status line with context bar (`docs/permissions.md`) | `global/settings.json` |
 | 8 plugins on | frontend-design, security-guidance, TypeScript and Python LSP, Context7, Playwright, commit-commands, skill-creator (`/code-review` and the `claude-api` skill are built into Claude Code now) | Anthropic's official marketplace, `config/plugins.json` |
 | 8 plugins per project | superpowers (brainstorm, TDD, debugging; add with `claude plugin install superpowers@claude-plugins-official --scope project`), Cloudflare, Firebase, Stripe, Sentry, PostHog, Supabase, Vercel: installed but off; a repo turns one on in its `.claude/settings.json` | same |
-| 17 ECC skills | Vue, Nuxt 4, Vite, API design, security review, e2e, SEO, i18n... | `.claude/skills`, list in `config/ecc.json` |
+| 10 ECC skills | Vue, Nuxt 4, Vite, API design, security review, e2e, SEO, i18n... | `.claude/skills`, list in `config/ecc.json` |
 | 12 ECC agents | architect, code/TS/Vue/security/database reviewers, build-error-resolver, e2e-runner, a11y, performance, SEO... | `.claude/agents` |
 | ECC rules | TypeScript, Vue, Nuxt, web (language rules load only for matching files) | `.claude/rules/ecc` |
 | ECC hooks | session memory across restarts, quality gate after edits, design-quality warning, console.log and secret checks before commits, compaction hints (PC only) | `npx ecc-universal@2.2.3` |

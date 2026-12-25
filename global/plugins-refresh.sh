@@ -34,9 +34,13 @@ let names = null; try { names = JSON.parse(fs.readFileSync(owned, "utf8")) } cat
 const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 const o = s?.skillOverrides
 if (Array.isArray(names) && o && typeof o === "object") {
-  for (const n of names) if (o[n] === "off") delete o[n]
+  const back = names.filter((n) => o[n] === "off")
+  for (const n of back) delete o[n]
   if (!Object.keys(o).length) delete s.skillOverrides
-  const t = file + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(s, null, 2)); fs.renameSync(t, file)
+  if (back.length) { // write through a symlink and keep the mode
+    const real = fs.realpathSync(file), t = real + "." + process.pid + ".tmp"
+    fs.writeFileSync(t, JSON.stringify(s, null, 2), { mode: 0o600 }); fs.chmodSync(t, fs.statSync(real).mode & 0o777); fs.renameSync(t, real)
+  }
 }
 fs.rmSync(owned)
 ' 2>/dev/null || echo "claude-setup: old skillOverrides not taken back"

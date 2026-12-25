@@ -68,3 +68,17 @@ test('check.mjs refuses a mods skill that is a link, as a text file (core.symlin
   assert.equal(link.status, 1)
   assert.match(link.stdout + link.stderr, new RegExp(`${name}: a link; the skill's one home is this folder`))
 })
+
+test('check.mjs refuses a skill link that leaves its plugin, and a skill folder with no SKILL.md (#958)', (t) => {
+  const repo = join(fileURLToPath(import.meta.url), '..', '..')
+  const d = mkdtempSync(join(tmpdir(), 'link-leaves-'))
+  t.after(() => rmSync(d, { recursive: true, force: true }))
+  cpSync(repo, d, { recursive: true, verbatimSymlinks: true, filter: (s) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(s) })
+  const skill = join(d, 'mods/setup-skills/skills/legal/SKILL.md')
+  writeFileSync(skill, `${readFileSync(skill, 'utf8')}\n[map](../../../../docs/MAP.md)\n`)
+  mkdirSync(join(d, 'mods/setup-domains/skills/empty'))
+  const r = spawnSync(process.execPath, [join(d, 'scripts/check.mjs')], { encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout + r.stderr, /skills\/legal\/SKILL\.md: link \.\.\/\.\.\/\.\.\/\.\.\/docs\/MAP\.md leaves plugin setup-skills/)
+  assert.match(r.stdout + r.stderr, /skills\/empty: no SKILL\.md/)
+})

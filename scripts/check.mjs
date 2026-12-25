@@ -31,7 +31,8 @@ const dirs = (p) => (existsSync(join(root, p)) ? readdirSync(join(root, p)).filt
 const mds = (p) => (existsSync(join(root, p)) ? readdirSync(join(root, p)).filter((n) => n.endsWith('.md')) : [])
 // #881: every skill has one home: the vendored ECC subset and the repo-only skills in .claude/skills, our own in mods/<plugin>/skills.
 const SKILL_HOMES = ['.claude/skills', 'mods/setup-skills/skills', 'mods/setup-domains/skills']
-const skillDirs = () => SKILL_HOMES.flatMap((h) => dirs(h).map((n) => [n, `${h}/${n}`]))
+const skillDirs = () => SKILL_HOMES.flatMap((h) => dirs(h).map((n) => [n, `${h}/${n}`])).filter(([, d]) => existsSync(join(root, d, 'SKILL.md')))
+for (const h of SKILL_HOMES) for (const n of dirs(h)) if (!existsSync(join(root, h, n, 'SKILL.md'))) errors.push(`${h}/${n}: no SKILL.md`)
 const skillNames = () => skillDirs().map(([n]) => n)
 const seen = { skill: new Map(), agent: new Map() }
 // Agent `model:` aliases Claude Code accepts (docs/TEAMS.md, Models line); a typo here silently falls back to inherit.
@@ -143,7 +144,6 @@ for (const m of mods?.plugins ?? []) {
   const skillsDir = join(root, m.source, 'skills')
   if (existsSync(skillsDir)) for (const n of readdirSync(skillsDir)) {
     if (lstatSync(join(skillsDir, n)).isSymbolicLink() || resolveLink(join(skillsDir, n)) !== join(skillsDir, n)) errors.push(`${m.source}/skills/${n}: a link; the skill's one home is this folder (#881)`)
-    else if (!existsSync(join(skillsDir, n, 'SKILL.md'))) errors.push(`${m.source}/skills/${n}: no SKILL.md`)
   }
 }
 

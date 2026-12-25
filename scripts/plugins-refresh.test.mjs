@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, lstatSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -138,14 +138,17 @@ test('plugins-refresh: the agent sync also runs when main is not reachable, and 
 
 // #881: own skills have one home, so nothing is switched off any more; a container from an older cache gets the "off" entries the retired
 // skill-overrides.mjs wrote (its names in claude-setup/skill-overrides.json) taken back at the next start. A test HOME, plugins at main.
-function runTakeBack({ settings, owned, env = {} } = {}) {
+function runTakeBack({ settings, owned, env = {}, link = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'plugref-ov-'))
   const bin = join(dir, 'bin'), home = join(dir, 'home')
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true }); mkdirSync(join(home, '.claude', 'claude-setup'))
   writeFileSync(join(bin, 'claude'), '#!/usr/bin/env bash\nexit 0\n')
   writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
-  if (settings) writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(settings))
+  const f = join(home, '.claude', 'settings.json'), real = link ? join(home, 'dotfiles.json') : f
+  const text = typeof settings === 'string' ? settings : JSON.stringify(settings)
+  if (settings) { writeFileSync(real, text); chmodSync(real, 0o600) }
+  if (link) symlinkSync(real, f)
   const ownedFile = join(home, '.claude', 'claude-setup', 'skill-overrides.json')
   if (owned) writeFileSync(ownedFile, typeof owned === 'string' ? owned : JSON.stringify(owned))
   const oldScript = join(home, '.claude', 'claude-setup', 'skill-overrides.mjs')
@@ -153,11 +156,12 @@ function runTakeBack({ settings, owned, env = {} } = {}) {
   const entries = Object.fromEntries(['setup-skills', 'setup-domains'].map((p) => [`${p}@claude-setup-mods`, [{ installPath: join(home, 'p', p), gitCommitSha: MAIN }]]))
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: entries }))
   const r = spawnSync('bash', [script], { cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
-  const f = join(home, '.claude', 'settings.json')
-  const s = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined
+  const after = existsSync(f) ? readFileSync(f, 'utf8') : undefined
+  let s; try { s = JSON.parse(after) } catch {}
+  const same = after === text, mode = existsSync(f) ? statSync(f).mode & 0o777 : null, linked = existsSync(f) && lstatSync(f).isSymbolicLink()
   const left = existsSync(ownedFile), oldLeft = existsSync(oldScript)
   rmSync(dir, { recursive: true, force: true })
-  return { status: r.status, stdout: r.stdout, s, left, oldLeft }
+  return { status: r.status, stdout: r.stdout, s, same, mode, linked, left, oldLeft }
 }
 
 test('plugins-refresh: the old overrides are taken back once, online or offline; a name a person set stays (#881)', () => {
@@ -186,4 +190,22 @@ test('plugins-refresh: no owned list touches nothing; a missing settings file on
   assert.equal(bare.status, 0)
   assert.equal(bare.left, false)
   assert.equal(bare.stdout, '')
+})
+
+test('plugins-refresh: the take-back leaves a settings file it cannot read as it is, says so and keeps the list for the next start (#958)', () => {
+  const r = runTakeBack({ settings: '{ "skillOverrides": { "legal": "off" }, nope', owned: ['legal'] })
+  assert.equal(r.status, 0)
+  assert.equal(r.same, true, 'byte for byte the same')
+  assert.equal(r.left, true)
+  assert.match(r.stdout, /old skillOverrides not taken back/)
+})
+
+test('plugins-refresh: the take-back keeps the file mode and a symlink, and writes nothing when no entry is taken back (#958)', () => {
+  const plain = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'] })
+  assert.deepEqual(plain.s, {})
+  assert.equal(plain.mode, 0o600)
+  const link = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'], link: true })
+  assert.deepEqual([link.s, link.linked, link.mode], [{}, true, 0o600])
+  const untouched = runTakeBack({ settings: '{"skillOverrides":{"legal":"on"}}\n', owned: ['legal'] })
+  assert.deepEqual([untouched.same, untouched.left], [true, false])
 })

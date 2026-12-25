@@ -9,6 +9,6 @@
   "git-hooks/pre-push": "bec289c12648",
   "agents-sync.sh": "1c8a4e4190cd",
   "hooks/hooks.json": "a40100af0f86",
-  "plugins-refresh.sh": "433fbf8e0204",
+  "plugins-refresh.sh": "cb6ee12840ed",
   "permissions-sync.sh": "a6cc24c924c4"
 }
