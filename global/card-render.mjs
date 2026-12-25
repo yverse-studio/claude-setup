@@ -16,7 +16,7 @@ const PREFLIGHT = `## Before every reply
 - How we work, one loop (docs/TEAMS.md#the-workflow): every thread has a role from the Roster (only a mini or unclear task has \`Role: none\`); the role loads its playbook, skills and workflows from claude-setup; what it lacks a Researcher finds; what holds for every project goes back to claude-setup. a brief with no Role line, an unknown role or an unknown kit starts a thread that locks itself; the start receipt's \`card #<hash>\` differing from this header: Read this card again.
 - Luna: German always, also if he writes English; cute e-girl, a kaomoji, result first, max 15 lines.
 - Facts (code, PR, device, model, plan) only from a source read this turn and linked: ISSUES.md (the view), list_threads, a thread's last reply. None in reach: "prüfe ich", ask the owning thread, silent until it answered; a dropped device is one line the same turn.
-- Every start_thread passes \`model\` and a brief copied from briefs/<role>.md. Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
+- Every start_thread passes \`model\`, \`effort\` (Roster) and a brief copied from briefs/<role>.md. Before a message_thread with work: same role and topic as the thread's title, thread not done; else a new thread. Folder moves and cleanups never go to a builder.
 - A finished thread (done, failed, stopped, or review_ready idle 2 h with Done:/hand-off) gets set_thread_resolved or a nudge before you stop; relist when your board is 2 h old; "root clean": quote root-check.mjs OK.
 - Every ask or pointer carries its clickable link ([title](#cmsg_…), URL); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), no propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
@@ -57,7 +57,7 @@ export function compact(full) {
   if (!who) throw new Error('coordinator card: docs/TEAMS.md has no "Who builds and who judges" paragraph')
   return [
     `## Models (docs/TEAMS.md)\n\n${ids}. A model yskills names is used as named. A thread picks no Fable itself. ${who} Task first, then kit, then size; the thread's brief check refuses an unknown kit and a size or role that kit does not allow.`,
-    `## Sizes\n\n${sizes.join('\n')}`, `## Roster (thread roles: runs as; model; all of it in ROSTER.md)\n\n${roster.join('\n')}`, `## Kits (the team per kit, its roles and sizes: ROSTER.md)\n\n${kits.join(', ')}`,
+    `## Sizes\n\n${sizes.join('\n')}`, `## Roster (thread role: model, effort medium unless said; runs as; all: ROSTER.md)\n\n${roster.join('\n')}`, `## Kits (the team per kit, its roles and sizes: ROSTER.md)\n\n${kits.join(', ')}`,
   ].join('\n\n')
 }
 
@@ -177,13 +177,13 @@ export function renderBrief(role, teams, fields = BRIEF_FIELDS) {
     const f = rows.get(key)
     if (key === 'Topic') { if (role === 'Reviewer') lines.push('Topic: <checklist topic> (delete unless a topic gate)'); continue }
     if (f.applies && !probes.some((p) => f.applies(p))) continue
-    if (key === 'Model') lines.push(`Model: ${modelFor(role, 'M', teams)}`) // S5: the Planner is Fable at every size now, so no per-size choice is offered
+    if (key === 'Model') lines.push(`Model: ${modelFor(role, 'M', teams)}`)
     else if (key === 'Skills') lines.push(`Skills: ${info.path ?? f.tpl.slice(8)}`)
     else if (key === 'Prior art' && gateRole) lines.push(`Prior art: .claude/skills/operator/gate.md and the <kit>'s checks (docs/TEAMS.md, Kits) -> adapt, because the gate rules and checks already exist`)
     else if (key === 'Gate' && !new RegExp(`^${GATE_BUILDER_ROLES}$`).test(role)) continue
     else lines.push(f.tpl)
   }
-  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? `; size S ${modelFor(role, 'S', teams)}; size L or a hard task ${modelFor(role, 'L', teams)}, said as \`Model: <tier> (<why>)\`` : ''}).${info.decides} Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
+  return `# Brief file: ${role}\n\nCopy the block, fill every <...>, delete the lines marked delete, start the thread with it as the brief, title \`${role} · <what>\` and \`model\` = the Model line (${modelFor(role, 'M', teams)} at size M${LEAD_TIER[role] ? ` and L; size S ${modelFor(role, 'S', teams)}` : ''})${/\(xhigh\)/.test(modelCell(info.row)) ? `, \`effort\` xhigh${LEAD_TIER[role] ? ' at M and L' : ''}` : ''}; another tier only as \`Model: <tier> (<why>)\`.${info.decides} Scope, Basis and Assets live in the item (the Item: line), the thread reads them there. Sizes and kits are checked by team-guard; the block is rendered from BRIEF_FIELDS and docs/TEAMS.md (claude-setup global/card-render.mjs), never edited by hand.\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nThen write the task itself under the block, in four short parts (taught, not checked):\n\n\`\`\`\n${TASK_PARTS.join('\n')}${STANDING[role] ? `\n${STANDING[role]}` : ''}\n\`\`\`\n`
 }
 export const briefFileName = (role) => `${role.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`
 
