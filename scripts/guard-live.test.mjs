@@ -73,23 +73,24 @@ const CASES = {
 const halfOf = (kind) => (kind === 'safety' ? 'pre-safety' : 'pre-form')
 const matcherOf = (half) => hooks.find((h) => h.hooks.some((x) => x.command.endsWith(`rule-guard.mjs" ${half}`))).matcher
 let n = 0
-// An install that lacks the files of `gone`: a copy of the guard files beside a curl that downloads nothing, or that delivers this checkout's copy.
-function install(dir, gone, delivers) {
+// An install that lacks the files of `gone` (or holds them cut short: `broken`): a copy of the guard files beside a curl that downloads nothing, or that delivers this checkout's copy.
+function install(dir, gone, { delivers, broken }) {
   const guards = join(dir, 'guards'), bin = join(dir, 'bin')
   for (const d of [guards, bin]) mkdirSync(d)
   for (const f of GUARD_FILES.filter((g) => !gone.includes(g))) copyFileSync(join(root, 'global', f), join(guards, f))
+  if (broken) for (const f of gone) writeFileSync(join(guards, f), '#!/usr/bin/env node\nexport const x = {\n')
   const copy = `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then cp "${join(root, 'global')}/\${3##*/}" "$2"; shift 3; else shift; fi\ndone\n`
   writeFileSync(join(bin, 'curl'), delivers ? copy : '#!/bin/sh\nexit 22\n', { mode: 0o755 })
   return { guards, env: { PATH: `${bin}:${process.env.PATH}` } }
 }
-// Sends one call through the hook process, in its own temp and project folder.
-async function call(id, tool, { half = halfOf(GUARD_CHECKS[id].kind), gone = CASES[id].gone ?? [], delivers = false } = {}) {
+// Sends one sample call through one half of the hook, as its own process in its own temp and project folder.
+async function call({ calls, set, gone: lacks = [] }, tool, half, { gone = lacks, ...how } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'guard-live-'))
   const w = { dir, tmp: join(dir, 'tmp'), files: join(dir, 'files'), session: `live${process.pid}x${++n}` }
   try {
     for (const d of [w.tmp, w.files, join(dir, 'home')]) mkdirSync(d)
-    const { guards, env: extra } = gone.length ? install(dir, gone, delivers) : { guards: join(root, 'global') }
-    const { calls, set } = CASES[id], { env = {}, role, transcript = '', cwd = dir } = set?.(w) ?? {}
+    const { guards, env: extra } = gone.length ? install(dir, gone, how) :{ guards: join(root, 'global') }
+    const { env = {}, role, transcript = '', cwd = dir } = set?.(w) ?? {}
     writeFileSync(join(dir, 't.jsonl'), transcript)
     writeFileSync(join(w.tmp, `claude-setup-card-${w.session}`), '') // the start work (brief check, role card) is not what this file asks about
     if (role) writeFileSync(join(w.tmp, `claude-setup-role-${w.session}`), role)
@@ -121,6 +122,7 @@ function fault(id, r) {
   if (kind === 'note') return r.status === 0 && first?.id === id && first.outcome === 'note' && /additionalContext/.test(r.out) ? null : `no note (exit ${r.status}, log ${JSON.stringify(first ?? null)})`
   return r.status === 2 && first?.id === id && first.kind === kind && first.outcome === 'block' ? null : `no refusal under its own id (exit ${r.status}, log ${JSON.stringify(first ?? null)}, ${r.err.slice(0, 160)})`
 }
+const ask = (id, tool, how) => call(CASES[id], tool, halfOf(GUARD_CHECKS[id].kind), how)
 const live = Object.entries(GUARD_CHECKS).flatMap(([id, c]) => c.tools.map((tool) => [id, tool]))
 
 test('GUARD_CHECKS lists every check the hook runs, and each has one sample call per tool here', () => {
@@ -137,6 +139,42 @@ test('hooks.json hands every tool of every check to the half that runs it', () =
   assert.deepEqual(missed.map((m) => m.join(': ')), [], 'the hook is never called for these')
 })
 test('every check answers a live call of each of its tools under its own id', async () => {
-  const results = await all(live, async (id, tool) => { const why = fault(id, await call(id, tool)); return why && `${id}, ${tool}: ${why}` })
+  const results = await all(live, async (id, tool) => { const why = fault(id, await ask(id, tool)); return why && `${id}, ${tool}: ${why}` })
   assert.deepEqual(results.filter(Boolean), [], 'these checks do not answer')
 })
+
+// A file the hook loads for some checks only. Without it, or with it cut short, a safety check refuses the calls it would have looked at, a form check or a note lets them go, and
+// every other check and every plain call goes on as before.
+const LOADED = [...new Set(Object.values(GUARD_CHECKS).map((c) => c.file))].filter((f) => f !== 'rule-guard.mjs')
+const PLAIN = { calls: {
+  Bash: { command: 'git status', timeout: 600000 }, PowerShell: { command: 'Get-ChildItem' }, Write: { file_path: '/x/notes.md' }, Edit: { file_path: '/x/src/app.vue' },
+  [POST]: { text: 'Bin dran, die Tests laufen.' }, [THREAD]: { text: 'The branch has a new head.' }, [COORDINATOR]: { text: 'asset-guard.mjs is missing here.' }, mcp__github__create_pull_request: { title: 'fix: x' },
+} }
+function without(id, gone, r) {
+  const { file, kind } = GUARD_CHECKS[id], first = r.log[0]
+  if (file !== gone) return fault(id, r)
+  if (kind !== 'safety') return r.status === 0 && first?.id === id && first.outcome === 'crash-pass' ? null : `not let go (exit ${r.status}, log ${JSON.stringify(first ?? null)})`
+  return r.status === 2 && GUARD_CHECKS[first?.id]?.file === gone && r.err.includes(gone) ? null : // the first of the file's checks that looks at the call refuses it
+    `not refused with the file named (exit ${r.status}, log ${JSON.stringify(first ?? null)}, ${r.err.slice(0, 200)})`
+}
+for (const gone of LOADED) {
+  const lacks = (id) => [...new Set([gone, ...(CASES[id].gone ?? [])])]
+  test(`without ${gone} its safety checks refuse their own calls, and no other call changes`, async () => {
+    const results = await all(live, async (id, tool) => { const why = without(id, gone, await ask(id, tool, { gone: lacks(id) })); return why && `${id}, ${tool}: ${why}` })
+    assert.deepEqual(results.filter(Boolean), [])
+    const plain = await all(Object.keys(PLAIN.calls).flatMap((tool) => ['pre-safety', 'pre-form'].flatMap((half) => ['Programmer', 'Animator', 'Archivist'].map((role) => [tool, half, role]))), async (tool, half, role) => {
+      const r = await call({ ...PLAIN, set: () => ({ role }) }, tool, half, { gone: [gone] })
+      return r.status !== 0 && `${role}, ${tool}, ${half}: ${r.err.slice(0, 200)}`
+    })
+    assert.deepEqual(plain.filter(Boolean), [], 'a plain call is refused')
+    const done = await call({ calls: { [POST]: { text: 'Done: https://github.com/o/r/pull/1' } }, set: () => ({ role: 'Programmer', transcript: spawned('Role: Programmer') }) }, POST, 'pre-safety', { gone: [gone] })
+    assert.equal(done.status, 0, `a Done: that names no build and answers no correction: ${done.err}`)
+  })
+  const own = live.filter(([id]) => GUARD_CHECKS[id].file === gone)
+  test(`${gone}: a copy that does not parse counts as missing, and a missing one is fetched by the first call that needs it`, async () => {
+    const broken = await all(own, async (id, tool) => { const why = without(id, gone, await ask(id, tool, { gone: lacks(id), broken: true })); return why && `${id}, ${tool}: ${why}` })
+    assert.deepEqual(broken.filter(Boolean), [])
+    const fetched = await all(own, async (id, tool) => { const why = fault(id, await ask(id, tool, { gone: lacks(id), delivers: true })); return why && `${id}, ${tool}: ${why}` })
+    assert.deepEqual(fetched.filter(Boolean), [], 'the check does not answer after the download')
+  })
+}

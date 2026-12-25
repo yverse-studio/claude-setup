@@ -900,7 +900,8 @@ function findVerdict(commands, gnu, ps, depth = 0, startAtRoot = false) {
 }
 // #880: the plugin record is written only by plugins-refresh.sh and cloud/setup.sh. Write and Edit here; the shell forms (redirect, writer, cp into the
 // plugins dir, curl -o, a node run of the mirror verb) by command position in the ledger check's tokenizer (bashProblem).
-export const guardMirror = (tool, input = {}) => FILE_TOOLS.test(tool) && /(^|[\\/])\.claude[\\/]plugins[\\/]installed_plugins\.json$/i.test(String(input.file_path || input.notebook_path || '').trim())  ? 'rule-guard: the plugin record (installed_plugins.json) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
+// The counter refuses a Write there first; this is the lock while it cannot load.
+export const guardMirror = (tool, input = {}) => FILE_TOOLS.test(tool) && /(^|[\\/])\.claude[\\/]plugins[\\/]/i.test(String(input.file_path || input.notebook_path || '')) ? 'rule-guard: ~/.claude/plugins (the plugin record and every plugin) is written only by plugins-refresh.sh and cloud/setup.sh, never by hand (#880); a guard change goes through a claude-setup PR.' : null
 export function findHang(tool, input = {}, env = process.env, platform = process.platform) {
   if (!/^(Bash|PowerShell)$/.test(tool) || !winHost(env, platform)) return null
   const command = String(input.command ?? '')
@@ -1241,7 +1242,6 @@ export function handsOff(tool, input = {}, role = '', root = '') {
 
 // Gate round counter (global/gate-rounds.mjs, operator/gate.md Rounds). The hook keeps the doors: a merge, a typed verdict and a write to what the hooks
 // keep are refused with the counter's own command named; the counter reads the verdicts itself (#1013). Fail closed: a check that throws refuses the call (research 2026-11-12: a crashing hook does not block).
-// A cached cloud image can lack a guard file that its old start hook never knew: the first call that needs one fetches it with the refresh in this folder (2026-11-12, #1034).
 // The counter's one origin check; a counter that cannot load means no row counts: the lock stays (M53).
 const stopWord = async () => { try { return (await loadCounter()).STOP_WORD } catch { return null } }
 // A counter that cannot load must not drop a stop word without a word (slice 1 gate): say the check was skipped.
@@ -1250,15 +1250,11 @@ const stopNote = async (prompt) => {
   return word ? promptContext(prompt, word) : [promptContext(prompt), 'rule-guard: the gate counter did not load, so a stop word is not checked here: if this message says stop or pause, stop at once.'].filter(Boolean).join('\n')
 }
 const projectsOrigin = async () => { try { return (await loadCounter()).fromProjects } catch { return () => false } }
+// A cached cloud image can lack a guard file its old start hook never knew: the first call that needs it fetches it (2026-11-12, #1034).
 export async function loadGuard(file) {
-  const url = new URL(`./${file}`, import.meta.url), here = fileURLToPath(new URL('.', import.meta.url))
-  try { return await import(url) } catch (e) {
-    if (e?.code !== 'ERR_MODULE_NOT_FOUND' || existsSync(join(here, file))) throw e
-    const { refresh } = await import(new URL('./team-guard.mjs', import.meta.url))
-    refresh(here, [file])
-    if (!existsSync(join(here, file))) throw new Error(`${file} is missing and did not download: node install.mjs, or a new thread`)
-    return import(url)
-  }
+  const url = new URL(`./${file}`, import.meta.url), here = dirname(fileURLToPath(import.meta.url))
+  if (!existsSync(join(here, file))) (await import(new URL('./team-guard.mjs', import.meta.url))).refresh(here, [file])
+  try { return await import(url) } catch (e) { throw new Error(`${file} did not load; node install.mjs or a new thread brings it (${e.message})`) }
 }
 const loadCounter = () => loadGuard('gate-rounds.mjs')
 export async function gateBlock(tool, input, role = '', cwd, { agent, agentType, session } = {}) {
@@ -1266,8 +1262,8 @@ export async function gateBlock(tool, input, role = '', cwd, { agent, agentType,
   let mod
   try { mod = await loadCounter() } catch (e) {
     // Fail closed for gate-shaped calls: a missing or broken counter must not open the gate.
-    const shaped = /^mcp__github__(merge_pull_request|enable_pr_auto_merge)$/.test(tool) || /\bgh\s+pr\s+merge\b/.test(String(input?.command ?? '')) || /gate-rounds|\bGate\b[^\n]*\bround\s+\d/i.test(JSON.stringify(input))
-    return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges and ledger calls are refused until it is installed (operator/gate.md, Rounds).` : null
+    const shaped = /^mcp__github__(merge_pull_request|enable_pr_auto_merge)$/.test(tool) || /\bgh\s+pr\s+merge\b/.test(String(input?.command ?? '')) || /gate-rounds|\bGate\b[^\n]*\bround\s+\d/i.test(JSON.stringify(input)) || (FILE_TOOLS.test(tool) && /[\\/]\.claude[\\/]claude-setup[\\/]|claude-setup-\w+-/i.test(input?.file_path ?? input?.notebook_path)) // ~/.claude/plugins: guardMirror
+    return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges, ledger calls and writes to the installed guards are refused until it is installed (operator/gate.md, Rounds).` : null
   }
   try {
     const why = mod.gateStep(tool, input, { role, cwd, agent, agentType, session })
@@ -1391,14 +1387,14 @@ const MAY_REFUSE = {
   'opens-window': ({ tool, command }) => tool === 'Bash' && OPENS.test(command),
   'archivist-files': ({ role, command, path }) => role === 'Archivist' && /ref|approval/i.test(command + path),
   pregate: ({ tool, input, text, role }) => PREGATE_TOOLS.test(tool) && PREGATE_ROLES.test(role) && (/gate request:|done:|\.(png|jpe?g|webp|webm|mp4|gif)\b/i.test(text) || input.attached_outputs?.length > 0),
-  'build-check': ({ tool, text, role }) => PREGATE_TOOLS.test(tool) && BUILD_ROLES.test(role) && DONE.test(text),
-  'owner-correction': ({ tool, text }) => tool === POST && DONE.test(text),
+  'build-check': ({ tool, input, text, role }) => PREGATE_TOOLS.test(tool) && BUILD_ROLES.test(role) && DONE.test(text) && /build|\.(zip|apk|dmg|exe|app)\b/i.test(text + JSON.stringify(input.attached_outputs ?? '')),
+  'owner-correction': ({ tool, text, transcript }) => tool === POST && DONE.test(text) && /owner correction:/i.test(transcript()),
   'settled-read': ({ tool }) => tool === 'mcp__hearthbot__request_decision',
   'blender-busy': ({ command }) => BLENDS(command),
   'blender-runner': ({ command, env }) => Boolean(env.STUDIO_ROOT) && BLENDS(command),
   'long-timeout': ({ command, input, env }) => Boolean(command) && Number(input.timeout) > 120000 && !input.run_in_background && winHost(env),
 }
-export const mayRefuse = (id, tool, input = {}, role = '', env = process.env) => MAY_REFUSE[id]({ tool, input, env, role: String(role).trim(), command: shellCommand(tool, input), text: String(input.text ?? ''), path: FILE_TOOLS.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : '' })
+export const mayRefuse = (id, tool, input = {}, role = '', env = process.env, transcript = () => '') => MAY_REFUSE[id]({ tool, input, env, transcript, role: String(role).trim(), command: shellCommand(tool, input), text: String(input.text ?? ''), path: FILE_TOOLS.test(tool) ? String(input.file_path ?? input.notebook_path ?? '') : '' })
 const kindOf = (id) => GUARD_CHECKS[id]?.kind
 const mild = (id) => /^(form|note)$/.test(kindOf(id)) // never stops a call by crashing
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
@@ -1415,7 +1411,7 @@ export async function runChecks(steps, { session, notes = [] } = {}) {
   for (const [id, fn] of steps) {
     let text
     try { text = await fn() } catch (e) {
-      // #885: a check that crashes. A form check or a note is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
+      // #885: a crashed form check or note is skipped; any other (safety, or an id missing from GUARD_CHECKS) fails closed
       if (mild(id)) { if (session) await logGuard(session, id, 'crash-pass'); continue }
       if (session) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
@@ -1499,8 +1495,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (why) process.stdout.write(JSON.stringify({ decision: 'block', reason: why }))
           return
         }
-        // #876: `pre` runs both halves (tests, an old install); the installed hook is two entries. `pre-safety` fails closed (onFailure block, a crash blocks); `pre-form` has no onFailure,
-        // so a slow or crashing form check never stops a call. Each half has its own 5 s.
+        // #876: two hook entries, each with its own 5 s; `pre-form` has no onFailure, so a slow or crashing form check never stops a call
         if (!['pre', 'pre-safety', 'pre-form'].includes(mode)) return
         const doSafety = mode !== 'pre-form', doForm = mode !== 'pre-safety'
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
@@ -1520,9 +1515,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (doForm && tool === 'mcp__hearthbot__post_message') { try { const cr = await import(new URL('./card-render.mjs', import.meta.url)); cr.refreshIssues(() => planIssues(cwd, 4000)); cr.refreshSettled() } catch { /* same */ } } // #873: SETTLED.md beside it
         const receipt = doForm ? await soft(() => receiptParts(tool, input ?? {}, session, cwd, agentId, transcript).catch(async (e) => { if (session) await logGuard(session, 'receipt', 'crash-pass'); throw e }), {}) : {}
         const grill = () => (grillMissing(tool, input ?? {}, transcript) ? 'rule-guard: a Planner at size M or L grills first (operator SKILL.md, Grill first): post the real-moment question (when it comes from his life) and up to 2 request_decision cards (goal, taste), each with your recommended answer, then write the plan on the answers (or the recommendations while he is away).' : null)
-        // The order is the old single chain's (a refusal text wins by position when one process runs both halves); the kind comes from GUARD_CHECKS.
+        // The first refusal wins, so the order counts
         let decided // one decideRule run, each refusal logs under its own id (#878)
-        const held = (id, run) => [id, async () => (mayRefuse(id, tool, input ?? {}, gateRole) ? run(await loadGuard(GUARD_CHECKS[id].file)) : null)] // a check of another file
+        const held = (id, run) => [id, async () => (mayRefuse(id, tool, input ?? {}, gateRole, process.env, transcript) ? run(await loadGuard(GUARD_CHECKS[id].file)) : null)] // a check of another file
         const allSteps = [
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
@@ -1556,7 +1551,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }))
         }
       } catch (e) {
-        // #885: prompt and stop stay soft (a guard must never break a prompt). The pre hook fails closed: a crash blocks the call, like the timeout does through onFailure.
+        // #885: prompt and stop stay soft, the pre hook fails closed (head of this file)
         if (mode === 'pre' || mode === 'pre-safety') { process.stderr.write(`rule-guard: the pre guard crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety guard fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`); process.exitCode = 2 }
       }
     })
