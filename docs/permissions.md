@@ -90,6 +90,7 @@ way around so it never stalls work. Never reword, split or retry a refused call.
 |---|---|---|
 | Force-push of `main` (denied) or of a branch in a cloud thread (proxy) | rare: after a rebase | Never rebase a pushed branch: `git merge origin/main`, or push to a new name (`<branch>-2`) and open a fresh PR |
 | Branch delete from a cloud thread (403) | every merged PR | `branch-cleanup.yml` archives and deletes merged branches; nobody deletes by hand |
+| Release or release file from a cloud thread (refused, #884) | big files that should leave the repo | An archive with its sha256 in the project files, the unpacked copy in the studio library on the laptop |
 | Actions re-run from a cloud thread (403) | per flaky CI | Push the real fix, or dispatch the workflow (`actions_run_trigger`) |
 | `git reset --hard` | rare | `git merge --ff-only origin/<branch>` or `git stash` then `git checkout` |
 | Edit to a permission file (`global/settings.json`, `.claude/settings.json`, `cloud/setup.sh`) | once per change of this page | yskills' explicit "yes, change the permission files" in the thread (a card), then the same edit once more |

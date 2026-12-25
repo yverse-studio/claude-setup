@@ -1,9 +1,11 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from sound_library import pick, problems
+from sound_library import main, pick, problems
 
 SHIPPED = Path(__file__).resolve().parent.parent / "sound"
 
@@ -47,6 +49,33 @@ class Check(unittest.TestCase):
         self.assertTrue(any("duplicate" in line for line in found))
 
 
+class ManifestOnly(unittest.TestCase):
+    """CI has no audio (#884): the manifest rules still bite, a missing file does not."""
+
+    def test_missing_files_pass_only_with_the_flag(self):
+        root = str(library([CLEAN], files=()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["x", "check", root]), 1)
+            self.assertEqual(main(["x", "check", root, "--manifest-only"]), 0)
+            self.assertEqual(main(["x", "check", root, "--manifest"]), 2)  # an unknown flag is usage, never a pass
+
+    def test_a_folder_without_a_manifest_is_not_clean(self):
+        for flag in ([], ["--manifest-only"]):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["x", "check", tempfile.mkdtemp(), *flag]), 1)
+            self.assertIn("no manifest.json", out.getvalue())
+
+    def test_the_manifest_rules_still_fail(self):
+        music = {**CLEAN, "id": "bed", "kind": "music", "mood": "chill", "file": "music/chill/bed.mp3", "bpm": 90}
+        self.assertEqual(problems(library([music], files=()), check_files=False), [])
+        for base, broken in ((CLEAN, {"licence": "CC-BY-4.0"}), (CLEAN, {"url": None}), (CLEAN, {"tags": []}), (CLEAN, {"proof": None}),
+                             (CLEAN, {"proof": "licences/../x.txt"}), (CLEAN, {"proof": "licences/"}), (CLEAN, {"proof": "licences/kenney/"}),
+                             (CLEAN, {"id": "Thud 1", "file": "sfx/thud/Thud 1.wav"}), (CLEAN, {"file": "sfx/thud/thud-soft-01.mp3"}), (music, {"file": "music/chill/bed.html"}), (music, {"bpm": 9}), (CLEAN, {"file": None}), (CLEAN, {"file": "/etc/passwd"}), (CLEAN, {"file": "sfx/thud/thud-soft-1.wav"}),
+                             (CLEAN, {"file": "sfx/hit/thud-soft-01.wav"}), (CLEAN, {"lufs": None}), (music, {"bpm": None})):
+            found = problems(library([{**base, **broken}], files=()), check_files=False)
+            self.assertEqual(len(found), 1, (broken, found))
+
+
 class Paths(unittest.TestCase):
     def test_absolute_and_parent_paths_are_not_proof(self):
         for proof in ("/etc/passwd", "../manifest.json", "sfx/thud/thud-soft-01.wav"):
@@ -64,7 +93,7 @@ class Paths(unittest.TestCase):
 
 class Shipped(unittest.TestCase):
     def test_shipped_library_is_clean(self):
-        self.assertEqual(problems(SHIPPED), [])
+        self.assertEqual(problems(SHIPPED, check_files=False), [])  # the audio lives outside the repo (#884)
 
     def test_real_talk_has_no_whoosh_bell_or_glitch(self):
         for category in ("whoosh", "bell", "glitch", "riser"):
