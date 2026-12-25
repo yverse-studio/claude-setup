@@ -56,7 +56,7 @@ const CASES = {
   'archivist-files': { calls: { Bash: { command: 'cp a.png refs/a.png' }, ...same(FILES, { file_path: '/x/refs/a.png' }) }, set: () => ({ role: 'Archivist' }) },
   'dupe-check': { calls: same(SHELLS, { command: 'curl -O https://sketchfab.com/3d-models/coat-0123456789abcdef' }) },
   pregate: { calls: same(POSTS, { text: 'Done: https://github.com/o/r/pull/1' }), set: () => ({ role: 'Character TD' }) },
-  'build-check': { calls: same(POSTS, { text: 'Done: game.zip liegt bereit' }), set: () => ({ role: 'Programmer' }) },
+  'build-check': { calls: same(POSTS, { text: 'Done: https://github.com/o/r/pull/1\nBuild: builds/game.zip' }), set: () => ({ role: 'Programmer' }) },
   'owner-correction': { calls: { [POST]: { text: 'Done: https://github.com/o/r/pull/1' } }, set: () => ({ transcript: spawned('Role: Programmer · Kit: setup · Size: S\nOwner correction: https://claude.ai/code/x#cmsg_01ABC') }) },
   'blender-busy': { calls: same(SHELLS, { command: 'blender -b f.blend' }), set: () => ({ env: { CLAUDE_SETUP_PROCS: 'blender -b --python bl_server.py' } }) },
   'blender-runner': { calls: same(SHELLS, { command: 'blender -b f.blend' }), set: () => ({ env: { STUDIO_ROOT: 'S:/Studio' } }) },

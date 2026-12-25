@@ -154,6 +154,8 @@ export function offLayout(file) {
   return null
 }
 
+// #1034: the Artifact tools of a cloud thread. publish_* with a slug updates that Artifact, without one it makes a new one; create_from_type always does (its slug is the type's).
+const CLOUD_ARTIFACTS = 'mcp__claude-artifacts__'
 // board: the thread board this session last listed (threadBoard), or a function that builds it, for claims that nothing is open.
 export function decideRule(tool, input = {}, env = {}, published = [], board = null) {
   const buy = purchaseUrl(tool, input)
@@ -178,8 +180,8 @@ export function decideRule(tool, input = {}, env = {}, published = [], board = n
     if (why) return ['reply', why]
   }
   const republish = input.file_path && !input.type_url && published.includes(input.file_path)
-  const newArtifact = (tool === 'Artifact' && !input.url && !input.asset && !republish && [undefined, 'publish'].includes(input.action)) || tool === 'mcp__remote-devices__create_artifact'
-  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return ['artifact', 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` (docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.']
+  const newArtifact = (tool === 'Artifact' && !input.url && !input.asset && !republish && [undefined, 'publish'].includes(input.action)) || tool === 'mcp__remote-devices__create_artifact' || tool === `${CLOUD_ARTIFACTS}create_from_type` || (/publish_(version|files)$/.test(tool) && tool.startsWith(CLOUD_ARTIFACTS) && !input.slug)
+  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return ['artifact', 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` or `slug` (docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.']
   if (/^mcp__.*Claude_Browser__/.test(tool) && env.CLAUDE_SETUP_BROWSER !== 'app') return ['browser', "rule-guard: your browser is yskills' Owner-Chrome on the laptop (docs/tech-traps.md, Tools; companyxy 2026-11-12: a Researcher opened the Claude app's browser instead). Load the `mcp__claude-in-chrome__*` tools with ToolSearch and use them for every web action; for a plain page use `node ~/.claude/claude-setup/rule-guard.mjs read <url>`. Only when yskills asked for the app browser in his own words: say so in one line and retry with CLAUDE_SETUP_BROWSER=app in the environment."]
   if (tool === 'WebFetch' && env.CLAUDE_CODE_REMOTE === 'true') return ['webfetch', `rule-guard: in a cloud thread every WebFetch makes yskills press Allow (docs/tech-traps.md, Cloud threads). Read the whole page without a prompt: node ~/.claude/claude-setup/rule-guard.mjs read '${String(input.url ?? '<url>').replace(/'/g, '')}' (plain text, first ${PAGE_MAX} chars; add a number for more). For a video run the watch skill.`]
   return null
@@ -1683,7 +1685,7 @@ async function stampFromTranscript(session, transcript, cwd) {
 }
 // #608: a prompt hook cancelled at its 5 s limit leaves the spawn only in the transcript: until the start mark exists, a thread with no lock
 // and no finished matched call gets its brief check and role card at its first matched call.
-export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
+export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__claude-artifacts__(publish_version|publish_files|create_from_type)|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
 const startMark = (session) => join(tmpdir(), `claude-setup-start-${String(session).replace(/\W/g, '')}`)
 const hookCard = (t) => { for (let i = t.indexOf('rule-guard: you are the '); i >= 0; i = t.indexOf('rule-guard: you are the ', i + 1)) if (t.slice(...lineAt(t, i)).includes('"attachment"')) return true; return false }
 async function startFromTranscript(session, transcript, cwd) {
@@ -1855,7 +1857,7 @@ export const GUARD_CHECKS = {
   commit: check('safety', 'rule-guard', 'Bash'),
   'reply-cap': check('safety', 'rule-guard', 'mcp__hearthbot__post_message'),
   reply: check('safety', 'rule-guard', 'mcp__hearthbot__post_message'),
-  artifact: check('safety', 'rule-guard', 'Artifact', 'mcp__remote-devices__create_artifact', ...['publish_version', 'publish_files', 'create_from_type'].map((n) => `mcp__claude-artifacts__${n}`)),
+  artifact: check('safety', 'rule-guard', 'Artifact', 'mcp__remote-devices__create_artifact', ...['publish_version', 'publish_files', 'create_from_type'].map((n) => CLOUD_ARTIFACTS + n)),
   browser: check('safety', 'rule-guard', 'mcp__Claude_Browser__navigate'),
   webfetch: check('safety', 'rule-guard', 'WebFetch'),
   'plan-item-open': check('form', 'rule-guard', 'mcp__hearthbot__post_message'),

@@ -519,6 +519,9 @@ test('rule guard: blocks the rules that were text only, passes the normal calls'
     ['Artifact', { file_path: '/tmp/x.html' }],
     ['Artifact', { action: 'publish', type_url: 'https://claude.ai/x' }],
     ['mcp__remote-devices__create_artifact', { id: 'x' }],
+    ['mcp__claude-artifacts__publish_version', { title: 'x', content: '<!DOCTYPE html>' }],
+    ['mcp__claude-artifacts__publish_files', { title: 'x', files: [], slug: '' }],
+    ['mcp__claude-artifacts__create_from_type', { slug: 'the-type', title: 'x' }],
   ]
   for (const [tool, input] of blocked) assert.match(decide(tool, input, {}) ?? '', /^rule-guard:/, `${tool} ${JSON.stringify(input)}`)
   assert.match(decide('WebFetch', { url: 'https://x' }, { CLAUDE_CODE_REMOTE: 'true' }), /rule-guard\.mjs read 'https:\/\/x'/)
@@ -532,10 +535,14 @@ test('rule guard: blocks the rules that were text only, passes the normal calls'
     ['mcp__hearthbot__post_message', { text: 'Fertig: PR #320 ist drin. Live: https://x.yverse.workers.dev' }],
     ['Artifact', { url: 'https://claude.ai/artifact/TmQ7UpL6EPjXKkpR9S4kJT', file_path: '/tmp/hq.html' }],
     ['Artifact', { action: 'read', url: 'https://claude.ai/artifact/x' }],
+    ['mcp__claude-artifacts__publish_version', { slug: 's1', base_version: 'v1', content: '<!DOCTYPE html>' }],
+    ['mcp__claude-artifacts__publish_files', { slug: 's1', base_version: 'v1', files: [] }],
+    ['mcp__claude-artifacts__read_artifact', { slug: 's1' }],
     ['WebFetch', { url: 'https://x' }],
   ]
   for (const [tool, input] of passed) assert.equal(decide(tool, input, {}), null, `${tool} ${JSON.stringify(input)}`)
   assert.equal(decide('Artifact', { file_path: '/tmp/x.html' }, { CLAUDE_SETUP_NEW_ARTIFACT: 'yes' }), null)
+  assert.equal(decide('mcp__claude-artifacts__create_from_type', { slug: 'the-type' }, { CLAUDE_SETUP_NEW_ARTIFACT: 'yes' }), null)
   assert.deepEqual(commitSubjects('git log --oneline'), [])
   // Gate review 2026-10-27: only a real commit is checked, every commit in the command is.
   for (const c of [`echo "remember: git commit -m 'wip stuff' later"`, `grep -rn "git commit -m 'x'" docs/`, 'git merge --no-commit -m "stuff" topic', 'git log --grep=commit -m "x"',
