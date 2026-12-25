@@ -431,6 +431,16 @@ for (const h of COPY_HEADINGS) {
   if (!new RegExp(`^## ${h}\\s*$`, 'm').test(copyTemplate)) errors.push(`templates/copy-deck.md: lacks "## ${h}"`)
 }
 
+// Per-project security page: the template carries the four questions and the date line; scaffold creates it, the security role hands it to the reviewers.
+const securityTemplate = readFileSync(join(root, '.claude/skills/operator/templates/SECURITY.md'), 'utf8')
+for (const h of ['Who uses it and where it runs', 'What would hurt most', 'Who could attack and how', 'What we accept']) {
+  if (!new RegExp(`^## ${h}\\s*$`, 'm').test(securityTemplate)) errors.push(`templates/SECURITY.md: lacks "## ${h}"`)
+}
+if (!/^Last read:/m.test(securityTemplate)) errors.push('templates/SECURITY.md: lacks the "Last read:" line')
+for (const f of ['.claude/skills/scaffold/SKILL.md', '.claude/skills/operator/roles/security.md']) {
+  if (!readFileSync(join(root, f), 'utf8').includes('docs/SECURITY.md')) errors.push(`${f}: lacks "docs/SECURITY.md"`)
+}
+
 // Tracking plan: one home (roles/analytics.md); the template must carry every heading analytics-check.mjs requires.
 const { REQUIRED_HEADINGS: TRACKING_HEADINGS, checkRoleDoc } = await import('../.claude/skills/market/scripts/analytics-check.mjs')
 const analyticsRole = readFileSync(join(root, '.claude/skills/operator/roles/analytics.md'), 'utf8')
