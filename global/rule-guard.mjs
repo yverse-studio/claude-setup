@@ -1842,18 +1842,46 @@ function neverPushBlock(tool, input, cwd) {
 // #729 (c): every refusing check of the pre hook has an id and a kind. FORM = a rule about how a call or text is shaped (it heals or caps: the same form check that refused
 // twice in a session passes the third time, logged `cap`, so a form fault never costs more than two rounds). SAFETY = secrets, 18+ push, ask-first, the brief lock (judgment gaps and model tier),
 // the role hands-off, the gate round ledger, Blender slot and runner: unlimited, never capped. Each refusal and each cap writes one line (id, kind, outcome) to the session's own log.
+// #1034: the one list of what there is: a check's kind, the file that holds it and the tools it answers. scripts/guard-live.test.mjs sends each of them one call.
+const check = (kind, file, ...tools) => ({ kind, file: `${file}.mjs`, tools })
 export const GUARD_CHECKS = {
-  lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
-  'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
-  'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
-  'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
+  lock: check('safety', 'rule-guard', 'Bash'),
+  neverpush: check('safety', 'rule-guard', 'mcp__github__push_files', 'mcp__github__create_or_update_file', 'mcp__github__delete_file'),
+  'hands-off': check('safety', 'rule-guard', 'Write', 'Edit'),
+  gate: check('safety', 'gate-rounds', 'Bash', 'PowerShell', 'Write', 'Edit', 'mcp__github__merge_pull_request', 'mcp__github__add_issue_comment'),
+  buy: check('safety', 'rule-guard', 'Bash', 'PowerShell', 'mcp__claude-in-chrome__navigate'),
+  layout: check('safety', 'rule-guard', 'Write', 'Edit'),
+  'assign-owner': check('safety', 'rule-guard', 'Bash', 'mcp__github__update_pull_request'),
+  commit: check('safety', 'rule-guard', 'Bash'),
+  'reply-cap': check('safety', 'rule-guard', 'mcp__hearthbot__post_message'),
+  reply: check('safety', 'rule-guard', 'mcp__hearthbot__post_message'),
+  artifact: check('safety', 'rule-guard', 'Artifact', 'mcp__remote-devices__create_artifact', ...['publish_version', 'publish_files', 'create_from_type'].map((n) => `mcp__claude-artifacts__${n}`)),
+  browser: check('safety', 'rule-guard', 'mcp__Claude_Browser__navigate'),
+  webfetch: check('safety', 'rule-guard', 'WebFetch'),
+  'plan-item-open': check('form', 'rule-guard', 'mcp__hearthbot__post_message'),
+  receipt: check('form', 'rule-guard', 'mcp__hearthbot__post_message'),
+  'propose-skills': check('safety', 'rule-guard', 'propose_skills'),
+  'opens-window': check('safety', 'rule-guard', 'Bash'),
+  'archivist-files': check('safety', 'rule-guard', 'Bash', 'Write', 'Edit'),
+  'dupe-check': check('form', 'rule-guard', 'Bash', 'PowerShell'),
+  pregate: check('safety', 'rule-guard', ...PREGATE_TOOL_NAMES),
+  'build-check': check('safety', 'rule-guard', ...PREGATE_TOOL_NAMES),
+  'owner-correction': check('safety', 'rule-guard', 'mcp__hearthbot__post_message'),
+  'blender-busy': check('safety', 'rule-guard', 'Bash', 'PowerShell'),
+  'blender-runner': check('safety', 'rule-guard', 'Bash', 'PowerShell'),
+  'find-hang': check('safety', 'rule-guard', 'Bash', 'PowerShell'),
+  'guard-mirror': check('safety', 'rule-guard', 'Write', 'Edit'),
+  'long-timeout': check('form', 'rule-guard', 'Bash', 'PowerShell'),
+  grill: check('form', 'rule-guard', 'Write', 'mcp__github__create_pull_request'),
+  'settled-read': check('form', 'rule-guard', 'mcp__hearthbot__request_decision'),
 }
+const kindOf = (id) => GUARD_CHECKS[id]?.kind
 export const DECIDE_IDS = ['buy', 'layout', 'assign-owner', 'commit', 'reply-cap', 'reply', 'artifact', 'browser', 'webfetch']
 const GUARD_CAP = 2
 const guardLogFile = (session) => join(tmpdir(), `claude-setup-guardlog-${String(session).replace(/\W/g, '')}.jsonl`)
 export const readGuardLog = (session) => read(guardLogFile(session)).split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
 async function logGuard(session, id, outcome) {
-  const entry = { at: new Date().toISOString(), session: String(session), id, kind: GUARD_CHECKS[id], outcome }
+  const entry = { at: new Date().toISOString(), session: String(session), id, kind: kindOf(id), outcome }
   try { appendFileSync(guardLogFile(session), `${JSON.stringify(entry)}\n`) } catch { /* a log must never stop a call */ }
   try { (await import(new URL('./card-render.mjs', import.meta.url))).logDecision(entry) } catch { /* same */ }
 }
@@ -1863,13 +1891,13 @@ export async function runChecks(steps, { session } = {}) {
     let text
     try { text = await fn() } catch (e) {
       // #885: a check that crashes. A form check is skipped, so a bug in a style rule never stops work; any other (safety, or an id missing from GUARD_CHECKS) fails closed.
-      if (GUARD_CHECKS[id] === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
+      if (kindOf(id) === 'form') { if (session) await logGuard(session, id, 'crash-pass'); continue }
       if (session) await logGuard(session, id, 'crash-block')
       return `rule-guard: the safety check \`${id}\` crashed (${String(e?.message ?? e).slice(0, 160)}), so the call is blocked: a safety check fails closed. Retry once; if it keeps failing, tell yskills (the guard has a bug), do not work around it.`
     }
     if (!text) continue
     if (!session) return text
-    if (GUARD_CHECKS[id] === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
+    if (kindOf(id) === 'form' && readGuardLog(session).filter((l) => l.id === id && l.outcome === 'block').length >= GUARD_CAP) { await logGuard(session, id, 'cap'); continue }
     await logGuard(session, id, 'block')
     return text
   }
@@ -1991,7 +2019,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['grill', grill],
           ['settled-read', () => settledUnread(tool, tool === 'mcp__hearthbot__request_decision' ? transcript() : '')],
         ]
-        const safetySteps = allSteps.filter(([id]) => GUARD_CHECKS[id] !== 'form'), formSteps = allSteps.filter(([id]) => GUARD_CHECKS[id] === 'form')
+        const safetySteps = allSteps.filter(([id]) => kindOf(id) !== 'form'), formSteps = allSteps.filter(([id]) => kindOf(id) === 'form')
         const block = await runChecks(doSafety && doForm ? allSteps : doSafety ? safetySteps : formSteps, { session })
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }

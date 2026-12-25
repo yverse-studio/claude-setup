@@ -2263,10 +2263,10 @@ test('rule-guard: the late role card is for the thread, and only a hook row show
 // #729 (c): every refusing check of the pre hook has an id and a kind; each refusal writes one log line; a FORM check that refused twice in a session passes the third time (logged `cap`), a SAFETY check never does.
 test('rule guard: refusing checks have an id and a kind, log one line per refusal, and a form check passes its third hit', async () => {
   const { GUARD_CHECKS, runChecks, readGuardLog } = await import('../global/rule-guard.mjs')
-  assert.deepEqual(GUARD_CHECKS, {
+  assert.deepEqual(Object.fromEntries(Object.entries(GUARD_CHECKS).map(([id, c]) => [id, c.kind])), {
     lock: 'safety', neverpush: 'safety', 'hands-off': 'safety', gate: 'safety', buy: 'safety', layout: 'safety', 'assign-owner': 'safety', commit: 'safety', 'reply-cap': 'safety', reply: 'safety', artifact: 'safety', browser: 'safety', webfetch: 'safety',
     'plan-item-open': 'form', receipt: 'form', 'propose-skills': 'safety', 'opens-window': 'safety', 'archivist-files': 'safety',
-    'dupe-check': 'form', pregate: 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
+    'dupe-check': 'form', pregate: 'safety', 'build-check': 'safety', 'blender-busy': 'safety', 'blender-runner': 'safety', grill: 'form', 'owner-correction': 'safety',
     'settled-read': 'form', 'find-hang': 'safety', 'guard-mirror': 'safety', 'long-timeout': 'form',
   }, 'the whole table: a flipped kind is a test failure')
   const session = `cap-test-${process.pid}-${Date.now()}`
@@ -2275,13 +2275,13 @@ test('rule guard: refusing checks have an id and a kind, log one line per refusa
   assert.equal(await runChecks(form, { session }), 'add a plan')
   assert.equal(await runChecks(form, { session }), null, 'the third hit of the same form check passes')
   assert.equal(await runChecks(form, { session: `${session}-other` }), 'add a plan', 'the count is per session')
-  const safetyIds = Object.keys(GUARD_CHECKS).filter((id) => GUARD_CHECKS[id] === 'safety')
+  const safetyIds = Object.keys(GUARD_CHECKS).filter((id) => GUARD_CHECKS[id].kind === 'safety')
   for (const id of safetyIds) for (let i = 0; i < 5; i++) assert.equal(await runChecks([[id, () => `refused ${id}`]], { session }), `refused ${id}`, `${id}: safety refusal ${i + 1} is never capped`)
   const log = readGuardLog(session)
   assert.deepEqual(log.filter((l) => l.id === 'grill').map((l) => l.outcome), ['block', 'block', 'cap'])
   for (const id of safetyIds) assert.equal(log.filter((l) => l.id === id && l.outcome === 'block').length, 5, `${id} logged five blocks`)
   assert.ok(log.every((l) => l.id && l.kind && l.outcome && l.at), 'each line has id, kind, outcome and time')
-  assert.equal(log.some((l) => GUARD_CHECKS[l.id] === 'safety' && l.outcome === 'cap'), false, 'a safety check is never capped')
+  assert.equal(log.some((l) => GUARD_CHECKS[l.id].kind === 'safety' && l.outcome === 'cap'), false, 'a safety check is never capped')
   assert.equal(await runChecks([['dupe-check', () => null], ['grill', () => 'second']], { session: `${session}-two` }), 'second', 'a check that passes writes nothing and the chain goes on')
 })
 test('rule guard: decide has one id per rule, the hook runs every id and the log names it (#878)', async () => {
@@ -2303,7 +2303,7 @@ test('rule guard: decide has one id per rule, the hook runs every id and the log
     assert.deepEqual(Object.keys(cases).sort(), [...DECIDE_IDS].sort(), 'one input per id the hook runs')
     for (const [id, [tool, input, env]] of Object.entries(cases)) {
       assert.equal(decideRule(tool, input, env ?? {})?.[0], id, id)
-      assert.equal(GUARD_CHECKS[id], 'safety', `${id} is a safety check`)
+      assert.equal(GUARD_CHECKS[id].kind, 'safety', `${id} is a safety check`)
     }
     assert.equal(decide('Bash', { command: 'git status' }), null)
     assert.equal(GUARD_CHECKS.decide, undefined, 'the grab-bag id is gone')
