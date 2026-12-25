@@ -147,7 +147,7 @@ have no half points and stay at 5/5.
    one. Nobody waits for yskills' OK: the check strip is posted to him, the
    pick is the go, his veto stops it at once and is final.
 8. **Under 4.5** the hard round counter below applies (3 rounds, a Fable director for 3, then a card); a
-   round after a PASS (also a new head after main moved) is numbered in the same counter but needs no director or card.
+   round after a PASS is numbered in the same counter but needs no director or card.
 
 The verdict names: round, rubric rows with numbers, hard checks, score (and the median runs, if
 any), PASS or not, regressions, the picked version and why.
