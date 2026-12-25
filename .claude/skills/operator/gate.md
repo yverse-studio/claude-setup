@@ -138,7 +138,7 @@ have no half points and stay at 5/5.
    fresh judge scores the same sheet two more times and the median counts. Never judged by the
    version's author.
 5. **PASS = at least 4.5/5 and every hard check green.**
-6. **After a PASS: at most 2 more fix rounds** to reach 5/5; 5/5 ends them at once. A fix
+6. **After a PASS: at most 2 more fix rounds** to reach 5/5; 5/5 ends them at once. A re-gate that only merged main in is none (hook). A fix
    round that drops any rubric row against the PASS version is flagged in the verdict as a
    regression (row, old, new); it can still win only on a higher total with every hard check
    green.
@@ -146,8 +146,8 @@ have no half points and stay at 5/5.
    the eligible version with the highest score goes on (render, bake, merge); on a tie the newer
    one. Nobody waits for yskills' OK: the check strip is posted to him, the
    pick is the go, his veto stops it at once and is final.
-8. **Under 4.5** the hard round counter below applies (3 rounds, a Fable director for 3, then a card); a
-   round after a PASS is numbered in the same counter but needs no director or card.
+8. **Under 4.5** the hard round counter below applies (3 fails in a row, a Fable director for 3, then a card; a PASS restarts it);
+   a round after a PASS needs none.
 
 The verdict names: round, rubric rows with numbers, hard checks, score (and the median runs, if
 any), PASS or not, regressions, the picked version and why.

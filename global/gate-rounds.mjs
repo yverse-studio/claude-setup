@@ -140,26 +140,60 @@ export function parseHeadline(text) {
   return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /\b(important|risky|wichtig)\b/i.test(line) }
 }
 const lastPass = (l) => !!l.rounds.at(-1)?.pass
+export const POLISH_ROUNDS = 2 // after a PASS at most 2 more fix rounds toward 5/5 (gate.md, Scored gates 6)
+// Failed rounds in a row at the end of the ledger: the director and card walls count these, not the absolute round number (a pass starts the count over).
+const trailingFails = (l, before = Infinity) => { let n = 0; for (const r of [...l.rounds].filter((x) => x.n < before).reverse()) { if (r.pass) break; n++ } return n }
+// Fix rounds used after the first pass of the passing run that ends the ledger; a re-gate the code proved to differ only by main moving in is not one.
+const fixRoundsAfterPass = (l) => { const run = []; for (const r of [...l.rounds].reverse()) { if (!r.pass) break; run.unshift(r) } return run.slice(1).filter((r) => !r.mergeOnly).length }
 
-// null = the round may happen; else the reason. A round right after a passing round needs no director or card (a mergeable
-// version exists; gate.md, Rounds 8), also a re-gate of a new head after main moved; a round after a fall-back below the
-// threshold is a normal round again. The 2 fix rounds toward 5/5 are Scored gates item 6 (pick and go), not this counter.
-export function roundProblem(l, round) {
+// ---- a re-gate after main moved in: the own changes of the PR at the new head equal its own changes at the passed head. The code reads both
+// from GitHub (compare of the base branch to each head, three dots = changes since the common ancestor); what the author or the reviewer says counts for nothing.
+// Hunk positions are dropped, every changed line and its context must match. Anything it cannot read (no gh, no patch text, 300+ files) is "not established".
+const SHA = '[0-9a-f]{7,40}'
+const shaLine = (t, label) => String(t).replace(/\x60/g, '').match(new RegExp(`^[\\s*_#>-]*${label}\\W*(${SHA})\\b`, 'im'))?.[1]?.toLowerCase() ?? null
+export const judgedHead = (t) => shaLine(t, '(?:judged\\s+head|head\\s+judged)')
+export const passedHead = (t) => shaLine(t, 'passed\\s+head') // only used when the ledger holds no head of the passed round (rounds counted before heads were recorded)
+export function patchSig(cmp) {
+  const files = cmp?.files
+  if (!Array.isArray(files) || !files.length || files.length >= 300) return null
+  if (files.some((f) => (f.changes ?? 0) > 0 && typeof f.patch !== 'string')) return null
+  return JSON.stringify(files.map((f) => [f.filename, f.status, f.previous_filename ?? '', String(f.patch ?? '').replace(/^@@[^\n]*$/gm, '@@')]).sort())
+}
+export function mergeOnly(oldCmp, newCmp) { const a = patchSig(oldCmp); return a !== null && a === patchSig(newCmp) }
+export function mergeOnlyProof(asset, oldSha, newSha, env = process.env) {
+  const m = String(asset).match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
+  if (!m || !oldSha || !newSha || oldSha === newSha) return false
+  const gh = (...a) => JSON.parse(execFileSync(env.CLAUDE_SETUP_GH || 'gh', ['api', ...a], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
+  try {
+    const baseRef = gh(`repos/${m[1]}/pulls/${m[2]}`).base?.ref
+    if (!baseRef) return false
+    return mergeOnly(gh(`repos/${m[1]}/compare/${baseRef}...${oldSha}`), gh(`repos/${m[1]}/compare/${baseRef}...${newSha}`))
+  } catch { return false }
+}
+
+// null = the round may happen; else the reason. After a PASS a round needs no director or card (a mergeable version exists; gate.md,
+// Rounds 8) but is one of the 2 fix rounds of Scored gates 6, unless ctx.mergeOnly() proves it only merged main. Under the threshold
+// the walls count failed rounds in a row (3 free, then a Fable director, after 6 a card); a pass starts that count over.
+export function roundProblem(l, round, ctx = {}) {
   const last = lastRound(l)
   if (!Number.isInteger(round) || round < 1) return `round "${round}" is not a number`
   if (round > last + 1) return `round ${round} skips ahead: ${l.asset} stands at round ${last} in its ledger. Rounds count up by one per asset and never start over, a fresh thread goes on from the ledger (gate.md, Rounds).`
   if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
-  if (lastPass(l)) return null
-  if (round <= FREE_ROUNDS) return null
-  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
-  if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
+  if (lastPass(l)) {
+    if (fixRoundsAfterPass(l) < POLISH_ROUNDS || ctx.mergeOnly?.()) return null
+    return `round ${round} of ${l.asset} would be a third fix round after a pass: at most ${POLISH_ROUNDS} fix rounds follow a PASS, then the best passed version goes on (gate.md, Scored gates 6 and 7). A re-gate that only merged main in is no fix round: its report names "Judged head <sha>", and the hook then compares the PR's own changes at that head and at the passed head on GitHub (a passed round counted before heads were recorded needs a "Passed head <sha>" line too); if they are the same lines it is let through.`
+  }
+  const fails = trailingFails(l, round) // the rounds before this one: a verdict posted again for a round already in the ledger does not count itself
+  if (fails < FREE_ROUNDS) return null
+  if (fails < DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: the last ${fails} rounds in a row failed (${FREE_ROUNDS} are free). Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
+  if (fails >= DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: the last ${fails} rounds in a row failed. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
 
-export function recordRound(l, { round, score, important }, at = new Date().toISOString()) {
+export function recordRound(l, { round, score, important, headSha = null, mergeOnly: mo = false }, at = new Date().toISOString()) {
   const imp = l.important || !!important
   const pass = score !== null && (score >= 5 || score >= threshold(imp))
-  const rounds = [...l.rounds.filter((r) => r.n !== round), { n: round, score, pass, at }]
+  const rounds = [...l.rounds.filter((r) => r.n !== round), { n: round, score, pass, at, ...(headSha ? { head: headSha } : {}), ...(mo ? { mergeOnly: true } : {}) }]
   return { ...l, important: imp, rounds, passed: rounds.some((r) => r.pass) }
 }
 
@@ -196,7 +230,7 @@ export function gateBrief(brief, { model = null, dir = ledgerDir() } = {}) {
       const l = readLedger(dir, asset)
       const why = l.rounds.length ? roundProblem(l, round) : round > 1 ? `${asset} has no ledger: import its history first with "gate-rounds.mjs init ${asset} --round ${round - 1}"` : null
       // The Fable Designer or Reviewer thread (the setup kit has no Designer) that becomes the director is the one start allowed to name a directed round before the director exists; a Fable Planner is not.
-      const directorStart = /fable/i.test(model ?? '') && /^[ \t>-]*Role:[ \t]*(Designer|Reviewer)\b/im.test(String(brief).replace(/[*_`]/g, '')) && round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && round === lastRound(l) + 1 && !l.director && !lastPass(l)
+      const directorStart = /fable/i.test(model ?? '') && /^[ \t>-]*Role:[ \t]*(Designer|Reviewer)\b/im.test(String(brief).replace(/[*_`]/g, '')) && trailingFails(l) >= FREE_ROUNDS && trailingFails(l) < DIRECTED_ROUNDS && round === lastRound(l) + 1 && !l.director && !lastPass(l)
       if (why && !directorStart) out.push(why)
     }
   }
@@ -250,11 +284,15 @@ function verdictProblem(dir, asset, head, dry, body = '', env = process.env) {
   if (head.score > 5) return `gate round counter: a score is out of 5, "${head.text}" is not a verdict`
   if (head.text && head.score < 5 && head.score >= threshold(l.important || head.important) && !/^\d[.,]\d\d$/.test(head.text)) return `gate round counter: a pass below 5 is written as the exact mean with two decimals, never rounded (4.46 is a fail, 4.50 a pass); "${head.text}" is refused (gate.md, Scored gates).`
   const round = head.round ?? lastRound(l) + 1
-  const bad = roundProblem(l, round)
+  const headSha = judgedHead(body)
+  const passed = lastPass(l) ? l.rounds.at(-1) : null
+  let proof // read from GitHub once, and only when the cap of fix rounds after a pass is reached or the round is recorded after a pass
+  const merged = () => (proof ??= { v: !!headSha && !!passed && mergeOnlyProof(asset, passed.head ?? passedHead(body), headSha, env) }).v
+  const bad = roundProblem(l, round, { mergeOnly: merged })
   if (bad) return `gate round counter: ${bad}`
   const same = l.rounds.find((r) => r.n === round)
   if (same && same.score !== head.score) return `gate round counter: round ${round} of ${asset} is already in the ledger with score ${same.score ?? 'none'}; a round is scored once (gate.md, Rounds). The next verdict is round ${round + 1}.`
-  const next = recordRound(l, { ...head, round })
+  const next = recordRound(l, { ...head, round, headSha, mergeOnly: same ? !!same.mergeOnly : !!passed && !!headSha && merged() })
   if (next.rounds.find((r) => r.n === round)?.pass) { const why = rowsProblem(body, env); if (why) return why }
   if (!dry) writeLedger(dir, next)
   return null

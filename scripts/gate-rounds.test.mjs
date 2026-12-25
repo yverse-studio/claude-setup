@@ -47,11 +47,11 @@ const ASSET = 'yverse-studio/vacation-game#13'
 
 // One session: a temp ledger dir, a transcript with the session's model, and the real hook as a child process.
 let sessions = 0
-function session(model = 'sonnet-test', extra = [], role = 'Tester') {
+function session(model = 'sonnet-test', extra = [], role = 'Tester', envExtra = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gate-'))
   const transcript = join(dir, 't.jsonl')
   mkdirSync(join(dir, 'pf'))
-  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000', ...envExtra } // an empty project-files dir first: the container's real OWNER-REGRESSIONS.md must not reach the tests
   const lines = [{ type: 'assistant', message: { model, content: [] } }, ...extra]
   writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n'))
   const id = `gatetest${process.pid}x${++sessions}`
@@ -247,25 +247,70 @@ test('only a real verdict line counts: German headline counts, talk about the ga
   assert.equal(s.hook('mcp__github__add_reply_to_pull_request_comment', { ...PR, body: 'Gate 3/5 (L, round 3)' }).status, 2, 'replies count too, and 3 skips ahead')
 })
 
-test('a pass is not sticky: a fall back under the threshold blocks the merge and the free rounds', () => {
+test('a pass is not sticky: a fall back under the threshold blocks the merge, and three failed rounds in a row need the director', () => {
   const s = session(); s.gate(1, '4.60'); s.gate(2, '2.0')
   assert.equal(s.hook('mcp__github__merge_pull_request', MERGE).status, 2)
-  s.gate(3, '2.0')
-  assert.match(s.gate(4, '4.60').stderr, /Fable director/)
+  s.gate(3, '2.0'); s.gate(4, '2.0')
+  assert.match(s.gate(5, '4.60').stderr, /Fable director: the last 3 rounds in a row failed/)
 })
 
-test('a round right after a pass needs no director, however many passes came before (vacation-game#152: fail, pass, pass, pass, then round 5 on a new head)', () => {
-  const s = session(); s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70')
-  assert.equal(s.gate(5, '4.70').status, 0, 'a re-gate of a new head after a pass is not a fifth failed attempt')
-  const t = session(); t.gate(1, '4.60'); t.gate(2, '4.70'); t.gate(3, '4.80')
-  assert.equal(t.gate(4, '4.90').status, 0, 'gate.md Rounds 8: a round after a PASS needs no director or card')
+// vacation-game#152: round 1 fail, rounds 2 to 4 pass, main moved, round 5 on a new head. A gh stub serves the compare payloads by sha.
+function ghStub(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'))
+  for (const [sha, payload] of Object.entries(files)) writeFileSync(join(dir, `${sha}.json`), JSON.stringify(payload))
+  const bin = join(dir, 'gh')
+  writeFileSync(bin, `#!${process.execPath}\nconst a = process.argv.slice(2).join(' '); const fs = require('node:fs')\nconst m = a.match(/compare\\/[^ ]*\\.\\.\\.(\\w+)/)\nif (/pulls\\/13/.test(a)) console.log(JSON.stringify({ base: { ref: 'main' } }))\nelse if (m && fs.existsSync(${JSON.stringify(dir)} + '/' + m[1] + '.json')) process.stdout.write(fs.readFileSync(${JSON.stringify(dir)} + '/' + m[1] + '.json'))\nelse process.exit(1)\n`, { mode: 0o755 })
+  return bin
+}
+const cmp = (patch, name = 'src/a.ts') => ({ files: [{ filename: name, status: 'modified', changes: 2, patch }] })
+const sameOwn = (hunkAt) => cmp(`@@ -${hunkAt},3 +${hunkAt},4 @@ fn\n a\n+b\n c`)
+
+test('a re-gate that only merged main in is no fix round, a re-gate that changed the PR is (vacation-game#152)', () => {
+  const gh = ghStub({ aaa1111: sameOwn(10), bbb2222: sameOwn(42), ccc3333: cmp('@@ -10,3 +10,4 @@ fn\n a\n+B\n c') })
+  const play = (head, tail = '') => {
+    const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: gh })
+    s.gate(1, '3.0'); s.gate(2, '4.80', '\nJudged head aaa1111'); s.gate(3, '4.70'); s.gate(4, '4.70', '\nJudged head aaa1111')
+    return s.hook('mcp__github__add_issue_comment', { ...PR, body: `Gate 4.70/5 (S, round 5)\nJudged head ${head}${tail}` })
+  }
+  assert.equal(play('bbb2222').status, 0, 'same own lines at another position: only main moved')
+  assert.match(play('ccc3333').stderr, /third fix round after a pass/, 'a changed line is a fix round')
+  assert.match(play('ddd4444').stderr, /third fix round after a pass/, 'a head the code cannot read is a fix round')
+  const noHead = session(); noHead.gate(1, '3.0'); noHead.gate(2, '4.80'); noHead.gate(3, '4.70'); noHead.gate(4, '4.70')
+  assert.match(noHead.gate(5, '4.70').stderr, /third fix round after a pass/, 'no sha, nothing to prove')
 })
 
-test('three rounds without a pass still need the director, also when a pass came and fell back', () => {
+test('a merge-only round is not counted against the 2 fix rounds, the next real fix still is', () => {
+  const gh = ghStub({ aaa1111: sameOwn(10), bbb2222: sameOwn(42), ccc3333: cmp('@@ -10,3 +10,4 @@ fn\n a\n+B\n c'), ddd4444: cmp('@@ -10,3 +10,4 @@ fn\n a\n+C\n c') })
+  const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: gh })
+  const post = (n, sha) => s.hook('mcp__github__add_issue_comment', { ...PR, body: `Gate 4.70/5 (S, round ${n})\nJudged head ${sha}` })
+  assert.equal(post(1, 'aaa1111').status, 0)
+  assert.equal(post(2, 'bbb2222').status, 0, 'merge only')
+  assert.equal(post(3, 'ccc3333').status, 0, 'fix round 1')
+  assert.equal(post(4, 'ddd4444').status, 0, 'fix round 2')
+  assert.match(post(5, 'ccc3333').stderr, /third fix round/)
+  assert.deepEqual(readLedger(join(s.dir, 'gate'), ASSET).rounds.map((r) => !!r.mergeOnly), [false, true, false, false])
+})
+
+test('a passed round counted before heads were recorded needs its Passed head line', () => {
+  const gh = ghStub({ aaa1111: sameOwn(10), bbb2222: sameOwn(42) })
+  const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: gh })
+  s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70')
+  const post = (extra) => s.hook('mcp__github__add_issue_comment', { ...PR, body: `Gate 4.70/5 (S, round 5)\nJudged head bbb2222${extra}` })
+  assert.match(post('').stderr, /third fix round/)
+  assert.equal(post('\nPassed head aaa1111').status, 0)
+})
+
+test('the director and card walls count failed rounds since the last pass, not the round number', () => {
+  const led = { asset: ASSET, rounds: [1, 2, 3, 4, 5, 6].map((n) => ({ n, score: 4.6, pass: true, at: 'x' })).concat({ n: 7, score: 2, pass: false, at: 'x' }), director: null, card: null }
+  assert.equal(roundProblem(led, 8), null, 'one fail after six passes is not seven failed rounds')
+  assert.match(roundProblem({ ...led, rounds: [...led.rounds, { n: 8, score: 2, pass: false }, { n: 9, score: 2, pass: false }] }, 10), /Fable director: the last 3 rounds/)
+  const t = session(); t.gate(1, '4.60'); for (const n of [2, 3, 4]) t.gate(n, '2.0')
+  assert.match(t.gate(5, '4.60').stderr, /Fable director: the last 3 rounds in a row failed/)
+})
+
+test('three rounds without a pass still need the director, the seventh a card (unchanged)', () => {
   const s = session(); s.gate(1, '3.0'); s.gate(2, '3.0'); s.gate(3, '3.0')
   assert.match(s.gate(4, '4.60').stderr, /Fable director/)
-  const q = session(); q.gate(1, '4.60'); q.gate(2, '3.0'); q.gate(3, '3.0')
-  assert.match(q.gate(4, '4.60').stderr, /Fable director/)
 })
 
 test('a post that another guard refuses is not counted', () => {
