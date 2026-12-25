@@ -149,7 +149,8 @@ const fixRoundsAfterPass = (l) => { const i = l.rounds.findIndex((r) => r.pass);
 // ---- merge-only re-gate: the added and removed lines of the PR at the new head equal those at the passed head, read from GitHub (compare of
 // the base branch to each head), never from a claim. A file without patch text carries its blob sha; unreadable (no gh, 300+ files) = not established.
 const SHA = '[0-9a-f]{7,40}'
-export const judgedHead = (t) => String(t).replace(/\x60/g, '').match(new RegExp(`^[\\s*_#>-]*(?:judged\\s+head|head\\s+judged)\\W*(${SHA})\\b`, 'im'))?.[1]?.toLowerCase() ?? null
+// A "Judged head <sha>" line, else the headline's own "- head <sha>" (the format of gate.md Rounds).
+export const judgedHead = (t) => { const x = String(t).replace(/\x60/g, ''); return (x.match(new RegExp(`^[\\s*_#>-]*(?:judged\\s+head|head\\s+judged)\\W*(${SHA})\\b`, 'im')) ?? leadLine(x).match(new RegExp(`\\bhead\\W+(${SHA})\\b`, 'i')))?.[1]?.toLowerCase() ?? null }
 export function patchSig(cmp) {
   const files = cmp?.files
   if (!Array.isArray(files) || !files.length || files.length >= 300) return null
@@ -170,14 +171,16 @@ export function prInfo(asset, env = process.env) {
   try { const p = ghApi(env, `repos/${m[1]}/pulls/${m[2]}`); return p.base?.ref && p.head?.sha ? { base: p.base.ref, head: String(p.head.sha).toLowerCase() } : null } catch { return null }
 }
 // The head a passed round judged, from its own comment on the PR (older ledgers hold none).
-export function passedHeadOf(asset, round, env = process.env) {
+// Only a comment of the account this gh posts with, whose headline has the passed round and its score, counts.
+export function passedHeadOf(asset, passed, env = process.env) {
   const m = prRef(asset)
   if (!m) return null
   try {
+    const me = ghApi(env, 'user').login
     for (let page = 1; page <= 10; page++) {
       const cs = ghApi(env, `repos/${m[1]}/issues/${m[2]}/comments?per_page=100&page=${page}`)
       if (!cs.length) break
-      const hit = cs.filter((c) => parseHeadline(c.body ?? '')?.round === round && judgedHead(c.body ?? '')).at(-1)
+      const hit = cs.filter((c) => { const h = me && c.user?.login === me ? parseHeadline(c.body ?? '') : null; return h?.round === passed.n && h.score === passed.score && judgedHead(c.body ?? '') }).at(-1)
       if (hit) return judgedHead(hit.body)
     }
   } catch { /* not established */ }
@@ -308,7 +311,7 @@ function verdictProblem(dir, asset, head, dry, body = '', env = process.env) {
   const realHead = info?.head.startsWith(headSha ?? '-') ? info.head : null
   const passed = lastPass(l) ? l.rounds.at(-1) : null
   let proof // read from GitHub once, and only when it is needed
-  const merged = () => (proof ??= { v: !!realHead && !!passed && mergeOnlyProof(asset, passed.head ?? passedHeadOf(asset, passed.n, env), headSha, info, env) }).v
+  const merged = () => (proof ??= { v: !!realHead && !!passed && mergeOnlyProof(asset, passed.head ?? passedHeadOf(asset, passed, env), headSha, info, env) }).v
   const bad = roundProblem(l, round, { mergeOnly: merged })
   if (bad) return `gate round counter: ${bad}`
   const same = l.rounds.find((r) => r.n === round)

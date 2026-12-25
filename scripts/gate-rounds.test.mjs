@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
-import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, mergeOnlyProof, prInfo, patchSig, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
+import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, mergeOnlyProof, passedHeadOf, prInfo, patchSig, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 
@@ -278,6 +278,7 @@ test('live GitHub: #152 c613b77 to its head is merge only, #209 is not (read onl
   console.log('#152 real head', info.head, 'base', info.base)
   const r = mergeOnlyProof(a152, 'c613b77', info.head.slice(0, 7), info)
   console.log('#152 c613b77 ->', info.head.slice(0, 7), 'merge only:', r)
+  console.log('#152 passed head of round 4 from its comment (only for the account gh posts with):', passedHeadOf(a152, { n: 4, score: 4.7 }))
   const i209 = prInfo('yverse-studio/vacation-game#209')
   console.log('#209 54c64a6 ->', i209?.head.slice(0, 7), 'merge only:', mergeOnlyProof('yverse-studio/vacation-game#209', '54c64a6', i209?.head.slice(0, 7) ?? 'x', i209))
 })
@@ -292,7 +293,8 @@ function ghStub({ head, compare = {}, ahead = {}, comments = [] }) {
 const d = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(dir, 'data.json'))}, 'utf8')); const a = process.argv.slice(2).join(' ')
 const out = (x) => process.stdout.write(JSON.stringify(x))
 let m
-if (/pulls\\/13/.test(a)) out({ base: { ref: 'main' }, head: { sha: d.head } })
+if (/^api user$/.test(a)) out({ login: 'yskills' })
+else if (/pulls\\/13/.test(a)) out({ base: { ref: 'main' }, head: { sha: d.head } })
 else if (/issues\\/13\\/comments/.test(a)) out(/page=1/.test(a) ? d.comments : [])
 else if ((m = a.match(/compare\\/(\\w+)\\.\\.\\.(\\w+)/))) { if (m[1] === 'main') (d.compare[m[2]] ? out(d.compare[m[2]]) : process.exit(1)); else out({ status: d.ahead[m[1] + '...' + m[2]] ?? 'diverged' }) }
 else process.exit(1)
@@ -309,7 +311,7 @@ test('a re-gate that only moved main in is no fix round, anything else is (stub 
     return s.hook('mcp__github__add_issue_comment', { ...PR, body: body5 })
   }
   const base = { head: FULL('bbb2222'), compare: { [FULL('aaa1111')]: own('x'), [FULL('bbb2222')]: own('x', 'moved') }, ahead: { [`${FULL('aaa1111')}...${FULL('bbb2222')}`]: 'ahead' },
-    comments: [{ body: `Gate 4.70/5 (S, round 4)\nJudged head ${FULL('aaa1111')}` }] }
+    comments: [{ user: { login: 'yskills' }, body: `Gate 4.70/5 (S, round 4)\nJudged head ${FULL('aaa1111')}` }] }
   const post = 'Gate 4.70/5 (S, round 5)\nJudged head bbb2222'
   assert.equal(play(base, post).status, 0, 'same own lines, context differs, the passed head from its own comment is inside the new head')
   assert.match(play({ ...base, compare: { ...base.compare, [FULL('bbb2222')]: own('y') } }, post).stderr, /third fix round after a pass/, 'a changed line')
@@ -317,6 +319,22 @@ test('a re-gate that only moved main in is no fix round, anything else is (stub 
   assert.match(play({ ...base, head: FULL('ccc3333') }, post).stderr, /third fix round after a pass/, 'the judged head is not the real head of the PR')
   assert.match(play({ ...base, comments: [] }, post).stderr, /third fix round after a pass/, 'no comment names the passed head')
   assert.match(play(base, 'Gate 4.70/5 (S, round 5)').stderr, /third fix round after a pass/, 'no Judged head line')
+})
+
+test('#152 end to end on its real comments: the passed head sits only in the headline of round 4, round 5 at 3f901b2 passes the counter', () => {
+  const head = '3f901b20292fbe1aa38d74c5d6e02e015c9a1e7d'
+  const comments = fx('pr152-comments.json')
+  const base = { head, compare: { c613b77: fx('pr152-old.json'), [head]: fx('pr152-new.json') }, ahead: { [`c613b77...${head}`]: 'ahead' }, comments }
+  const play = (stub) => {
+    const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: ghStub(stub) })
+    s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70') // #152 as the ledger has it: no heads
+    return s.hook('mcp__github__add_issue_comment', { ...PR, body: 'Gate 4.70/5 (M, laptop gate, round 5, short) - head 3f901b2\nShort round after a main merge.' })
+  }
+  assert.equal(play(base).status, 0, 'headline head, same account, same round and score, ancestor, same own lines')
+  const other = comments.map((c) => ({ ...c, user: { login: 'someone-else' } }))
+  assert.match(play({ ...base, comments: other }).stderr, /third fix round/, 'a comment of another account does not name the passed head')
+  const wrong = comments.map((c) => ({ ...c, body: c.body.replace('Gate 4.70/5 (M, laptop gate, round 4', 'Gate 4.60/5 (M, laptop gate, round 4') }))
+  assert.match(play({ ...base, comments: wrong }).stderr, /third fix round/, 'a score that is not the passed round score')
 })
 
 test('a merge-only round is not counted against the 2 fix rounds, the next real fix still is, and a head is recorded only when it is the real one', () => {
