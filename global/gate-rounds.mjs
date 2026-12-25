@@ -6,7 +6,7 @@
 // Fail closed: a gate-shaped call whose check throws is refused, no answer from GitHub is no merge. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
 import * as rules from './rule-guard.mjs' // a namespace, so an older rule-guard without a name still loads and the CLI refuses with a reason
@@ -67,13 +67,14 @@ const HEADLINE_FIRST = 'headline first: "Gate <score>/5 (<size>)" is the first l
 export const GATE_ROLE = /^(tester|reviewer|security|legal|playtester|hook checker|critic|story editor|evaluator)$/i // rule-guard's GATE_ROLES (a test keeps them equal); the exact Roster name, never a prefix
 export const REVIEWER = /^(code-reviewer|evaluator|security-reviewer|typescript-reviewer|vue-reviewer|database-reviewer|legal-reviewer|red-team)$/ // the agents that post their own verdict; design-critic has no shell
 const HEADLINE = /^[\s*_#-]*Gate\s+(?:(\d(?:[.,]\d+)?)\s*\/\s*5|(fail(?:ed)?)|(pass(?:ed)?))\b(?:[^\n]*?\b(?:round|runde)\s+(\d+))?/i
+const IMPORTANT_MARK = /[[(),][\s*_`·–—-]*(?:important|risky|wichtig)[\s*_`.]*(?:[\]),:]|$)/i // a mark of its own, never a word in a sentence: "[important]", "(M), important", "[important: auth]"
 // A verdict opens the post (never a quoted older one); without a round it is the next one (round null), "Gate pass" without a number is a 5 with text null.
 export function parseHeadline(text) {
   const line = leadLine(text)
   const m = line.match(HEADLINE)
   if (!m) return null
   const score = m[1] !== undefined ? Number(m[1].replace(',', '.')) : m[3] ? 5 : null
-  return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: /[[(,]\s*(?:important|risky|wichtig)\s*[\]),]/i.test(line) }
+  return { round: m[4] === undefined ? null : Number(m[4]), score, text: m[1] ?? null, important: IMPORTANT_MARK.test(line) }
 }
 // "Gate 5/5 (M, round 1): **fail** on head b256474": a number that passes and a word that does not. "0 fail" in a test line is no such word.
 export const saysFail = (text) => /(?<!\b(?:0|no|without)\s+)\bfail(?:s|ed|ing|ures?)?\b|\bnot[\s_-]+pass(?:ed|ing)?\b|\bno[\s_-]+pass\b|\bnicht\s+bestanden\b|\bdurchgefallen\b/i.test(leadLine(text))
@@ -278,6 +279,19 @@ const asOf = (words) => {
   return !at.length ? null : at.length === 1 && words[at[0]] === '--as' && REVIEWER.test(type) ? type : ''
 }
 
+// ---- the grant (security review 2026-11-12, #1013). Only the hook knows which agent calls, only the counter knows what the shell passed on. So the hook leaves one
+// small file for each call it let through, named by session, verb, asset and --as type, and the counter takes it before it does anything else. A call in a spelling
+// that hides it from the hook, or that the hook reads otherwise than the shell, writes nothing. Found another such spelling? It is one more row in the test, no code.
+const GRANTED = /^(?:post|record|replan|card)$/, GRANT_SECONDS = 120 // merge and status read everything from GitHub
+const grantFile = ([verb, asset, ...rest], session, env) => rules.sessionFile('grant', `${session}_${createHash('sha256').update(JSON.stringify([verb, String(asset).toLowerCase(), asOf(rest)])).digest('hex').slice(0, 16)}`, env)
+export function issueGrant(argv, session, env = process.env) { if (session && GRANTED.test(argv[0])) writeFileSync(grantFile(argv, session, env), String(Date.now())) }
+function takeGrant(argv, env) {
+  if (!rules.sessionFile) return false
+  const f = grantFile(argv, env.CLAUDE_CODE_SESSION_ID, env), at = Number(read(f))
+  try { unlinkSync(f) } catch { return false } // of two calls at once only one removes it
+  return Math.abs(Date.now() - at) < GRANT_SECONDS * 1000
+}
+
 // ---- picture card: a hub, start screen, main menu or art/visual style is shown as pictures from current games before anything is built. The hook does not
 // guess whether a text means a NEW one: a text that names one at all carries a `Picture card:` line (the card link, or `none, because <reason>`).
 const THING = /\b(?:hubs?|start[\s_-]*(?:screens?|bildschirm\w*)|(?:title|titel)[\s_-]*(?:screens?|bildschirm\w*)|main[\s_-]*menus?|haupt[\s_-]*men(?:ü|ue|u)\w*|art[\s_-]*styles?|visual[\s_-]*styles?|(?:kunst|grafik|art)[\s_-]*stil\w*|visuell[\p{L}\d]*[\s_-]+stil\w*)(?![\p{L}\d])/iu
@@ -466,8 +480,8 @@ function ghProblem(s, ctx = {}) {
   return merge ? 'gate ledger: a merge goes through the counter (gate.md, Rounds): "' + CLI + ' merge <owner/repo#n> [--squash|--merge|--rebase] [--delete-branch]". It refuses a PR without a counted pass.' : null
 }
 
-// The session files the guards write in the temp dir: the role (who may judge) and the brief lock.
-const STAMP = /claude-setup-(role|spawnrole|badbrief|model|brief|artifacts)-/i // any letters: Windows opens the same file
+// The session files the guards write in the temp dir: the role (who may judge), the grant of a call and the brief lock.
+const STAMP = /claude-setup-(role|spawnrole|badbrief|model|brief|artifacts|grant)-/i // any letters: Windows opens the same file
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically: .., ./ and // collapse and backslashes read as slashes, so <dir>/x/../ledger.json is the ledger. A NAME= prefix stays.
@@ -483,7 +497,6 @@ const SED_SCRIPT = /^(?:\d+(?:,(?:\d+|\$))?p|s(.)(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)
 function readsOnly(s) {
   const c = base(s.a0).toLowerCase()
   if (s.redirs.some((r) => r !== '/dev/null') || s.args.some((a) => EXEC_ARG.test(a))) return false
-  if (s.sets.some((v) => /=[^]*node/i.test(v)) || (/^(?:printf|test)$/.test(c) && s.args.includes('-v'))) return false // GIT_EDITOR="node ..." git commit; -v runs a $( ) in the name it is given
   if (c === 'git') return GIT_SAFE.has(s.args[0])
   if (c === 'sed') { const plain = s.args.filter((a) => !a.startsWith('-') || a === '-'); return s.args.filter((a) => a.startsWith('-')).every((a) => SED_FLAGS.test(a)) && SED_SCRIPT.test(plain[0] ?? '') }
   if (c === 'less') return !s.args.some((a) => /^-[a-zA-Z]*[oO]/.test(a))
@@ -494,9 +507,10 @@ function readsOnly(s) {
 // in PowerShell, and it reads curly quotes as quotes).
 const QUOTED = '"[^"$`\\\\‘’‚‛“”„]*"|\'[^\'"$`\\\\‘’‚‛“”„]*\'', WORD = `${QUOTED}|[\\w+=:./~-][\\w+=:./~#-]*`
 const PLAIN_CALL = new RegExp(`^node(?=[ \\t]+[^-\\s"']|[ \\t]+["'][^-])(?:[ \\t]+(?:${WORD}))+$`) // no flag before the path
+const plainWords = (cmd) => PLAIN_CALL.test(cmd.trim()) ? [...cmd.matchAll(new RegExp(WORD, 'g'))].slice(2).map(([w]) => w.replace(/^(["'])([^]*)\1$/, '$2')) : null // from the verb on, as the shell passes them
 // Who posts: Claude Code tells the hook which agent makes a call, so --as holds only for the agent it names. null = fine.
-function asProblem(verb, cmd, { agent, agentType }) {
-  const as = asOf([...cmd.matchAll(new RegExp(WORD, 'g'))].slice(2).map(([w]) => w.replace(/^(["'])([^]*)\1$/, '$2'))), posts = verb === 'post' || verb === 'record'
+function asProblem(verb, words, { agent, agentType }) {
+  const as = asOf(words), posts = verb === 'post' || verb === 'record'
   if (as === null) return posts && agent && REVIEWER.test(agentType ?? '') ? `gate ledger: a ${agentType} posts its own verdict: add "--as ${agentType}" (gate.md, Rounds).` : null
   if (!as || !posts) return `gate ledger: "--as <type>" stands once in a "post" or "record", with the type of the reviewer agent that calls: ${REVIEWER.source.slice(2, -2).split('|').join(', ')} (gate.md, Rounds).`
   if (!agent) return `gate ledger: --as is for the ${as} itself. The session that started it never posts for it: let the agent run this command, or ask the coordinator for a separate Reviewer thread (gate.md, Rounds).`
@@ -506,22 +520,6 @@ function asProblem(verb, cmd, { agent, agentType }) {
 // `node <script>` whose first non-flag argument is gate-rounds.mjs (in any letters: Windows opens the same file), with no flag that runs other code first.
 const isCounter = (a) => base(a).toLowerCase() === 'gate-rounds.mjs'
 const isCounterCall = (s) => s.a0 === 'node' && !s.args.some((a) => /^(-e|-p|--eval|--print|--import|-r|--require|--input-type|--loader|--experimental-loader)/.test(a)) && isCounter(s.args.find((a) => !a.startsWith('-')) ?? '')
-// #1013: the hook judges only what the shell will really run. The parser above cannot promise that (a PowerShell comment, a brace, a redirect before the verb), so
-// the command's own text is read, without what a shell drops (quotes, escapes, a broken line). A command that names the counter, names node with --as and a
-// reviewer's type, or posts through a pattern or a variable for the guard folder, is one plain call of the counter, or it only reads: plain reads, and the counter's
-// `status` and `--check`, which write nothing.
-const NAME = /gate-rounds\.mjs/i, READS = /(?:--check[ \t]+\S*gate-rounds\.mjs|gate-rounds\.mjs[ \t]+status)(?![\w.-])/gi, TYPES = new RegExp(REVIEWER.source.slice(1, -1))
-const HIDDEN = /\.claude\/?claude-setup[\w./-]{0,99}[*?[{$]|=[^\s;=]{0,99}\.claude\/?claude-setup/i, POSTS_TO = /(?<![\w/.-])(?:post[ \t,]{1,9}\S{0,99}#|record[ \t,]{1,9}[^\s,]{1,99}[ \t,]{1,9}-)/
-// What Bash takes as text for sure, read from the left: a comment, an escaped character, a quoted string, a heredoc with a quoted delimiter (also as a commit
-// message, "$(cat <<'EOF' ...)"). The parser skips over double quotes and heredocs, so a substitution in what is left of them can run a command it never shows.
-const TEXT_ONLY = /(?<=^|(?<!\\)\s)#[^\n]*|\\[^]|'[^']*'|"\$\(cat <<(['"])([\w-]+)\1\n(?:(?!\2\n)[^\n]*\n)*\2\n\)"|"(?:\\[^]|[^"\\])*"|<<(['"])([\w-]+)\3[ \t]*\n(?:(?!\4(?:\n|$))[^\n]*\n)*(?:\4(?=\n|$)|[^\n]*$)/g
-const canRun = (cmd) => /"|<</.test(cmd.replace(TEXT_ONLY, (m, q) => (m[0] === '"' && !q && /\$\(|`/.test(m.replace(/\\[^]/g, '')) ? '"' : ' ')))
-function shapeProblem(cmd, { list, bad }, ps) {
-  const text = cmd.replace(/[\\`]\r?\n|\$?["']|[\\`^]/g, '')
-  if (!NAME.test(text.replace(READS, ' ')) && !(/--as(?![\w-])/.test(text) && TYPES.test(text) && /node/i.test(text)) && !(HIDDEN.test(text) && POSTS_TO.test(text))) return null
-  if (PLAIN_CALL.test(cmd.trim()) ? isCounterCall(list[0]) : !bad && list.every(readsOnly) && !(/node/i.test(text) && (ps || canRun(cmd)))) return null // the parser reads Bash: what is a comment or a quote to it can run in PowerShell
-  return `gate ledger: a call that runs the counter is one plain call, "${CLI} <verb> ...", so the hook reads exactly what the shell runs: plain words or text in straight quotes, a path with / (on the laptop too), no variable, backslash, brace, glob, comment, comma outside quotes, pipe, redirect or second command. Only "status" may stand beside other commands (gate.md, Rounds).`
-}
 function bashProblem(cmd, dir, ctx) {
   const { list, bad } = simpleCommands(cmd)
   if (bad && /\bgh\b|gate/.test(cmd)) return 'gate ledger: this command has unbalanced quotes and mentions gh or gate, so it cannot be read; write it plainly (gate.md, Rounds).'
@@ -531,9 +529,7 @@ function bashProblem(cmd, dir, ctx) {
   const msg = 'gate ledger: the round counter is written only by gate-rounds.mjs (gate.md, Rounds), never by hand; nor are the installed guards (a claude-setup PR) or a session transcript (~/.claude/projects/**/*.jsonl, M53).'
   if (list.some((s) => s.env) && list.some((s) => s.a0 === 'node' && s.args.some(isCounter))) return 'gate ledger: variables such as CLAUDE_SETUP_* or HOME are not set in a call that runs the counter; they would point it at other files (gate.md, Rounds).'
   // Any other command that names the counter and is no plain read (a copy, node -e, an import, a symlink) is refused, so a renamed script cannot judge.
-  if (NAME.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); a changed copy would judge by its own rules. A path is written with /, on the laptop too. To read the file use the Read or Grep tool.'
-  const shape = shapeProblem(cmd, { list, bad }, ctx.ps)
-  if (shape) return shape
+  if (/gate-rounds\.mjs/i.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); a changed copy would judge by its own rules. A path is written with /, on the laptop too. To read the file use the Read or Grep tool.'
   const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
   let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
@@ -542,14 +538,16 @@ function bashProblem(cmd, dir, ctx) {
     if (/^(gh|curl|wget|http|https|xh|invoke-restmethod|invoke-webrequest|irm|iwr)$/i.test(s.a0)) { const r = ghProblem(s, ctx); if (r) return r }
     if (s.redirs.some((r) => !/\s/.test(r) && (named(r) || GUARD_FILE.test(r)))) return msg
     const script = s.a0 === 'node' ? s.args.find(isCounter) ?? s.args.find((a) => !a.startsWith('-')) : null
-    if (/[*?[{$`]/.test(script ?? '') && s.args.some((a) => /^(post|record)$/.test(a))) return `gate ledger: write the path of the counter out, "${CLI} ..."; a pattern or a variable in it hides from the hook who posts (gate.md, Rounds).`
     if (script && isCounter(script)) {
       const verb = s.args[s.args.indexOf(script) + 1]
-      if (verb === 'status' || verb === undefined) continue // no verb here is none in the shell either (shapeProblem)
+      if (verb === 'status' || verb === undefined) continue // a verb that only the shell sees finds no grant
       if (!GUARD_FILE.test(script)) return `gate ledger: "${verb}" runs only from the installed copy, "${CLI} ${verb} ..."; a file of that name anywhere else is not the counter (gate.md, Rounds).`
+      const words = plainWords(cmd)
+      if (!words) return `gate ledger: a call that runs the counter is one plain call, "${CLI} <verb> ...", so the hook reads exactly what the shell runs: plain words or text in straight quotes, a path with / (on the laptop too), no variable, backslash, brace, glob, comment, comma outside quotes, pipe, redirect or second command. Only "status" may stand beside other commands (gate.md, Rounds).`
       if (verb === 'merge' && finderProblem(ctx.role)) return finderProblem(ctx.role)
-      const who = asProblem(verb, cmd.trim(), ctx)
+      const who = asProblem(verb, words, ctx)
       if (who) return who
+      issueGrant(words, ctx.session)
       continue
     }
     const writes = WRITERS.has(s.a0.toLowerCase()) || (s.a0 === 'sort' && s.args.some((x) => /^-[a-zA-Z]*o|^--output/.test(x))) || (s.a0 === 'perl' && s.args.some((x) => /^-[a-zA-Z]*i/.test(x))) || (s.a0 === 'sed' && s.args.some((x) => /^-[a-zA-Z]*i|^--in-place/.test(x)))
@@ -654,7 +652,7 @@ function setWrite(s, cwd, home) {
 
 // #785: a Researcher finds, it does not build or merge (docs/TEAMS.md, Sizes row S). The refusal names the next step.
 export const FINDER_ROLE = /^researcher$/i
-export const finderProblem = (role) => FINDER_ROLE.test(role ?? '') ? `gate ledger: a ${String(role).slice(0, 30)} finds and reports, it does not merge. Send the fix to the coordinator (message_coordinator): it starts a \`Programmer · fix <what>\` thread at size S (docs/TEAMS.md, Sizes row S).` : null
+export const finderProblem = (role) => FINDER_ROLE.test(role ?? '') ? `gate ledger: a ${String(role).slice(0, 30)} finds and reports, it does not merge (docs/TEAMS.md, Sizes row S). Send the fix to the coordinator (message_coordinator): it starts a \`Programmer · fix <what>\` thread at size S.` : null
 
 const POSTS = /^mcp__github__(add_issue_comment|pull_request_review_write|update_pull_request|add_reply_to_pull_request_comment|add_comment_to_pending_review)$/
 const MERGES = /^mcp__github__(merge_pull_request|enable_pr_auto_merge)$/
@@ -669,7 +667,7 @@ const ledgerFile = (file, dir) => {
     return rel !== null && !rel.includes('/')
   })
 }
-// PreToolUse, without a network: the doors around the counter. ctx: { dir, role, cwd, home, agent, agentType }. Returns a reason or null.
+// PreToolUse, without a network: the doors around the counter. ctx: { dir, role, cwd, home, agent, agentType, session }. Returns a reason or null.
 export function gateStep(tool, input = {}, ctx = {}) {
   const dir = ctx.dir ?? ledgerDir()
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
@@ -680,7 +678,7 @@ export function gateStep(tool, input = {}, ctx = {}) {
     if (GUARD_FILE.test(file)) return 'gate ledger: the installed guards are changed only through claude-setup (a PR), never in place.'
     if (file && guardedPath(reach(file, ctx.cwd ?? process.cwd(), ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())))) return MIRROR_MSG
   }
-  if (tool === 'Bash' || tool === 'PowerShell') return bashProblem(String(input.command ?? ''), dir, { ...ctx, ps: tool === 'PowerShell' })
+  if (tool === 'Bash' || tool === 'PowerShell') return bashProblem(String(input.command ?? ''), dir, ctx)
   if (tool === 'mcp__github__create_pull_request') return pictureProblem(input)
   if (MERGES.test(tool)) return finderProblem(ctx.role) ?? `gate ledger: a merge goes through the counter, which reads the PR's verdict first: "${CLI} merge ${assetOf(input)}" (gate.md, Rounds).`
   if (POSTS.test(tool) && parseHeadline(input.body ?? input.comment ?? '')) return `gate ledger: a verdict typed into a comment is not counted. Write it to a file and run "${CLI} post ${assetOf(input)} --body-file <f>" (gate.md, Rounds).`
@@ -803,6 +801,7 @@ const REPLANS = /^(planner|designer)$/i // beside the gate roles
 export function cli(argv, env = process.env, gh = GH(env)) {
   const [cmd, asset, ...rest] = argv
   if (!VERBS.includes(cmd) || !asset) return { code: 1, text: USAGE }
+  if (GRANTED.test(cmd) && !takeGrant(argv, env)) return fail(`${cmd}: the hook left no grant for this call, so nothing is written. Run it as one plain call, "${CLI} ${cmd} <asset> ...", in a session with hooks; a grant holds for one call, ${GRANT_SECONDS} seconds long. If it was such a call, the installed guards are older than the counter (gate.md, Rounds).`)
   const [, repo, n] = asset.toLowerCase().match(/^([\w.-]+\/[\w.-]+)#0*([1-9]\d*)$/) ?? []
   const as = asOf(rest), file = flag(rest, '--body-file'), body = read(file ?? '')
   if (as === '') return fail(`${cmd}: --as <type> stands once and names a reviewer agent: ${REVIEWER.source.slice(2, -2).split('|').join(', ')}.`)

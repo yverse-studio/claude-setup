@@ -20,7 +20,7 @@ export const REPLY_MAX_CHARS = 1500
 export const REPLY_MAX_LINES = 15
 export const CONVENTIONAL = /^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([^)]*\))?!?: \S/
 
-// #1013: what the hooks note about a session and a command reads later (its role, its model). tmpdir() is no shared place: on the laptop Claude Code gives the
+// #1013: what the hooks note about a session and a command reads later (its role, its model, the grant of a call). tmpdir() is no shared place: on the laptop Claude Code gives the
 // Bash tool its own TEMP and TMPDIR (CLAUDE_CODE_TMPDIR), the hooks keep the user's. So the folder is named here, the same for both.
 const NOTES = process.platform === 'win32' ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Temp') : '/tmp'
 export const sessionFile = (kind, session, env = process.env) => join(env.CLAUDE_SETUP_TMP || NOTES, `claude-setup-${kind}-${String(session).replace(/\W/g, '')}`)
@@ -1757,7 +1757,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-export async function gateBlock(tool, input, role = '', cwd, { agent, agentType } = {}) {
+export async function gateBlock(tool, input, role = '', cwd, { agent, agentType, session } = {}) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1766,7 +1766,7 @@ export async function gateBlock(tool, input, role = '', cwd, { agent, agentType 
     return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges and ledger calls are refused until it is installed (operator/gate.md, Rounds).` : null
   }
   try {
-    const why = mod.gateStep(tool, input, { role, cwd, agent, agentType })
+    const why = mod.gateStep(tool, input, { role, cwd, agent, agentType, session })
     return why ? `rule-guard: ${why}` : null
   } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
@@ -1972,7 +1972,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd, { agent: agentId, agentType })],
+          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd, { agent: agentId, agentType, session })],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],

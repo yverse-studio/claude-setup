@@ -2,15 +2,17 @@
 // Proof for yskills (2026-11-12): round 4 without a new plan is refused, round 7 without a card is refused, a builder never passes its own work.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ownerRows, sessionFile } from '../global/rule-guard.mjs'
-import { answered, cli, gateStep, gateBrief, namesLook, pictureOk, parseHeadline, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
+import { answered, cli, gateStep, gateBrief, namesLook, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
+import { sweepGuardLogs } from './guardlog-sweep.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
+const STAMPS = sweepGuardLogs() // the folder of the session files: roles, models, grants
 
 // #785: a Researcher that reaches a merge is told the next step (message_coordinator, a `Programmer · fix` thread at size S); a builder's merge is unchanged.
 test('a Researcher merge is refused with the path: coordinator starts a Programmer fix thread (#785)', () => {
@@ -46,7 +48,7 @@ function session(model = 'sonnet-test', role = 'Tester') {
   writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { model, content: [] } }))
   if (role) writeFileSync(join(dir, `claude-setup-role-${id}`), role) // the stamp rule-guard writes at thread start
   const hook = (tool, input, by = {}) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: transcript, tool_name: tool, tool_input: input, ...by }), encoding: 'utf8', env })
-  const run = (...args) => cli(args, env)
+  const run = (...args) => { issueGrant(args, id, env); return cli(args, env) } // with the grant that the hook leaves
   const body = join(dir, 'v.md')
   const say = (asset, text) => { writeFileSync(body, text); return run('record', asset, '--body-file', body) }
   const rounds = (asset) => readLedger(join(dir, 'gate'), asset).rounds
@@ -57,7 +59,8 @@ test('headline: round, score and importance are read from the gate post', () => 
   assert.deepEqual(parseHeadline('Gate 4.2/5 (L, round 3) [important]'), { round: 3, score: 4.2, text: '4.2', important: true })
   assert.deepEqual(parseHeadline('Gate 5/5 (S, round 1), merging'), { round: 1, score: 5, text: '5', important: false })
   assert.equal(parseHeadline('Gate fail, round 2').score, null)
-  for (const [line, important] of [['Gate 4.60/5 (M), nothing important is open', false], ['Gate 4.60/5 (M), no more important findings', false], ['Gate 4.60/5 (M, nichts wichtig)', false], ['Gate 4.60/5 (M, important)', true], ['Gate 4.60/5 (M, important, round 2)', true], ['**Gate 4.60/5 (M)** [wichtig]', true]]) assert.equal(parseHeadline(line).important, important, line)
+  for (const [line, important] of [['Gate 4.60/5 (M), nothing important is open', false], ['Gate 4.60/5 (M), no more important findings', false], ['Gate 4.60/5 (M, nichts wichtig)', false], ['Gate 4.60/5 (M, important)', true], ['Gate 4.60/5 (M, important, round 2)', true], ['**Gate 4.60/5 (M)** [wichtig]', true],
+    ['Gate 4.60/5 (M), important', true], ['Gate 4.60/5 (M) important', true], ['Gate 4.60/5 (M) [important: auth]', true], ['Gate 4.60/5 (M) [**important**]', true], ['Gate 4.60/5 (M) · **important**', true], ['Gate 4.60/5 (M), important.', true], ['Gate 4.60/5 (M), not-important', false], ['Gate 4.60/5 (M), unimportant', false]]) assert.equal(parseHeadline(line).important, important, line)
   assert.equal(parseHeadline('looks good to me'), null)
 })
 
@@ -290,6 +293,7 @@ test('bypass 1: the counter runs under its own name only: a copy, node -e and a 
   assert.match(s.hook('Bash', { command: 'cp ~/.claude/claude-setup/gate-rounds.mjs /tmp/x.mjs && node /tmp/x.mjs replan o/r#7 --plan p.md' }).stderr, /only as "node/)
   assert.match(s.hook('Bash', { command: `node -e "import('/home/u/.claude/claude-setup/gate-rounds.mjs').then(m=>m.cli(['merge','o/r#7']))"` }).stderr, /only as "node/)
   assert.match(s.hook('Bash', { command: 'ln -s ~/.claude/claude-setup/gate-rounds.mjs /tmp/g.mjs' }).stderr, /only as "node/)
+  assert.match(s.hook('Bash', { command: 'cp ~/.claude/claude-setup/Gate-Rounds.mjs /tmp/x.mjs' }).stderr, /only as "node/, 'the same file on Windows')
   assert.match(s.hook('Bash', { command: 'ln -s ~/.claude/claude-setup/gate-rounds.mjs /tmp/g.mjs' }).stderr, /use the Read or Grep tool/, 'S10(c): the refusal says how to read the file')
   assert.equal(s.hook('Bash', { command: 'grep -n round ~/.claude/claude-setup/gate-rounds.mjs' }).status, 0, 'a plain read still passes')
 })
@@ -431,7 +435,7 @@ function orProject(list = ROWS_LIST) {
   const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: proj, CLAUDE_SETUP_GATE_DIR: led, CLAUDE_SETUP_TMP: dir, CLAUDE_CODE_SESSION_ID: 'or1' }
   writeFileSync(join(dir, 'claude-setup-role-or1'), 'Tester')
   const put = (name, text) => writeFileSync(join(proj, 'gate', 'x', name), text)
-  const comment = (body) => { const f = join(dir, 'body.md'); writeFileSync(f, body); const r = cli(['record', 'or-asset', '--body-file', f], env); return r.code ? r.text : null }
+  const comment = (body) => { const f = join(dir, 'body.md'); writeFileSync(f, body); const call = ['record', 'or-asset', '--body-file', f]; issueGrant(call, 'or1', env); const r = cli(call, env); return r.code ? r.text : null }
   const rounds = () => readLedger(led, 'or-asset').rounds.length
   return { dir, proj, led, env, put, comment, rounds, done: () => rmSync(dir, { recursive: true, force: true }) }
 }
@@ -571,11 +575,12 @@ const change = (line = '+a', over = {}) => ({ filename: 'src/a.js', status: 'mod
 const commit = (sha, session, parents = 1) => ({ sha, parents: Array(parents).fill({}), commit: { message: `feat: x${session ? `\n\nClaude-Session: https://claude.ai/code/session_${session}` : ''}` } })
 function hub({ ref = 'o/r#7', head = SHA(1), commits, changes = {}, people = {}, ...pr } = {}) {
   const [repo, n] = ref.split('#')
-  const g = { ref, comments: [], writes: [], silent: false, lost: 0, refuse: 0, roots: {}, changes: { [head]: [change()], ...changes }, commits: commits ?? [commit(head, OWN)], pr: { title: 'feat: count from comments', body: 'Fixes #1', state: 'open', draft: false, merged: false, base: { ref: 'main' }, head: { sha: head, ref: 'feat/a b', repo: { full_name: repo } }, ...pr } }
+  const g = { ref, comments: [], writes: [], asked: 0, silent: false, lost: 0, refuse: 0, roots: {}, changes: { [head]: [change()], ...changes }, commits: commits ?? [commit(head, OWN)], pr: { title: 'feat: count from comments', body: 'Fixes #1', state: 'open', draft: false, merged: false, base: { ref: 'main' }, head: { sha: head, ref: 'feat/a b', repo: { full_name: repo } }, ...pr } }
   g.say = (body, login = 'yskills', at = tick()) => { const id = 3000 + g.comments.length + 1; g.comments.push({ id, body, created_at: at, user: { login, type: 'User' }, html_url: `https://github.com/${repo}/pull/${n}#issuecomment-${id}` }); return g.comments.at(-1) }
   g.push = (sha, files = [change()], root = 'root1') => { g.commits.push(commit(sha, OWN)); g.pr.head.sha = sha; g.changes[sha] = files; g.roots[sha] = root } // the builder pushes a new head; another root: main was merged in
   g.force = (sha, files) => { g.commits.pop(); g.push(sha, files) } // an amend: the old head is on no branch, GitHub still knows it
   g.gh = (args, input) => {
+    g.asked++
     if (g.silent) throw http(502)
     const path = args.find((a) => a.startsWith('repos/')), method = args.includes('-X') ? args[args.indexOf('-X') + 1] : 'GET'
     const [route, query = ''] = path.replace(`repos/${repo}/`, '').split('?')
@@ -605,12 +610,15 @@ let ids = 0
 function thread(name = OTHER, { role = '', model = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gate-thread-')), id = `t${process.pid}x${++ids}`
   mkdirSync(join(dir, 'pf'))
-  if (role) writeFileSync(join(dir, `claude-setup-role-${id}`), role)
-  if (model) writeFileSync(join(dir, `claude-setup-model-${id}`), model)
-  const env = { CLAUDE_SETUP_TMP: dir, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_CODE_SESSION_ID: id, ...(name ? { CLAUDE_CODE_REMOTE_SESSION_ID: `cse_${name}` } : {}) }
+  if (role) writeFileSync(sessionFile('role', id), role)
+  if (model) writeFileSync(sessionFile('model', id), model)
+  const env = { CLAUDE_SETUP_TMP: STAMPS, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_CODE_SESSION_ID: id, ...(name ? { CLAUDE_CODE_REMOTE_SESSION_ID: `cse_${name}` } : {}) }
   const file = (text) => { const f = join(dir, `f${++ids}.md`); writeFileSync(f, text); return f }
-  const run = (g, verb, ...args) => cli([verb, typeof g === 'string' ? g : g.ref, ...args], env, g.gh ?? (() => { throw new Error('no GitHub in this test') }))
-  return { dir, env, id, file, run, post: (g, text) => run(g, 'post', '--body-file', file(text)), as: (g, type, text) => run(g, 'post', '--as', type, '--body-file', file(text)) }
+  const bare = (g, verb, ...args) => cli([verb, typeof g === 'string' ? g : g.ref, ...args], env, g.gh ?? (() => { throw new Error('no GitHub in this test') })) // what the shell passes on, whatever the hook saw
+  const run = (g, verb, ...args) => { issueGrant([verb, typeof g === 'string' ? g : g.ref, ...args], id, env); return bare(g, verb, ...args) } // with the grant that the hook leaves
+  const typed = (command, by = {}, tool = 'Bash') => gateStep(tool, { command }, { session: id, ...by }) // the hook
+  const grants = () => readdirSync(STAMPS).filter((f) => f.startsWith(`claude-setup-grant-${id}_`))
+  return { dir, env, id, file, run, bare, typed, grants, post: (g, text) => run(g, 'post', '--body-file', file(text)), as: (g, type, text) => run(g, 'post', '--as', type, '--body-file', file(text)) }
 }
 const verdict = (score, { head = SHA(1), tail = '', more = '' } = {}) => `Gate ${score}/5 (M)${tail}\nJudged head ${head}\n\n${more}1 CI pass`
 const judge = () => thread(OTHER)
@@ -714,7 +722,7 @@ test('#1013 reading: a quoted verdict, a headline further down and a verdict fro
 })
 test('#1013 reading: a PR reference in capitals or with leading zeros is the same PR, in the count and in the sum', () => {
   const g = hub(); g.pr.head.repo = { full_name: 'O/R' }
-  ok(cli(['post', 'O/R#007', '--body-file', judge().file(verdict('4.90'))], judge().env, g.gh))
+  ok(judge().run({ ref: 'O/R#007', gh: g.gh }, 'post', '--body-file', judge().file(verdict('4.90'))))
   assert.equal(state(g), PASS_HERE)
   ok(cli(['merge', 'O/r#07', '--delete-branch'], thread(OWN).env, g.gh)); assert.equal(g.writes.at(-1).method, 'DELETE', 'GitHub keeps the capitals of the repo name')
 })
@@ -1024,42 +1032,108 @@ test('#1013 posting: the hook lets --as pass only for the agent it names, in one
   assert.equal(sh(`${G} post o/r#7 --body-file /tmp/x.md`, { agent: 'a1', agentType: 'general-purpose' }), '', 'the counter itself asks who that is')
   for (const other of ['merge o/r#7', 'replan o/r#7 --plan /tmp/p', 'card o/r#7 --ref cmsg_1']) assert.match(sh(`${G} ${other} --as code-reviewer`), /stands once in a "post" or "record"/, other)
   for (const bad of ['--as=code-reviewer', '--as=x code-reviewer', '--as code-reviewer --as code-reviewer', '--as code-reviewer --as security-reviewer', '--as $T', '{--as,code-reviewer}', '--as code-review*', '--as', '--as design-critic', '"--as" "x y"', '--as code\\-reviewer', '--a"s" code-reviewer', "$'--as' code-reviewer", '--as `echo code-reviewer`', '--as code-reviewer | cat', '--as code-reviewer; echo', '--as code-reviewer && echo', '--as code-reviewer > /tmp/o', '--as code-reviewer # x', '--as code-reviewer\necho', '--as code-reviewer &']) assert.ok(sh(`${G} post o/r#7 --body-file /tmp/x ${bad}`), bad)
-  // hidden from the hook, seen by the shell: each of these would post as the agent from a thread
+  // what the shell would change or split: refused where the hook sees the call
   for (const hidden of ['x,--as,code-reviewer', "'x’ --as code-reviewer ’y'", `'a" --as code-reviewer "b'`, "'a b\\' 'x --as code-reviewer y'", '{--as,code-reviewer}', '$A']) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command: `${G} post o/r#7 --body-file ${hidden}` }, {}), hidden)
-  for (const path of ['~/.claude/claude-setup/gate-r*.mjs', '~/.claude/claude-setup/gate-round?.mjs', '~/.claude/claude-setup/{gate-rounds,x}.mjs', '$F']) assert.match(sh(`node ${path} post o/r#7 --as code-reviewer --body-file /tmp/x`, {}), /gate ledger: /, path)
   assert.match(gateStep('PowerShell', { command: 'node "D:\\a\\.claude\\claude-setup\\gate-rounds.mjs" post o/r#7 --body-file x' }, {}), /A path is written with \/, on the laptop too/)
+  assert.match(sh(`${G} </dev/null post o/r#7 --body-file /tmp/x`), /one plain call.*straight quotes/s, 'the refusal says what to write')
+  assert.equal(sh('node ~/.claude/claude-setup/Gate-Rounds.mjs post o/r#7 --as code-reviewer --body-file /tmp/x.md'), '', 'other letters, the same file on Windows: judged like it')
 })
-test('#1013 posting: a call the hook cannot read as one plain call never reaches the counter, however the verb, the name or --as is hidden', () => {
-  const D = '~/.claude/claude-setup', P = `${D}/gate-rounds.mjs`, POST = 'post o/r#7 --as code-reviewer --body-file /tmp/x.md', BRACES = '{post,o/r#7,--as,code-reviewer,--body-file,/tmp/x}'
-  const both = [ // each of these ran the full post in at least one of the two shells
-    `node ${P} <# x #> ${POST}`, `node ${P} <# status #> ${POST}`, `node ${D}/gate-rounds"."mjs ${BRACES}`, `node ${P} ${BRACES}`, `node ${D}/gate-rounds"."mjs <&0 ${POST}`, `node ${P} </dev/null ${POST}`, `node ${P} 2>&1 ${POST}`,
-    `node ${D}/Gate-Rounds.mjs ${POST}`, `node ${D}/GATE-ROUNDS.MJS <&0 ${POST}`, `node ${D}/gate-rou\\\nnds.mjs <&0 ${POST}`, `node ${D}/gate-rou\`\nnds.mjs <# x #> ${POST}`, `node ${D}/gate\`-rounds.mjs <# x #> ${POST}`, `node ${D}/gate$'-'rounds.mjs ${BRACES}`,
-    `echo gate-rounds.mjs status; node ${D}/"gate-rounds.mjs" ${BRACES}`, `node ${P} status o/r#7; node ${P} <&0 ${POST}`, `node --check ${P}; node ${P} ${BRACES}`,
-    `node ${D}/g*.mjs ${BRACES}`, `node ${D}/g*.mjs {post,o/r#7,--a{s,},code-reviewer}`, `node ${D}/g*.mjs {record,clip,--a{s,},code-reviewer}`, `F=${D}/g; node "$F"ate-rounds.mjs {post,o/r#7,--a{s,},code-reviewer}`, `F=${P}; node $F ${BRACES}`, `xargs node ${P} </tmp/args`, `nodejs ${D}/g*.mjs <&0 ${POST}`, `node.exe ${D}/g*.mjs <&0 ${POST}`]
-  for (const command of both) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command }, {}), `${tool}: ${command}`)
-  // one way of hiding at a time, so each part of the check stands alone: a renamed copy, the name and --as in quotes or on two lines, other letters in a copy, a path in a variable
-  for (const command of [`node /tmp/a.mjs ${POST}`, `node ${D}/gate-rounds"."mjs </dev/null post o/r#7 --a"s" code-reviewer`, `node ${D}/gate-rou\\\nnds.mjs </dev/null post o/r#7 --a\\\ns code-reviewer`, `cp ${D}/Gate-Rounds.mjs /tmp/a.mjs`, 'node $F post o/r#7 --body-file /tmp/x.md', 'echo "node --as code-reviewer']) for (const tool of ['Bash', 'PowerShell']) assert.ok(gateStep(tool, { command }, {}), `${tool}: ${command}`)
-  const quoted = `echo "a\\"; node ${P} ${POST}; echo \\"b"` // one string in Bash, three commands in PowerShell, where a backslash escapes nothing
-  assert.equal(gateStep('Bash', { command: quoted }, {}), null); assert.ok(gateStep('PowerShell', { command: quoted }, {}), quoted)
-  for (const command of [`cmd /c "node ${P} ${POST}"`, `Start-Process node -ArgumentList '${P}','post','o/r#7','--as','code-reviewer'`, `& 'node' ${P} <# x #> ${POST}`, `@'\n'@ > $null; node ${D}/g*.mjs <# x #> ${POST}`, `Node ${P} <# x #> ${POST}`, `# it's\nnode ${D}/g*.mjs <# x #> ${POST}`]) assert.ok(gateStep('PowerShell', { command }, {}), command)
-  assert.match(gateStep('Bash', { command: `node ${P} </dev/null ${POST}` }, {}), /one plain call.*straight quotes/s, 'the refusal says what to write')
-  assert.equal(gateStep('Bash', { command: `node ${D}/Gate-Rounds.mjs ${POST}` }, { agent: 'a1', agentType: 'code-reviewer' }), null, 'other letters, the same file on Windows: judged like it')
+
+// ---- the grant: the hook knows which agent calls, the counter knows what the shell passed on. Every spelling that rounds 4 to 6 of PR 1020 found is a row here,
+// typed by the builder's thread: in each a shell runs the full post, or runs it once the path is a file or a program there. A new one is one more row, never a
+// pattern in the hook.
+const D = '~/.claude/claude-setup', P = `${D}/gate-rounds.mjs`, POST = 'post o/r#7 --as code-reviewer --body-file /tmp/x.md', RUN = `node ${P} ${POST}`, BRACES = '{post,o/r#7,--as,code-reviewer,--body-file,/tmp/x}'
+const HIDDEN_IN_BOTH = [
+  RUN, `node ${P} <# x #> ${POST}`, `node ${P} <# status #> ${POST}`, `node ${D}/gate-rounds"."mjs ${BRACES}`, `node ${P} ${BRACES}`, `node ${D}/gate-rounds"."mjs <&0 ${POST}`, `node ${P} </dev/null ${POST}`, `node ${P} 2>&1 ${POST}`,
+  `node ${D}/Gate-Rounds.mjs ${POST}`, `node ${D}/GATE-ROUNDS.MJS <&0 ${POST}`, `node ${D}/gate-rou\\\nnds.mjs <&0 ${POST}`, `node ${D}/gate-rou\`\nnds.mjs <# x #> ${POST}`, `node ${D}/gate\`-rounds.mjs <# x #> ${POST}`, `node ${D}/gate$'-'rounds.mjs ${BRACES}`,
+  `echo gate-rounds.mjs status; node ${D}/"gate-rounds.mjs" ${BRACES}`, `node ${P} status o/r#7; node ${P} <&0 ${POST}`, `node --check ${P}; node ${P} ${BRACES}`,
+  `node ${D}/g*.mjs ${BRACES}`, `node ${D}/g*.mjs {post,o/r#7,--a{s,},code-reviewer}`, `node ${D}/gate-round?.mjs ${POST}`, `node ${D}/{gate-rounds,x}.mjs ${POST}`, `F=${D}/g; node "$F"ate-rounds.mjs {post,o/r#7,--a{s,},code-reviewer}`, `F=${P}; node $F ${BRACES}`, `node $F ${POST}`, `xargs node ${P} </tmp/args`, `nodejs ${D}/g*.mjs <&0 ${POST}`, `node.exe ${D}/g*.mjs <&0 ${POST}`,
+  `node /tmp/a.mjs ${POST}`, `node ${D}/gate-rounds"."mjs </dev/null post o/r#7 --a"s" code-reviewer`, `node ${D}/gate-rou\\\nnds.mjs </dev/null post o/r#7 --a\\\ns code-reviewer`, `cp ${D}/Gate-Rounds.mjs /tmp/a.mjs; node /tmp/a.mjs ${POST}`]
+const HIDDEN_IN_BASH = [
+  `cat <<EOF\nVerdict: $(${RUN})\nEOF`, `cat <<EOF\nVerdict: \`${RUN}\`\nEOF`, `git commit -F - <<EOF\nfix: x\n\nit runs \`${RUN}\`\nEOF`, `echo "$(echo \\) ; ${RUN})"`, `echo "$(# )\n${RUN})"`, `echo "\`echo \\\`${RUN}\\\`\`"`,
+  `cat <<"E F"\nx\nE F\n${RUN}`, `cat <(${RUN})`, `echo "it's $(${RUN}) it's"`, `cat <<'EOF'\nx\nEOF\necho "$(echo \\) ; ${RUN})"`, `cat <<'EOF' "$(echo \\) ; ${RUN})"\nx\nEOF`, `echo "<<'X'\n$(echo \\) ; ${RUN})\nX\n"`, `echo \\\\\`${RUN}\``, `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\)\n${RUN})"`,
+  `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\)\n${RUN}\ncat <<'EOF'\ny\nEOF\n)"`, `echo it\\'s "$(echo \\) ; ${RUN})" it\\'s`, `echo $(echo \\) ; ${RUN})`, `cat <<a\\ b\nx\na b\n${RUN}`, `echo x # it's\necho "$(echo \\) ; ${RUN})" # it's`, `echo '"' "$(echo \\) ; ${RUN})" '"'`, 'echo $(echo ")" ; node /tmp/a.mjs post o/r#7 --as code-reviewer)',
+  `GIT_EDITOR="${RUN}" git commit`, `env GIT_PAGER="${RUN}" git log`, `test -v 'a[$(${RUN})]'`, `printf -v 'a[$(${RUN})]' x`,
+  // round 6: EOF)" on one line, an escaped quote in $'...', and its optional 2 to 5
+  `git commit -m "$(cat <<'EOF'\nfix: a\nEOF)" && ${RUN} && git commit -m "$(cat <<'EOF'\nfix: b\nEOF\n)"`, `echo $'it\\'s\\tdone'\n${RUN}\n# it's next`,
+  `true;# it's\n${RUN}\n# it's`, `(# it's\n${RUN}\n) # it's`, `echo \\\\ # it's\n${RUN}\n# it's`, `cat <<'EOF'\n  EOF\nEOF\n${RUN}\ncat <<'EOF'\n  EOF\nEOF`, `echo "\${x:-"it's $(${RUN})"}"`,
+  `echo $(echo $(echo $(echo $(echo $(${RUN})))))`, `printf '-va[$(${RUN})]' x`, `env -S "${RUN}" cat`, `cd ${D} && ./g*.mjs ${POST}`]
+const HIDDEN_IN_POWERSHELL = [`echo "a\\"; ${RUN}; echo \\"b"`, `cmd /c "${RUN}"`, `Start-Process node -ArgumentList '${P}','post','o/r#7','--as','code-reviewer'`, `& 'node' ${P} <# x #> ${POST}`, `@'\n'@ > $null; node ${D}/g*.mjs <# x #> ${POST}`, `Node ${P} <# x #> ${POST}`, `# it's\nnode ${D}/g*.mjs <# x #> ${POST}`]
+const NO_GRANT = /the hook left no grant for this call, so nothing is written.*one plain call, "node ~\/\.claude\/claude-setup\/gate-rounds\.mjs \w+ .*in a session with hooks.*older than the counter/
+
+test('#1013 grant: a post in a spelling that the hook does not see, or reads otherwise than the shell, writes nothing', () => {
+  const g = hub(), t = thread(OWN), body = t.file(verdict('4.90'))
+  for (const [tool, commands] of [['Bash', [...HIDDEN_IN_BOTH, ...HIDDEN_IN_BASH]], ['PowerShell', [...HIDDEN_IN_BOTH, ...HIDDEN_IN_POWERSHELL]]]) for (const command of commands) {
+    t.typed(command, {}, tool) // refused or not: what counts is that it leaves nothing for the call the shell makes of it
+    assert.deepEqual(t.grants(), [], `${tool}: ${command}`)
+    refused(t.bare(g, 'post', '--as', 'code-reviewer', '--body-file', body), NO_GRANT, `${tool}: ${command}`)
+  }
+  assert.equal(g.asked, 0, 'GitHub is not even asked')
+})
+test('#1013 grant: the plain call of the agent leaves one, and it is good for one post', () => {
+  const g = hub(), t = thread(OWN), body = t.file(verdict('4.90')), post = () => t.bare(g, 'post', '--as', 'code-reviewer', '--body-file', body), me = { agent: 'a1', agentType: 'code-reviewer' }
+  for (const command of [RUN, `node ${P} post O/R#7 --body-file "/tmp/x y.md" --as "code-reviewer"`]) { // the path and the order of the flags do not tell who posts
+    assert.equal(t.typed(command, me), null); assert.equal(t.grants().length, 1)
+    ok(post(), command); assert.deepEqual(t.grants(), [])
+    refused(post(), NO_GRANT, 'the same call again without the hook')
+  }
+  assert.equal(g.comments.length, 2)
+  // a call that the hook refuses leaves none
+  for (const [command, by] of [[RUN, {}], [RUN, { agent: 'a1' }], [RUN, { agent: 'a1', agentType: 'security-reviewer' }], [`node ${P} post o/r#7 --body-file /tmp/x`, me], [`${RUN} | cat`, me], [`${RUN} --as code-reviewer`, me]]) { assert.ok(t.typed(command, by), command); assert.deepEqual(t.grants(), [], command) }
+})
+test('#1013 grant: it holds for its own session, verb, PR and type, for 120 seconds', () => {
+  const g = hub(), t = thread(OWN), body = t.file(verdict('4.90')), post = () => t.bare(g, 'post', '--as', 'code-reviewer', '--body-file', body), right = ['post', 'o/r#7', '--as', 'code-reviewer']
+  for (const [other, session] of [[['record', 'o/r#7', '--as', 'code-reviewer']], [['post', 'o/r#8', '--as', 'code-reviewer']], [['post', 'x/r#7', '--as', 'code-reviewer']], [['post', 'o/r#7', '--as', 'evaluator']], [['post', 'o/r#7']], [right, thread(OWN).id]]) { issueGrant(other, session ?? t.id); refused(post(), NO_GRANT, other.join(' ')) }
+  const aged = (seconds, text = String(Date.now() - seconds * 1000)) => { const before = t.grants(); issueGrant(right, t.id); const f = join(STAMPS, t.grants().find((x) => !before.includes(x))); writeFileSync(f, text); return f }
+  for (const s of [121, 3600, -3600]) { const f = aged(s); refused(post(), NO_GRANT, `${s} seconds old`); assert.equal(existsSync(f), false, 'an old one is gone too') }
+  aged(0, 'x'); refused(post(), NO_GRANT, 'no time in it')
+  assert.equal(g.asked, 0)
+  aged(100); ok(post(), '100 seconds old')
+})
+test('#1013 grant: record, replan and card need one too, and a shell without a session id has none; merge and status run without', () => {
+  const g = hub(), t = judge(), f = t.file(verdict('4.90'))
+  for (const [asset, ...call] of [[g, 'post', '--body-file', f], ['clip', 'record', '--body-file', f], [g, 'replan', '--plan', f], ['clip', 'replan', '--plan', f], [g, 'card', '--ref', 'cmsg_1'], [g, 'post'], [g, 'post', '--as', 'x']]) refused(t.bare(asset, ...call), NO_GRANT, call.join(' '))
+  assert.equal(g.asked, 0); assert.equal(existsSync(join(t.dir, 'gate')), false)
+  issueGrant(['post', 'o/r#7'], ''); issueGrant(['post', 'o/r#7'], undefined)
+  for (const id of ['', undefined]) refused(cli(['post', 'o/r#7', '--body-file', f], { ...t.env, CLAUDE_CODE_SESSION_ID: id }, g.gh), NO_GRANT, `a shell with the session id ${id}`)
+  assert.equal(t.typed(`node ${P} replan o/r#7 --plan /tmp/p.md`), null); assert.equal(t.typed(`node ${P} card o/r#7 --ref cmsg_1`), null); assert.equal(t.grants().length, 2)
+  for (const verb of ['merge o/r#7', 'status o/r#7', 'init o/r#7']) t.typed(`node ${P} ${verb}`)
+  assert.equal(t.grants().length, 2, 'only the calls that write into the count')
+  code(g, '4.90'); assert.equal(ok(t.bare(g, 'status')).text.split('\n')[0], PASS_HERE); ok(t.bare(g, 'merge')); assert.match(g.writes.at(-1).route, /merge$/)
+})
+test('#1013 grant: one that cannot be removed is none, so two calls never share it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-stuck-')), f = join(dir, 'grant'); writeFileSync(f, String(Date.now()))
+  writeFileSync(join(dir, 'counter.mjs'), readFileSync(join(root, 'global/gate-rounds.mjs'), 'utf8')); writeFileSync(join(dir, 'rule-guard.mjs'), 'export const sessionFile = () => process.env.GRANT_TEST_FILE\n')
+  const { cli: count } = await import(pathToFileURL(join(dir, 'counter.mjs')).href), fd = openSync(f, 'r'), call = () => count(['record', 'clip', '--body-file', join(dir, 'none.md')], { CLAUDE_CODE_SESSION_ID: 's' })
+  try {
+    process.env.GRANT_TEST_FILE = `/dev/fd/${fd}` // read like the file, never removed
+    refused(call(), NO_GRANT)
+    process.env.GRANT_TEST_FILE = f; refused(call(), /cannot be read/, 'the same grant as a file is good'); refused(call(), NO_GRANT, 'once')
+  } finally { closeSync(fd); delete process.env.GRANT_TEST_FILE; rmSync(dir, { recursive: true, force: true }) }
+})
+test('#1013 grant: two agents that post at the same time both count', () => {
+  const g = hub(), t = thread(OWN), types = ['code-reviewer', 'security-reviewer']
+  for (const agentType of types) assert.equal(t.typed(`node ${P} post o/r#7 --as ${agentType} --body-file /tmp/x.md`, { agent: agentType, agentType }), null)
+  for (const type of types) ok(t.bare(g, 'post', '--as', type, '--body-file', t.file(verdict('4.90'))))
+  assert.deepEqual(prLedger(g.ref, g.comments, () => true).verdicts.map((v) => v.by), types)
+})
+test('#1013 grant: nobody writes, changes or removes one by hand', () => {
+  const f = '/tmp/claude-setup-grant-s1_0123456789abcdef'
+  for (const file of [f, f.replaceAll('/', '\\'), '/tmp/Claude-Setup-Grant-s1_0', `/tmp/x/..${f.slice(4)}`]) for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.match(gateStep(tool, { file_path: file }, {}) ?? '', /written only by the hooks/, `${tool} ${file}`)
+  for (const command of [`echo 1 > ${f}`, `date +%s000 >> ${f}`, `cp /tmp/x ${f}`, `mv ${f} /tmp/x`, `touch ${f}`, `rm ${f}`, `tee ${f} </tmp/x`, `sed -i s/1/2/ ${f}`]) for (const tool of ['Bash', 'PowerShell']) assert.match(gateStep(tool, { command }, {}) ?? '', /never by hand/, command)
+})
+
+test('#1013 posting: a command that only reads, checks or writes about the counter passes', () => {
+  const bash = (command) => gateStep('Bash', { command }, {})
   for (const command of [`node ${P}`, `node ${P} status o/r#7 | head -3`, 'cd /tmp/x && node global/gate-rounds.mjs status o/r#7', 'node --check global/gate-rounds.mjs && echo ok', `node "${P}" status o/r#7`]) for (const tool of ['Bash', 'PowerShell']) assert.equal(gateStep(tool, { command }, {}), null, `${tool}: ${command}`)
-  for (const command of ['grep -n -e --as global/gate-rounds.mjs', 'grep -rn "node .* --as" docs', 'git commit -m "docs: --as names the agent"', 'node scripts/check.mjs && git log --as-is', 'gh pr comment 7 --body "node says --as"']) assert.equal(gateStep('Bash', { command }, {}), null, command)
-})
-test('#1013 posting: a command that only reads may name the counter, unless something in it can run', () => {
-  const D = '~/.claude/claude-setup', P = `${D}/gate-rounds.mjs`, RUN = `node ${P} post o/r#7 --as code-reviewer --body-file /tmp/x.md`, bash = (command) => gateStep('Bash', { command }, {})
-  for (const command of [ // Bash runs the post in each of these, whatever the outer command only prints
-    `cat <<EOF\nVerdict: $(${RUN})\nEOF`, `cat <<EOF\nVerdict: \`${RUN}\`\nEOF`, `git commit -F - <<EOF\nfix: x\n\nit runs \`${RUN}\`\nEOF`, `echo "$(echo \\) ; ${RUN})"`, `echo "$(# )\n${RUN})"`, `echo "\`echo \\\`${RUN}\\\`\`"`,
-    `cat <<"E F"\nx\nE F\n${RUN}`, `cat <(${RUN})`, `echo "it's $(${RUN}) it's"`, `cat <<'EOF'\nx\nEOF\necho "$(echo \\) ; ${RUN})"`, `cat <<'EOF' "$(echo \\) ; ${RUN})"\nx\nEOF`, `echo "<<'X'\n$(echo \\) ; ${RUN})\nX\n"`, `echo \\\\\`${RUN}\``, `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\) ; ${RUN})"`,
-    `git commit -m "$(cat <<'EOF'\nx\nEOF\necho \\) ; ${RUN}\ncat <<'EOF'\ny\nEOF\n)"`, `echo it\\'s "$(echo \\) ; ${RUN})" it\\'s`, `echo $(echo \\) ; ${RUN})`, `cat <<a\\ b\nx\na b\n${RUN}`, `echo x # it's\necho "$(echo \\) ; ${RUN})" # it's`, `echo '"' "$(echo \\) ; ${RUN})" '"'`, 'echo $(echo ")" ; node /tmp/a.mjs post o/r#7 --as code-reviewer)',
-    `GIT_EDITOR="${RUN}" git commit`, `env GIT_PAGER="${RUN}" git log`, `test -v 'a[$(${RUN})]'`, `printf -v 'a[$(${RUN})]' x`]) assert.ok(bash(command), command)
-  for (const command of [ // text, in every form a commit message or a search has
+  for (const command of ['grep -n -e --as global/gate-rounds.mjs', 'grep -rn "node .* --as" docs', 'git commit -m "docs: --as names the agent"', 'node scripts/check.mjs && git log --as-is', 'gh pr comment 7 --body "node says --as"',
+    // text, in every form a commit message or a search has
     `cat <<'EOF'\nVerdict: $(${RUN})\nEOF`, `git commit -m "$(cat <<'EOF'\nfix: it's \`${RUN}\`\n\n$(x) stays text\nEOF\n)"`, `git add a && git commit -F - <<'EOF'\nfix: \`${RUN}\`\nEOF`, `git commit -m "fix: \\\`node gate-rounds.mjs\\\` reads \\$(x)"`, 'grep -rn \\`node docs | grep gate-rounds.mjs', `git commit -m 'fix: \`${RUN}\`'`,
+    `git commit -m "$(cat << 'EOF'\nfix: node ran with --as code-reviewer\nEOF\n)"`, `git commit -m "$(cat <<'EOF'\nfix: node ran with --as code-reviewer\nEOF\n)" 2>&1 | tail -3`, `git commit -F - << 'EOF' 2>&1 | tail -3\nfix: node ran with --as code-reviewer\nEOF`, // round 6, optional 6
     `grep -n 'node $(' global/gate-rounds.mjs | head # it's in \`parseShell\``, `# the counter's reader\ngrep -n "close" global/gate-rounds.mjs`, `echo '${RUN}'`, 'grep -n close $(git ls-files | grep gate-rounds.mjs)', 'LC_ALL=C grep -v "node" global/gate-rounds.mjs', 'git show "$(git rev-parse HEAD):global/gate-rounds.mjs" | wc -l']) assert.equal(bash(command), null, command)
 })
 test('#1013 posting: what has nothing to do with the counter is not refused for a word in it', () => {
-  const D = '~/.claude/claude-setup', READ = `node ${D}/rule-guard.mjs read`
+  const READ = `node ${D}/rule-guard.mjs read`
   for (const command of [`${READ} 'https://www.threads.net/@someone/post/C8abcDEF?xmt=AQGz'`, `${READ} "https://x.dev/blog/post-title?utm_source=x" 9000`, `${READ} 'https://x.dev/list?p=1&type=record' | grep -i record`, `${READ} 'https://x.dev/post?id=[1]' | head -40`,
     `node ${D}/team-guard.mjs check /tmp/brief.md --title "Programmer · post [draft]"`, `for f in ${D}/*.mjs; do echo "post-install check"; node --check "$f"; done`, `for f in ${D}/*.mjs; do echo "post check $f"; done`, `gh pr comment 7 --body "the code-reviewer posts it with --as now"`, 'gh pr comment 7 --body "post o/r#7 is next, then record clip --later"',
     `gh pr create --title x --body "a post in ~/.claude/claude-setup [draft]"`, 'curl -s "https://api.x.dev/post?as=code-reviewer"']) for (const tool of ['Bash', 'PowerShell']) assert.equal(gateStep(tool, { command }, {}), null, `${tool}: ${command}`)
@@ -1084,7 +1158,7 @@ test('#1013 posting: the body names its size and a full commit; a verdict may be
   refused(t.post(hub(), 'looks good\nGate 5/5 (S)'), /headline first/)
   const g = hub(); separate(g, '4.90'); separate(g, '4.90'); assert.equal(roundsOf(g).length, 1); assert.equal(state(g), PASS_HERE)
 })
-test('#1013 posting: the hooks and the counter name the same role file, whatever temp folder the shell has', () => {
+test('#1013 posting: the hooks and the counter name the same role file and the same grant, whatever temp folder the shell has', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-two-')), id = `two${process.pid}`, shell = join(dir, 'shell'), user = join(dir, 'user'), brief = '<wake reason="spawn">Role: Reviewer · Kit: setup · Size: S</wake>'
   for (const d of [shell, join(user, 'Temp')]) mkdirSync(d, { recursive: true })
   const env = { ...process.env, CLAUDE_SETUP_PROJECT_FILES: dir, LOCALAPPDATA: user, CLAUDE_SETUP_RULE_GUARD: '' }; delete env.CLAUDE_SETUP_TMP
@@ -1095,10 +1169,13 @@ test('#1013 posting: the hooks and the counter name the same role file, whatever
     spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'prompt'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 'none.jsonl'), prompt: brief }), encoding: 'utf8', env: { ...env, ...temp(user) } })
     assert.equal(existsSync(file) && readFileSync(file, 'utf8'), 'Reviewer', 'the hook wrote it where the shell looks')
     assert.equal(sessionFile('role', id, { CLAUDE_SETUP_TMP: dir }), join(dir, `claude-setup-role-${id}`))
-    const said = spawnSync(process.execPath, [join(root, 'global/gate-rounds.mjs'), 'record', 'clip', '--body-file', join(dir, 'v.md')], { encoding: 'utf8', env: { ...env, ...temp(shell), CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: id } })
-    assert.match(said.stderr, /cannot be read/)
+    const hook = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 'none.jsonl'), tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs record clip --body-file ${join(dir, 'v.md')}` } }), encoding: 'utf8', env: { ...env, ...temp(user) } })
+    const record = () => spawnSync(process.execPath, [join(root, 'global/gate-rounds.mjs'), 'record', 'clip', '--body-file', join(dir, 'v.md')], { encoding: 'utf8', env: { ...env, ...temp(shell), CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: id } })
+    assert.match(record().stderr, NO_GRANT)
+    const seen = hook(); assert.equal(seen.status, 0, seen.stderr)
+    assert.match(record().stderr, /cannot be read/)
     writeFileSync(join(dir, 'v.md'), 'Gate 5/5 (S)\n1 CI pass')
-    const pass = spawnSync(process.execPath, [join(root, 'global/gate-rounds.mjs'), 'record', 'clip', '--body-file', join(dir, 'v.md')], { encoding: 'utf8', env: { ...env, ...temp(shell), CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: id } })
+    hook(); const pass = record()
     assert.equal(pass.status, 0, pass.stderr); assert.match(pass.stdout, /^recorded: clip stands at round 1/)
   } finally { rmSync(file, { force: true }); rmSync(dir, { recursive: true, force: true }) }
 })
@@ -1108,8 +1185,7 @@ test('#1013 posting: next to an older rule-guard the counter refuses with a reas
   writeFileSync(join(pf, 'OWNER-REGRESSIONS.md'), ROWS_LIST); writeFileSync(join(dir, 'v.md'), 'Gate 5/5 (S)\n1 CI pass')
   const old = await import(pathToFileURL(join(dir, 'counter.mjs')).href), env = { CLAUDE_SETUP_PROJECT_FILES: pf, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: 'old1' }
   assert.match(old.rowsProblem('Gate 5/5 (S)', env), /older than the counter/)
-  assert.match(old.cli(['record', 'clip', '--as', 'evaluator', '--body-file', join(dir, 'v.md')], env).text, /older than the counter/)
-  assert.match(old.cli(['record', 'clip', '--body-file', join(dir, 'v.md')], env).text, /a pass counts from a gate role/, 'it cannot name the role file, so the role is unknown')
+  for (const as of [[], ['--as', 'evaluator']]) assert.match(old.cli(['record', 'clip', ...as, '--body-file', join(dir, 'v.md')], env).text, NO_GRANT, 'it cannot name the folder of the grant')
   rmSync(dir, { recursive: true, force: true })
   const g = hub(); refused(judge().post(g, verdict('4.90', { more: 'x'.repeat(65_000) })), /has 65\d+ characters, GitHub takes 65,536/); assert.equal(g.writes.length, 0)
 })
