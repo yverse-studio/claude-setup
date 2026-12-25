@@ -120,6 +120,16 @@ reference text, no hooks or MCP config, nothing that phones home.
   scripts. Left out: `threejs-react-three-fiber` (our games use no React). The gamedev-skills
   copies `threejs-scene-setup`, `threejs-gltf-loading` and `threejs-materials-lighting` were
   removed as superseded.
+- https://github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0, LICENSE and NOTICE
+  already kept next to the copies), `skills/disciplines/game-ai` with its two `references/` files,
+  copied on 2026-12-23 (main, file says verified 2026-11-11; the older commit d4b0e35 above is
+  the rest) into `.claude/skills/game-3d/refs/gamedev-skills/game-ai/`. NOTICE and LICENSE
+  compared with the copies: identical.
+- https://github.com/ndragun92/gamedev-craft (MIT, (c) 2026 Nemanja Dragun, LICENSE kept at
+  `refs/gamedev-craft/LICENSE`, no NOTICE in the repo), `skills/gamedev-craft-character-animation/SKILL.md`,
+  copied on 2026-12-23 (main) into `.claude/skills/game-3d/refs/gamedev-craft/character-animation/`.
+  Both read in full before copying (thread "Add animation and game AI skills"): plain text, no scripts
+  called, nothing beyond the topic; fetched as raw files, nothing cloned or run.
 - `game-study` names open-source repos to read (Sketchbook, Yuka, Dive, recast-navigation-js,
   instanced-mesh, three-mesh-bvh, three-vrm, SimonDev tutorials; MIT; n8ao CC0; postprocessing
   zlib). Nothing of them is copied here; a game that copies code adds its own row.

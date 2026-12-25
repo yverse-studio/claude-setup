@@ -94,6 +94,8 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 
 ## 3. Assets and characters
 
+- **Figure motion and NPC behaviour:** before a walk, idle, turn or crowd-motion slice read [`refs/gamedev-craft/character-animation`](refs/gamedev-craft/character-animation/SKILL.md) (gait from distance over stride, planted feet, foot-slide tests); before NPC decisions, gaze or walking routes read [`refs/gamedev-skills/game-ai`](refs/gamedev-skills/game-ai/SKILL.md).
+- **A slice that moves** (before it asks for the gate): [`refs/critic-loop.md`](refs/critic-loop.md), a fresh critic compares a clip at a fixed spot with a real clip, one fix at a time, at most 8 builder rounds that are not gate rounds.
 - **A world that reacts** (NPC reaction ladder, scenario points, sound from sources, secondary motion, cheap wet streets, what to skip on the web): [`refs/living-world.md`](refs/living-world.md); crowd tiers in [`refs/crowds-and-lod.md`](refs/crowds-and-lod.md).
 - **No file without a manifest row.** `node scripts/check-assets.mjs assets/manifest.json`
   fails on a file with no row, a row with no file, or a licence that forbids a paid game
@@ -110,6 +112,7 @@ covers them. Stories are data: threads turn yskills' messages into `story/` file
 - **Moves are shared files**, not baked into models: VRMA from vrm.dev, or Mixamo FBX (free
   with an Adobe account, unmaintained) retargeted at load with `vrm-mixamo-retarget` or
   three-vrm's `loadMixamoAnimation` example; Quaternius Universal Animation Library is CC0.
+- **Our animation library** (laptop `lib/anims` under `STUDIO_ROOT`, `catalog.json`, 7 packs, licences, gaps): [`refs/animation-library.md`](refs/animation-library.md). Check it before searching the web.
 - **Places**: build from CC0 kits (Kenney, Quaternius, Poly Haven) in the project's DESIGN.md
   taste, with the photos as references. Shrink every .glb in CI with gltf-transform (meshopt or
   Draco, KTX2 textures at most 2048 px).

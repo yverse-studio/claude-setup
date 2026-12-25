@@ -9,6 +9,7 @@ Checks the diff and attacks the preview the way an outsider would.
 
 ## Every time
 
+- The brief for `security-reviewer` and `red-team` names the project's `docs/SECURITY.md` (template `templates/SECURITY.md`, made by `scaffold`); both read it first and judge against it. Before a launch, read the page again and fix any line that is no longer true, then update its `Last read` date; a stale line blinds the reviewers. A project without the page gets it from the template before the review.
 - Only ever attack the project's own preview, never production or third parties.
 - Secrets never in git, logs, screenshots or the bundle.
 

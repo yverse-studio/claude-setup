@@ -55,16 +55,16 @@
     ".claude/skills/operator/run.md": 6
   },
   "wide": {
-    "CLAUDE.md": 3,
+    "CLAUDE.md": 2,
     "docs/LESSONS-2026-10-11.md": 16,
     "docs/LESSONS-2026-11-12.md": 23,
-    "docs/LOOP.md": 12,
-    "docs/MAP.md": 59,
+    "docs/LOOP.md": 11,
+    "docs/MAP.md": 48,
     "docs/RESEARCH.md": 24,
     "docs/TEAMS.md": 35,
     "docs/TEST-PROJECTS.md": 18,
-    "docs/USING.md": 31,
-    "docs/WORKFLOW.md": 19,
+    "docs/USING.md": 35,
+    "docs/WORKFLOW.md": 18,
     "docs/base-delta.md": 10,
     "docs/character-creator.md": 14,
     "docs/character-workflow.md": 26,
@@ -76,8 +76,6 @@
     "docs/hands-off.md": 1,
     "docs/hq-rows.md": 16,
     "docs/incidents/2026-11-12-gate-loop.md": 26,
-    "docs/incidents/2026-11-15-level-order.md": 4,
-    "docs/incidents/2026-11-30-coordinator-misses.md": 4,
     "docs/laptop-folders.md": 34,
     "docs/luna2-handoff.md": 29,
     "docs/luna2-persona.md": 3,
@@ -86,7 +84,7 @@
     "docs/pc-claude-user.md": 24,
     "docs/permissions.md": 20,
     "docs/preproduction-workflow.md": 16,
-    "docs/renpy.md": 11,
+    "docs/renpy.md": 10,
     "docs/sound-template.md": 20,
     "docs/tech-traps.md": 5,
     "docs/templates/character-bible.md": 2,
@@ -95,30 +93,48 @@
     ".claude/skills/operator/SKILL.md": 39,
     ".claude/skills/operator/briefs.md": 5,
     ".claude/skills/operator/checklists.md": 16,
-    ".claude/skills/operator/gate.md": 60,
+    ".claude/skills/operator/gate.md": 52,
     ".claude/skills/operator/roles/analytics.md": 18,
-    ".claude/skills/operator/roles/animator.md": 41,
-    ".claude/skills/operator/roles/archivist.md": 8,
+    ".claude/skills/operator/roles/animator.md": 39,
+    ".claude/skills/operator/roles/archivist.md": 7,
     ".claude/skills/operator/roles/audio.md": 19,
-    ".claude/skills/operator/roles/character-td.md": 11,
+    ".claude/skills/operator/roles/character-td.md": 7,
     ".claude/skills/operator/roles/content-designer.md": 16,
-    ".claude/skills/operator/roles/designer.md": 34,
+    ".claude/skills/operator/roles/designer.md": 33,
     ".claude/skills/operator/roles/game-designer.md": 25,
     ".claude/skills/operator/roles/legal.md": 4,
     ".claude/skills/operator/roles/marketer.md": 5,
-    ".claude/skills/operator/roles/planner.md": 6,
+    ".claude/skills/operator/roles/planner.md": 5,
     ".claude/skills/operator/roles/playtester.md": 20,
-    ".claude/skills/operator/roles/programmer.md": 11,
-    ".claude/skills/operator/roles/project-manager.md": 19,
-    ".claude/skills/operator/roles/researcher.md": 12,
-    ".claude/skills/operator/roles/reviewer.md": 11,
+    ".claude/skills/operator/roles/programmer.md": 10,
+    ".claude/skills/operator/roles/project-manager.md": 17,
+    ".claude/skills/operator/roles/researcher.md": 9,
+    ".claude/skills/operator/roles/reviewer.md": 10,
     ".claude/skills/operator/roles/security.md": 4,
     ".claude/skills/operator/roles/sound-designer.md": 9,
     ".claude/skills/operator/roles/story-editor.md": 1,
-    ".claude/skills/operator/roles/story-writer.md": 2,
+    ".claude/skills/operator/roles/story-writer.md": 1,
     ".claude/skills/operator/roles/tester.md": 13,
     ".claude/skills/operator/run.md": 15
   },
+  "topics": {},
+  "topicAllow": [
+    {
+      "file": ".claude/skills/operator/roles/animator.md",
+      "starts": "One scene or one position per thread; at most one thread writes",
+      "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
+    },
+    {
+      "file": "docs/hq-rows.md",
+      "starts": "\"nach dem Gate-Merge\"), `link` = the PR or thread, `sessions[]` = the",
+      "reason": "a field example of the HQ row format, not a rule"
+    },
+    {
+      "file": ".claude/skills/operator/roles/character-td.md",
+      "starts": "One asset or one character part per thread; at most one thread writes the same",
+      "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
+    }
+  ],
   "guardedLong": {
     "CLAUDE.md": {
       "count": 2,
@@ -174,7 +190,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17875
+      "bytes": 17857
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -219,36 +235,18 @@
   },
   "maxBytes": {
     "global/attempt-guard.mjs": 5120,
+    ".claude/skills/operator/roles/project-manager.md": 9216,
     "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
-    "global/gate-rounds.mjs": 68608,
+    "global/gate-rounds.mjs": 70656,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 196096,
+    "global/rule-guard.mjs": 200704,
     "global/skill-overrides.mjs": 4096,
     "global/statusline.mjs": 2048,
-    "global/team-guard.mjs": 70656,
+    "global/team-guard.mjs": 71680,
     "docs/TEAMS.md": 34816,
     "docs/MAP.md": 47104,
-    ".claude/skills/operator/gate.md": 40736,
-    ".claude/skills/operator/roles/project-manager.md": 9216
-  },
-  "topics": {},
-  "topicAllow": [
-    {
-      "file": ".claude/skills/operator/roles/animator.md",
-      "starts": "One scene or one position per thread; at most one thread writes",
-      "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
-    },
-    {
-      "file": "docs/hq-rows.md",
-      "starts": "\"nach dem Gate-Merge\"), `link` = the PR or thread, `sessions[]` = the",
-      "reason": "a field example of the HQ row format, not a rule"
-    },
-    {
-      "file": ".claude/skills/operator/roles/character-td.md",
-      "starts": "One asset or one character part per thread; at most one thread writes the same",
-      "reason": "a rig or .blend has one writer; a file-level lock, not the thread cap"
-    }
-  ]
+    ".claude/skills/operator/gate.md": 40736
+  }
 }

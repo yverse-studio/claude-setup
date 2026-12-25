@@ -175,3 +175,12 @@ test('triggerFix also sets the preview deploy command for a game with D1, and on
   assert.equal(triggerFix(t(), 'npm run build', 'claude/x'), null, 'no deploy command wanted: the deploy command is left alone')
   for (const bad of ['npm run deploy', 'npx wrangler deploy', 'npm run deploy:preview; rm x', 5]) assert.throws(() => triggerFix(t(), 'npm run build', 'claude/x', bad), /plain preview command/)
 })
+
+test('FIX_TRIGGER wants a preview deploy command only for a game with D1', async () => {
+  const { wantedPreviewDeploy } = await import('./build-logs.mjs')
+  const { projectConfig } = await import('./new-project.mjs')
+  assert.equal(wantedPreviewDeploy(projectConfig('g', { kind: 'game', d1: true })), 'npm run deploy:preview')
+  for (const cfg of [{ kind: 'game', d1: false }, { kind: 'game' }, { kind: 'site', d1: true }, { kind: 'site', d1: false }, { kind: 'site', d1: true, preview: 'npx wrangler preview' }]) {
+    assert.equal(wantedPreviewDeploy(projectConfig('p', cfg)), undefined, JSON.stringify(cfg))
+  }
+})

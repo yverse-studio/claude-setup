@@ -4,7 +4,7 @@
 // the bot. The newest design/playtests/*.md (by played commit, then by name) changed in the PR must name the preview and a commit
 // no play file changed after, give pass/fail for all nine areas with a time and an existing
 // file as evidence (Controls and World life come first: a game that does not steer or whose people stand
-// still fails before anyone grades its look, vacation-game 2026-11-12), hold no pass-through fail, no template placeholder, and end with Not checked.
+// still fails before anyone grades its look, vacation-game 2026-11-12; World life names the people.jpg of `npm run people`), hold no pass-through fail, no template placeholder, and end with Not checked.
 // Escape hatch: a commit message in the PR with `playtest-ok: <reason>` waives a missing report, the
 // reason is printed; it never waives a report that holds a fail row.
 // Exit 0 ok, 1 violation, 2 could not run (never read 2 as 0).
@@ -23,8 +23,30 @@ export const isReport = (f) => /^design\/playtests\/[^/]+\.md$/.test(f)
 const TIME = /\b\d{1,2}:\d{2}\b/
 const MEDIA = /[\w./-]+\.(?:png|jpe?g|webm)\b/i
 
-// md: the report text. fileExists(rel): does a path relative to the report's folder exist.
-export function checkReport(md, fileExists) {
+/**
+ * World life rests on people who were filmed, not on a person who stood near them (vacation-game 2026-12-23: a green playtest while people stood in the
+ * pavement and walked through a wall). The row names the people.jpg of each `npm run people` run; the people.json beside it has no fault left open.
+ * `no people: <why>`, `nobody speaks: <why>` and `accepted: <feet|gaze|gait|wall|frozen> <why>` are the ways round, and the gate judges the reason.
+ */
+export function peopleErrors(evidence, read) {
+  if (/\bno people:\s*\S/i.test(evidence)) return []
+  const sheets = [...evidence.matchAll(/[\w./-]*people\.jpg/g)].map((m) => m[0])
+  if (!sheets.length) return ['World life: names no people.jpg of `npm run people` (or "no people: <why>")']
+  const errors = [], accepted = new Set([...evidence.matchAll(/\baccepted:\s*(feet|gaze|gait|wall|frozen)\s+\S/gi)].map((m) => m[1].toLowerCase()))
+  let spoke = false
+  for (const sheet of sheets) {
+    let run
+    try { run = JSON.parse(read(sheet.replace(/jpg$/, 'json'))) } catch { errors.push(`World life: ${sheet} has no readable people.json beside it`); continue }
+    if (!Array.isArray(run.faults) || !(run.watched > 0)) { errors.push(`World life: ${sheet}: nobody was watched in that run`); continue }
+    spoke ||= run.said?.length > 0
+    for (const f of run.faults) if (!accepted.has(f.fault)) errors.push(`World life: ${sheet}: ${f.fault}: ${f.who ? `${f.who} ` : ''}${f.says}`)
+  }
+  if (!spoke && !/\bnobody speaks:\s*\S/i.test(evidence)) errors.push('World life: nobody spoke in any people run, so looking at the player was not judged (start one beside someone who speaks, or "nobody speaks: <why>")')
+  return errors
+}
+
+// md: the report text. fileExists(rel): does a path relative to the report's folder exist. read(rel): its text.
+export function checkReport(md, fileExists, read) {
   const errors = []
   if (!/^Preview:\s*https:\/\/\S+/m.test(md)) errors.push('no "Preview: https://..." line')
   if (!/^Commit:\s*[0-9a-f]{7,40}\s*$/m.test(md)) errors.push('no "Commit: <sha>" line')
@@ -40,6 +62,7 @@ export function checkReport(md, fileExists) {
     const file = evidence.match(MEDIA)?.[0]
     if (!file) errors.push(`${area}: evidence names no png, jpg or webm`)
     else if (!fileExists(file)) errors.push(`${area}: evidence file ${file} does not exist`)
+    if (area === 'World life' && /^pass$/i.test(verdict)) errors.push(...peopleErrors(evidence, read))
   }
   if (!/^Not checked:/m.test(md)) errors.push('no "Not checked:" list')
   return errors
@@ -85,7 +108,7 @@ function main() {
 
   if (!report) fail(['a play file changed but the PR has no design/playtests/<date>-<sha>.md (roles/playtester.md)'])
   const md = readFileSync(report, 'utf8')
-  const errors = checkReport(md, (rel) => existsSync(join(dirname(report), rel)))
+  const errors = checkReport(md, (rel) => existsSync(join(dirname(report), rel)), (rel) => readFileSync(join(dirname(report), rel), 'utf8'))
   const sha = md.match(/^Commit:\s*([0-9a-f]{7,40})\s*$/m)?.[1]
   if (sha) {
     // the PR's own commits after the played one; commits that came in from the base branch do not count
