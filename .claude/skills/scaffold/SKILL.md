@@ -42,7 +42,9 @@ need it, and say so in the PR. Follow the order; each step commits on its own.
 8. Impressum and Datenschutz pages per the `legal` skill, in German and English, linked from the
    footer of every page; texts with placeholders for what only yskills can supply.
 9. `PLAN.md`, `features.json`, `PROGRESS.md` from the operator's `templates/` (PLAN.md and
-   features.json already exist from step 3 of `operator`; copy the rest).
+   features.json already exist from step 3 of `operator`; copy the rest), and `docs/SECURITY.md`
+   from `templates/SECURITY.md` with its four answers filled from PLAN.md (who uses it, what hurts
+   most, who attacks and how, what we accept). Leave no `<...>` line. [advisory]
 10. `.env.example` with every variable the code reads and no values (`VITE_*` and
     `NUXT_PUBLIC_*` are public); `.gitignore` with `node_modules`, `.output`, `.nuxt`, `dist`,
     `.env*` (not `.env.example`), `.dev.vars`, `.wrangler`, `.shots/`.
@@ -56,6 +58,7 @@ need it, and say so in the PR. Follow the order; each step commits on its own.
 - [ ] `npm run verify` passes locally; CI is green.
 - [ ] Every step above is done or named as skipped with the PLAN.md line that allows it.
 - [ ] No secret, no real `.env`, no value in `.env.example`.
+- [ ] `docs/SECURITY.md` answers all four questions, with today's date on its `Last read` line.
 - [ ] Phone (390px) and desktop (1440px) screenshots of the home page in the PR.
 
 Its gate is CI only (`gate.md`); don't merge, the gate does.
