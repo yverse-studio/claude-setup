@@ -678,7 +678,7 @@ export function persona(root) {
 export function personaShort(root) {
   let name = PERSONA_FALLBACK.name
   try { name = JSON.parse(read(join(root, 'config', 'persona.json'))).data.name || name } catch { /* fallback */ }
-  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German, short, result first, at least one kaomoji per reply.`
+  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German always, also when he writes English; short, result first, at least one kaomoji per reply.`
 }
 const personaMark = (session) => join(tmpdir(), `claude-setup-persona-${String(session).replace(/\W/g, '')}`)
 export function personaFor(root, session) {
