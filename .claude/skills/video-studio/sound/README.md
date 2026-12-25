@@ -8,7 +8,7 @@ Free-licence sounds for the video studio (yskills 2026-10-26: "free licence soun
 - `manifest.json` has one entry per file: `id`, `kind` (sfx or music), `category` (hit, thud, pop, tick, whoosh, riser, bell, glitch) or `mood` (chill, funky, playful, drive, cinematic, retro, tense), `tags`, `presets` it fits (real_talk, explainer, big), `source`, `url`, `licence`, `proof`, measured `lufs`/`rms`/`peak`/`seconds`, and `bpm` for music.
 - `licences/<source>/` keeps the licence text and the download page we took each file from.
 - SFX are peak-normalised to -3 dBFS, 48 kHz wav, so a cue's `gain_db` means the same for every file; `rms` says how loud it feels. Music is stored as downloaded; `mix` does the loudnorm.
-- Add files: write a `curation.json` (see the docstring of `scripts/sound_library.py`), `python3 scripts/sound_library.py add .claude/skills/video-studio/sound curation.json`, then `check`. The pick comes from the real file's spectrum and length, not its name: warm, low high-frequency risk first.
+- Add files: write a `curation.json` (see the docstring of `scripts/sound_library.py`), `python3 scripts/sound_library.py add <STUDIO_ROOT>/lib/sounds/video-studio curation.json`, then `check` on the same folder, then copy its `manifest.json` back here and bring the archive up to date (audio never goes into this folder). The pick comes from the real file's spectrum and length, not its name: warm, low high-frequency risk first.
 
 ## What is in (2026-10-26)
 

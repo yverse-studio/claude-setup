@@ -1,9 +1,11 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from sound_library import pick, problems
+from sound_library import main, pick, problems
 
 SHIPPED = Path(__file__).resolve().parent.parent / "sound"
 
@@ -45,6 +47,25 @@ class Check(unittest.TestCase):
         found = problems(library([{**CLEAN, "presets": ["vlog"]}, CLEAN]))
         self.assertTrue(any("presets" in line for line in found))
         self.assertTrue(any("duplicate" in line for line in found))
+
+
+class ManifestOnly(unittest.TestCase):
+    """CI has no audio (#884): the manifest rules still bite, a missing file does not."""
+
+    def test_missing_files_pass_only_with_the_flag(self):
+        root = str(library([CLEAN], files=()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["x", "check", root]), 1)
+            self.assertEqual(main(["x", "check", root, "--manifest-only"]), 0)
+            self.assertEqual(main(["x", "check", root, "--manifest"]), 2)  # an unknown flag is usage, never a pass
+
+    def test_the_manifest_rules_still_fail(self):
+        music = {**CLEAN, "kind": "music", "mood": "chill", "file": "music/chill/a.mp3", "bpm": 90}
+        self.assertEqual(problems(library([music], files=()), check_files=False), [])
+        for broken in ({**CLEAN, "licence": "CC-BY-4.0"}, {**CLEAN, "proof": None}, {**CLEAN, "proof": "licences/../x"}, {**CLEAN, "file": "/etc/passwd"},
+                       {**CLEAN, "file": None}, {**CLEAN, "lufs": None}, {**music, "bpm": None}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["x", "check", str(library([broken], files=())), "--manifest-only"]), 1, broken)
 
 
 class Paths(unittest.TestCase):

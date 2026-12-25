@@ -231,6 +231,44 @@ class Library(unittest.TestCase):
         self.assertIn("sound_library.py is missing", str(err.exception))
 
 
+class LibraryPlace(unittest.TestCase):
+    """The audio is not in the repo (#884): own folder first, then the studio root, then the manifest-only skill folder."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.own, self.studio = self.root / "own", self.root / "studio"
+        self.lib = self.studio / "lib/sounds/video-studio"
+        for d in (self.own, self.lib):
+            d.mkdir(parents=True)
+            (d / "manifest.json").write_text('{"entries": []}')
+
+    def place(self, **env):
+        with mock.patch.dict(os.environ, {k: str(v) for k, v in env.items()}):
+            for k in {"VIDEO_STUDIO_SOUND", "STUDIO_ROOT"} - set(env):
+                os.environ.pop(k, None)
+            return sound.default_library()
+
+    def test_order(self):
+        self.assertEqual(self.place(VIDEO_STUDIO_SOUND=self.own, STUDIO_ROOT=self.studio), self.own)
+        self.assertEqual(self.place(STUDIO_ROOT=self.studio), self.lib)
+        self.assertEqual(self.place(), sound.SKILL_SOUND_DIR)
+
+    def test_a_folder_without_a_manifest_is_skipped(self):
+        (self.own / "manifest.json").unlink()
+        self.assertEqual(self.place(VIDEO_STUDIO_SOUND=self.own, STUDIO_ROOT=self.studio), self.lib)
+
+    def test_mix_stops_when_the_audio_is_not_unpacked(self):
+        cues = self.root / "cues.json"
+        cues.write_text('[{"t": 0.5, "sfx": "thud"}]')
+        a = types.SimpleNamespace(preset="big", music=None, sfx_dir=sound.SKILL_SOUND_DIR, cues=str(cues), video="a.mp4", seed=0, force_music=False, o=str(self.root / "out"))
+        with mock.patch.object(sound, "probe", return_value=(3.0, False)), self.assertRaises(SystemExit) as err:
+            sound.cmd_mix(a)
+        self.assertIn("the audio is not in the repo", str(err.exception))
+        self.assertFalse((self.root / "out").exists())
+
+
 REAL_LIBRARY = Path(os.environ.get("VIDEO_STUDIO_WITH_LIBRARY", "/nonexistent"))  # a video-studio folder with the sound library
 
 

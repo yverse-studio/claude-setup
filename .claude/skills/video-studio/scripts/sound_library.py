@@ -77,7 +77,19 @@ def entry_problems(entry, library, check_files=True):
         found.append(f"{name}: licence proof {entry.get('proof')!r} missing or outside licences/")
     if not inside(library, entry.get("file")):
         found.append(f"{name}: file {entry.get('file')!r} missing or outside the library")
-    if kind == "music" and bpm is None:
+    return found
+
+
+def imported_problems(entry):
+    """What only an imported entry has (a curation pick not yet): paths, bpm, loudness. Needs no audio, so CI checks it too."""
+    if not isinstance(entry, dict):
+        return []
+    name, found = entry.get("id", "?"), []
+    for key, folder in (("proof", "licences"), ("file", "sfx" if entry.get("kind") == "sfx" else "music")):
+        parts = str(entry.get(key) or "").split("/")
+        if parts[0] != folder or ".." in parts:
+            found.append(f"{name}: {key} {entry.get(key)!r} is not a path in {folder}/")
+    if entry.get("kind") == "music" and entry.get("bpm") is None:
         found.append(f"{name}: music without bpm")
     if entry.get("lufs") is None and entry.get("rms") is None:
         found.append(f"{name}: not loudness-measured")
@@ -88,7 +100,7 @@ def problems(library, check_files=True):
     """Every reason the library is not clean; empty means clean. check_files=False checks the manifest alone (the audio lives outside the repo)."""
     found, seen = [], set()
     for entry in load(library)["entries"]:
-        found += entry_problems(entry, library, check_files)
+        found += entry_problems(entry, library, check_files) + imported_problems(entry)
         name = entry.get("id") if isinstance(entry, dict) else None
         if name in seen:
             found.append(f"{name}: duplicate id")
