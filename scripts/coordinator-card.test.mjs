@@ -328,7 +328,7 @@ test('the hook writes the count: a spawn prompt with a refused brief logs refuse
 // Gate round 1 of #501: the outcome is read from REAL briefCheck results, not from hand-written texts.
 const ROOT = join(import.meta.dirname, '..')
 const modelId = (tier) => readFileSync(join(ROOT, 'docs/TEAMS.md'), 'utf8').match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`))[1]
-const [SONNET_ID, FABLE_ID] = [modelId('Sonnet'), modelId('Fable')]
+const [SONNET_ID, OPUS_ID] = [modelId('Sonnet'), modelId('Opus')]
 const spawned = (brief) => `<wake reason="spawn"><relay>Template: x ${TEMPLATE_HASHES[0]}\n${brief}</relay></wake>` // #872: stamped like a rendered brief
 const BODY = '\nItem: M50\nPlan: #714\nAcceptance: tests pass\nModel: x\nSkills: x\nDone when: tests pass\nStop when: 3 rounds\nStart: read MEMORY.md first\nThreads: list_threads checked, none open on this topic'
 test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is repaired, a wrong model next to another gap is wrong-model', async () => {
@@ -343,7 +343,7 @@ test('a real briefCheck result is sorted right: a Reviewer\'s gate.md note is re
   const mixed = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, SONNET_ID)
   assert.match(mixed, /^Brief check[\s\S]*in 2 places[\s\S]*restart it on that model/, mixed)
   assert.equal(startOutcome(mixed).outcome, 'wrong-model', 'the restart text among the items decides')
-  const plain = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, FABLE_ID)
+  const plain = await briefCheck(spawned(`Role: Planner · Kit: setup · Size: M${BODY.replace('Item: M50\n', '')}\nPrior art: obra/superpowers -> adapt, because it exists`), ROOT, OPUS_ID)
   assert.equal(startOutcome(plain).outcome, 'refused')
 })
 
@@ -469,6 +469,12 @@ test('#730: an upper-case UUID is a real session and its file is counted', () =>
 })
 
 // ---- #743: the card is cut by use; CARD_MAX stays 7,400 (raising it again is the pattern the audit names). 2026-11-22 (#756): the who-builds paragraph of TEAMS.md rides on the card, so the free headroom bound went from 800 to 350 and the two bounds below moved with it.
+test('the card shows model and effort first in each roster row, and the start rule passes both (yskills 2026-12-23)', () => {
+  const card = buildCard()
+  for (const row of [/^- Planner: Opus \(xhigh\)/m, /^- Programmer: Sonnet at S; Opus \(xhigh\)/m, /^- Reviewer: Opus \(xhigh\)/m, /^- Tester: Opus;/m]) assert.match(card, row)
+  assert.match(card, /start_thread passes `model`, `effort`/)
+})
+
 test('#743: the card with the 7-day line is at most 7,400 characters (the who-builds paragraph of TEAMS.md rides on the card, 2026-11-22; the owner-correction line, #868; the Settled line and header part, #873), CARD_MAX is 7,600, 200 stay free', () => {
   assert.equal(CARD_MAX, 7600)
   const line = 'Thread starts, last 7 days (as of 2026-11-22): 7, started 6 (6 self-filled), refused 1, wrong-model 0 (false starts 14%).'
