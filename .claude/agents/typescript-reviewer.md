@@ -3,6 +3,7 @@ name: typescript-reviewer
 description: "TypeScript/JavaScript review: types, async, Node and web security. Use for all TS/JS changes."
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: high
 ---
 
 ## Prompt Defense Baseline

@@ -17,9 +17,6 @@
     "docs/game-pipeline.md": 13,
     "docs/github-rules.md": 2,
     "docs/laptop-folders.md": 14,
-    "docs/luna2-handoff.md": 8,
-    "docs/luna2-persona.md": 2,
-    "docs/luna2.md": 2,
     "docs/outbox.md": 2,
     "docs/pc-claude-user.md": 9,
     "docs/permissions.md": 8,
@@ -68,9 +65,6 @@
     "docs/github-rules.md": 9,
     "docs/hands-off.md": 1,
     "docs/laptop-folders.md": 34,
-    "docs/luna2-handoff.md": 29,
-    "docs/luna2-persona.md": 3,
-    "docs/luna2.md": 12,
     "docs/outbox.md": 6,
     "docs/pc-claude-user.md": 24,
     "docs/permissions.md": 20,
@@ -124,15 +118,15 @@
   "guardedLong": {
     "CLAUDE.md": {
       "count": 2,
-      "bytes": 2190
+      "bytes": 2189
     },
     "docs/MAP.md": {
       "count": 1,
-      "bytes": 16645
+      "bytes": 16764
     },
     "docs/TEAMS.md": {
       "count": 2,
-      "bytes": 3001
+      "bytes": 3038
     },
     "docs/USING.md": {
       "count": 1,
@@ -145,10 +139,6 @@
     "docs/character-workflow.md": {
       "count": 2,
       "bytes": 2635
-    },
-    "docs/luna2.md": {
-      "count": 1,
-      "bytes": 1228
     },
     "docs/pc-claude-user.md": {
       "count": 2,
@@ -164,7 +154,7 @@
     },
     "docs/tech-traps.md": {
       "count": 1,
-      "bytes": 2680
+      "bytes": 2701
     },
     ".claude/skills/operator/SKILL.md": {
       "count": 1,
@@ -172,7 +162,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17875
+      "bytes": 17877
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -221,13 +211,12 @@
     "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
-    "global/gate-rounds.mjs": 68608,
+    "global/gate-rounds.mjs": 70656,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 194560,
-    "global/skill-overrides.mjs": 4096,
+    "global/rule-guard.mjs": 200704,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,
-    "docs/TEAMS.md": 34816,
+    "docs/TEAMS.md": 35328,
     "docs/MAP.md": 47104,
     ".claude/skills/operator/gate.md": 40736
   }

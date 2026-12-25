@@ -41,7 +41,7 @@ When a level shows a place that exists (a trip, a city, a shop), research it in 
 ## What the doc must settle
 
 - **Real moment:** his words on the moment the level copies (above), or `none: invented`.
-- **Controls:** view, camera, movement and touch; each row of [`controls-baseline.md`](../../game-ux/refs/controls-baseline.md) yes or an exception, with this game's numbers; the genre's standard (a 3D walk: first or third person with mouse or drag look) unless a line says why not.
+- **Controls:** view, camera, movement and touch; each row of [`controls-baseline.md`](../../../../mods/setup-domains/skills/game-ux/refs/controls-baseline.md) yes or an exception, with this game's numbers; the genre's standard (a 3D walk: first or third person with mouse or drag look) unless a line says why not.
 - **Core loop:** the verb the player repeats every few seconds, in one sentence, and the reward that closes it. Test: a stranger understands it in 30 seconds without text.
 - **Session length:** the shortest satisfying run and the longest, in seconds, from the platform's norm (links to the references), and where it ends well (a win, a score, a cliffhanger).
 - **Progression:** what the player owns after run 1, run 5 and run 20; what unlocks when; the pool of choices (upgrades, items) with counts and how a choice changes play, not a stat.

@@ -10,7 +10,6 @@ import { test } from 'node:test'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { studioPath } from './paths.mjs'
-import { resolveLink } from './link-target.mjs'
 import { GUARD_FILES, TEMPLATE_HASHES, guardSetManifest, setHash } from '../global/team-guard.mjs'
 
 // #922: refresh installs the guards only with a guards.json whose hashes they match; the fake curl serves this manifest (contentFor: what it writes for each guard).
@@ -130,7 +129,7 @@ test('installed hooks: narrow matchers, no double firing, fast, never blocking',
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-test('check.mjs fails on an untagged never rule, a long description and an agent without maxTurns', () => {
+test('check.mjs fails on an untagged never rule, a long description and an agent without maxTurns or effort', () => {
   const copy = mkdtempSync(join(tmpdir(), 'guards-repo-'))
   try {
     cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
@@ -138,13 +137,13 @@ test('check.mjs fails on an untagged never rule, a long description and an agent
     assert.equal(run().status, 0)
     const md = join(copy, 'CLAUDE.md')
     writeFileSync(md, `${readFileSync(md, 'utf8')}\n- Always do the untagged thing.\n`)
-    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    const skill = join(copy, 'mods/setup-skills/skills/watch/SKILL.md')
     writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^description: [^\r\n]*/m, `description: "Use when ${'x'.repeat(220)}"`))
     const agent = join(copy, '.claude/agents/evaluator.md')
-    writeFileSync(agent, readFileSync(agent, 'utf8').replace(/^maxTurns: [^\r\n]*\r?\n/m, ''))
+    writeFileSync(agent, readFileSync(agent, 'utf8').replace(/^maxTurns: [^\r\n]*\r?\n/m, '').replace(/^effort: [^\r\n]*\r?\n/m, ''))
     const r = run()
     assert.equal(r.status, 1)
-    for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
+    for (const want of ['never/always rule without', 'description is', 'own agents need maxTurns', 'effort "" is not one of']) assert.ok(r.stderr.includes(want), `missing: ${want}\n${r.stderr}`)
   } finally { rmSync(copy, { recursive: true, force: true }) }
 })
 
@@ -160,7 +159,7 @@ test('check.mjs fails when a skill is over 20,000 bytes (#879)', () => {
     cpSync(root, copy, { recursive: true, filter: (p) => !p.includes(`${join(root, '.git')}`) })
     const run = () => spawnSync(process.execPath, [join(copy, 'scripts', 'check.mjs')], { encoding: 'utf8' })
     assert.equal(run().status, 0)
-    const skill = join(copy, '.claude/skills/watch/SKILL.md')
+    const skill = join(copy, 'mods/setup-skills/skills/watch/SKILL.md')
     writeFileSync(skill, `${readFileSync(skill, 'utf8')}\n${'x'.repeat(20000)}\n`)
     const r = run()
     assert.equal(r.status, 1)
@@ -353,7 +352,7 @@ test('team guard: blocks Agent and thread starts without model, passes with one'
 test('team guard: an unknown or wrong role is refused with the roles that kit accepts; Story Writer and Story Editor are Roster roles on story', async () => {
   const { decide, rolesForKit } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const brief = (role, kit, size = 'M') => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/TEAMS.md and .claude/skills/storyteller checked; adapt, because the story team exists${FULL.replace(/\nGate:[^\n]*/, '')}\nGate: Reviewer · story gate before owner`, title: `${role} · kapitel`, model: 'claude-x-1' })
+  const brief = (role, kit, size = 'M') => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/TEAMS.md and mods/setup-domains/skills/storyteller checked; adapt, because the story team exists${FULL.replace(/\nGate:[^\n]*/, '')}\nGate: Reviewer · story gate before owner`, title: `${role} · kapitel`, model: 'claude-x-1' })
   const out = (role, kit) => decide('mcp__hearthbot__start_thread', brief(role, kit), [], [], teams).block ?? ''
   assert.deepEqual(out('Story Writer', 'story'), '', 'Story Writer passes on story')
   assert.match(out('Storyteller', 'story'), /is no role.*on the story kit pick one of .*Story Writer, Story Editor/, 'an unknown role lists the story kit roles')
@@ -368,7 +367,7 @@ test('team guard: an unknown or wrong role is refused with the roles that kit ac
 test('team guard: a Character TD thread starts on game and story, needs the Gate and Sheet lines, a typo in the role blocks', async () => {
   const { decide } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
-  const brief = (kit, { role = 'Character TD', size = 'M', gate = true, sheet = true } = {}) => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/clothing-pipeline.md and .claude/skills/asset-intake checked; adapt, because the fit rules exist${FULL.replace(/\nGate:[^\n]*/, '')}${gate ? '\nGate: Reviewer · gate asset intake before owner' : ''}${sheet ? '\nSheet: n/a intake of a download, no new body or look' : ''}\nPre-gate: gate/hoodie/PREGATE.md`, title: `${role} · hoodie`, model: 'claude-x-1' })
+  const brief = (kit, { role = 'Character TD', size = 'M', gate = true, sheet = true } = {}) => ({ brief: `Role: ${role} · Kit: ${kit} · Size: ${size}\nPrior art: docs/clothing-pipeline.md and mods/setup-domains/skills/asset-intake checked; adapt, because the fit rules exist${FULL.replace(/\nGate:[^\n]*/, '')}${gate ? '\nGate: Reviewer · gate asset intake before owner' : ''}${sheet ? '\nSheet: n/a intake of a download, no new body or look' : ''}\nPre-gate: gate/hoodie/PREGATE.md`, title: `${role} · hoodie`, model: 'claude-x-1' })
   for (const kit of ['game', 'story']) assert.deepEqual(decide('mcp__hearthbot__start_thread', brief(kit), [], [], teams), {}, `Character TD passes on ${kit}`)
   for (const kit of ['site', 'app', 'setup']) assert.match(decide('mcp__hearthbot__start_thread', brief(kit), [], [], teams).block ?? '', /not on the `\w+` kit's team/, `Character TD is skipped on ${kit}`)
   assert.equal(decide('mcp__hearthbot__start_thread', brief('game', { gate: false }), [], [], teams).block, undefined, 'size M without the Gate line is a recoverable gap, no block (#761)')
@@ -566,7 +565,7 @@ test('rule guard: the spawn brief names a role, the thread gets its Roster row a
   const wake = (reason, body) => `<wake reason="${reason}">\n<relay>\n  <note>\n      ${body}\n  </note>\n</relay>\n</wake>`
   assert.doesNotMatch(run(wake('mention', 'Role: Tester · Kit: app · Size: L')).stdout, /you are the/, 'a later wake quoting a brief is not this thread\'s role')
   const out = JSON.parse(run(wake('spawn', 'Role: Reviewer · Kit: setup · Size: S\nModel: sonnet')).stdout).hookSpecificOutput.additionalContext
-  assert.match(out, /you are the Reviewer[\s\S]*Model: Fable[\s\S]*# Reviewer/)
+  assert.match(out, /you are the Reviewer[\s\S]*Model: Opus[\s\S]*# Reviewer/)
   assert.ok(out.length < 10_000, 'hook output over 10,000 characters is cut to a preview')
   assert.doesNotMatch(run(wake('spawn', 'Role: Reviewer · Kit: setup · Size: S')).stdout, /you are the/, 'once per session')
   const { roleOf } = await import('../global/rule-guard.mjs')
@@ -983,8 +982,11 @@ test('team guard: an Agent call cannot run a gate agent below its file model', a
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer', model: 'opus' }, dirs).block, undefined)
   assert.equal(decide('Agent', { subagent_type: 'code-reviewer' }, dirs).block, undefined, 'the file model applies')
   assert.equal(decide('Agent', { subagent_type: 'build-error-resolver', model: 'opus' }, dirs).block, undefined, 'a higher tier passes')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'opus' }, dirs), null, 'Opus takes Fable when it is out of credits')
-  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'fable')
+  const fable = mkdtempSync(join(tmpdir(), 'fable-agent-')) // no agent file is on Fable since 2026-12-23; the rule still holds for one
+  writeFileSync(join(fable, 'judge.md'), '---\nname: judge\nmodel: fable\n---\n')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'opus' }, [fable]), null, 'Opus takes Fable when it is out of credits')
+  assert.equal(downgraded({ subagent_type: 'judge', model: 'sonnet' }, [fable]), 'fable')
+  assert.equal(downgraded({ subagent_type: 'architect', model: 'sonnet' }, dirs), 'opus')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'sonnet', prompt: 'yskills named sonnet' }, dirs), null, 'a model yskills named')
   assert.equal(downgraded({ subagent_type: 'code-reviewer', model: 'inherit' }, dirs), null, 'no tier, nothing to compare')
   assert.equal(downgraded({ subagent_type: 'no-such-agent', model: 'haiku' }, dirs), null, 'no agent file')
@@ -998,8 +1000,8 @@ test('team guard: a thread start runs its role on the tier its Roster row names'
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size) => `Role: ${role} · Kit: setup · Size: ${size}${FULL}\nPrior art: claude-setup/global guards checked -> adapt, because they exist`
   assert.ok(wrongModel(brief('Planner', 'M'), 'sonnet', teams))
-  assert.ok(wrongModel(brief('Planner', 'M'), 'opus', teams), 'S5: the Planner thread is Fable; Opus only when Fable is unavailable')
-  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row names Fable')
+  assert.equal(wrongModel(brief('Planner', 'M'), 'opus', teams), null, 'yskills 2026-12-23: the Planner thread is Opus 5.6')
+  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row still names Fable for a hard task')
   assert.ok(wrongModel(brief('Programmer', 'M'), 'sonnet', teams), 'an M lead is not a Sonnet thread (yskills 2026-11-22)')
   assert.equal(wrongModel(brief('Programmer', 'M'), 'opus', teams), null, 'the M lead is Opus')
   // gate.md Rounds 2: the Fable gate director runs as a Designer thread (11-12: that start was refused for lack of a row).
@@ -1072,13 +1074,13 @@ test('team guard: a Roster exception passes with its reason in the brief', async
 })
 
 // #650 (gate of #647): a generated brief writes the model id (`Model: <model id>`), so the row's fallback ("Opus when Fable is unavailable") must pass with its reason on that line too.
-test('#650: a Reviewer on Opus passes with its reason on a Model line that holds a model id, not without it, and Sonnet never', async () => {
+test('#650: a Reviewer on Opus passes with or without a reason on a Model line that holds a model id, and Sonnet never', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = 'Role: Reviewer · Kit: setup · Size: M'
   const [opus, sonnet] = ['Opus', 'Sonnet'].map((t) => teams.match(new RegExp(`${t} \\((claude-[\\w.-]+)\\)`))[1]) // the ids come from the Models line: check.mjs allows no second copy
   assert.equal(wrongModel(`${brief}\nModel: ${opus} (Fable is unavailable)`, opus, teams), null)
-  assert.ok(wrongModel(`${brief}\nModel: ${opus}`, opus, teams), 'no reason, still a guess')
+  assert.equal(wrongModel(`${brief}\nModel: ${opus}`, opus, teams), null, 'Opus is the Reviewer row since 2026-12-23')
   assert.ok(wrongModel(`${brief}\nModel: ${sonnet} (Fable is unavailable)`, sonnet, teams), 'a tier the row never names stays blocked')
 })
 
@@ -1174,17 +1176,17 @@ test('team guard #761: a loose stamp line passes, only judgment gaps block, the 
   assert.ok(stamped('Role · Kit · Size: Reviewer · setup · M') && !stamped('Make a bee video.'))
   // (d) (d2) recoverable and derived gaps no longer block
   assert.equal(dec('Role: Reviewer · Kit: setup · Size: M', without('Model', 'Skills', 'Start')), '', 'Model, Skills and Start are the thread\'s to fill')
-  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer' }), '', 'Done when, Stop when, Threads are recoverable')
+  assert.equal(dec('Role: Programmer · Kit: setup · Size: M', without('Done when', 'Stop when', 'Threads').filter((l) => !l.startsWith('Acceptance')).concat('Acceptance: node --test passes'), { role: 'Programmer', model: 'opus' }), '', 'Done when, Stop when, Threads are recoverable')
    // (e) (f) (g) (h) (i) (j): what stays a block
   const game = (role, lines) => dec(`Role: ${role} · Kit: game · Size: M`, lines, { role, model: 'opus' })
   assert.match(game('Game Designer', without('Level')), /Level:/, 'a game-kit Game Designer needs Level')
   assert.match(dec('Role: Reviewer · Kit: nonsense · Size: M', base), /no kit/, 'Kit: nonsense')
   const sheetLines = ['Target image: lib/characters/CH_x/approval/A.png', 'Source: lib/characters/CH_x/source/A.blend', 'Level: n/a fixture, this slice changes no level']
   assert.match(game('Programmer', [...base, ...sheetLines]), /Sheet:/, 'a game Programmer needs Sheet')
-  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer' }), new RegExp(`${key}:`), `size M needs ${key}`)
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer' }), /Acceptance:/, 'Acceptance or Done when')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer' }), /Prior art:/, 'Prior art stays')
-  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'fable' }), /Tester:/, 'size L Programmer needs Tester')
+  for (const key of ['Item', 'Plan']) assert.match(dec('Role: Programmer · Kit: setup · Size: M', without(key), { role: 'Programmer', model: 'opus' }), new RegExp(`${key}:`), `size M needs ${key}`)
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Acceptance', 'Done when'), { role: 'Programmer', model: 'opus' }), /Acceptance:/, 'Acceptance or Done when')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: M', without('Prior art'), { role: 'Programmer', model: 'opus' }), /Prior art:/, 'Prior art stays')
+  assert.match(dec('Role: Programmer · Kit: setup · Size: L', base, { role: 'Programmer', model: 'opus' }), /Tester:/, 'size L Programmer needs Tester')
 })
 
 // #761 follow-up: rule-guard's own readers (role card, skill list, start log row) read the loose stamp too; both normStamp copies are one function.
@@ -1242,8 +1244,8 @@ test('team guard #761: Acceptance still blocks at size M and L next to a filled 
   assert.equal(dec('M', base, 'opus'), '', 'fixture passes')
   assert.match(dec('M', noAcc, 'opus'), /Acceptance:/, 'no Acceptance line at M, Done when filled')
   assert.match(dec('M', [...noAcc, 'Acceptance: <what counts as accepted>'], 'opus'), /Acceptance:/, 'placeholder at M')
-  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'fable'), '', 'size L fixture passes')
-  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'fable'), /Acceptance:/, 'no Acceptance at L')
+  assert.equal(dec('L', [...base, 'Tester: Tester · app'], 'opus'), '', 'size L fixture passes')
+  assert.match(dec('L', [...noAcc, 'Tester: Tester · app'], 'opus'), /Acceptance:/, 'no Acceptance at L')
   // size S: no Item, Plan or Acceptance needed
   const small = ['Model: claude-x-1', 'Prior art: none, because a test brief', 'Fix the typo in the README.']
   assert.equal(dec('S', small, 'sonnet'), '', 'size S starts')
@@ -1554,16 +1556,11 @@ test('rule-guard: a skill that cannot load shows in the receipt and its file is 
     const names = ['impeccable', 'publish', 'design-critic']
     const status = skillStatus(names, { root, home, cwd: home })
     assert.deepEqual(status.loaded, ['publish'])
-    assert.equal(missingNote(status), 'missing: impeccable, design-critic (read .claude/skills/impeccable/SKILL.md, .claude/agents/design-critic.md instead)')
+    assert.equal(missingNote(status), 'missing: impeccable, design-critic (read mods/setup-skills/skills/impeccable/SKILL.md, .claude/agents/design-critic.md instead)')
     assert.equal(missingNote({ missing: [] }), 'missing: none')
     assert.match(missingNote({ missing: [{ name: 'nope', path: null }] }), /no file for nope/, 'a name with no file anywhere is still said')
     const full = join(home, 'full')
-    cpSync(join(root, 'mods', 'setup-skills'), join(full, 'setup-skills'), { recursive: true, dereference: true })
-    // a Windows clone (core.symlinks=false) holds each skill link as a text file; copy the folder it names (#419)
-    for (const n of readdirSync(join(full, 'setup-skills', 'skills'))) {
-      const at = join(full, 'setup-skills', 'skills', n)
-      if (statSync(at).isFile()) { rmSync(at); cpSync(resolveLink(join(root, 'mods', 'setup-skills', 'skills', n)), at, { recursive: true, dereference: true }) }
-    }
+    cpSync(join(root, 'mods', 'setup-skills'), join(full, 'setup-skills'), { recursive: true })
     writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'setup-skills@x': [{ installPath: join(full, 'setup-skills') }] } }))
     assert.deepEqual(skillStatus(['impeccable', 'ui-review'], { root, home, cwd: home }).missing, [], 'a fresh plugin copy carries the design skills')
     assert.ok(existsSync(join(full, 'setup-skills', 'skills', 'ui-review', 'scripts', 'design-check.mjs')), 'design-check.mjs resolves from the skill folder')
@@ -1572,7 +1569,7 @@ test('rule-guard: a skill that cannot load shows in the receipt and its file is 
     assert.match(line, / · missing: impeccable, design-critic \(read /, 'the receipt carries it')
     const reads = (arg) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: arg }] } })
     assert.match(fallbackUnread(status, '') ?? '', /impeccable\/SKILL\.md.*design-critic\.md/, 'unread fallback files are named')
-    assert.equal(fallbackUnread(status, [reads({ file_path: '/x/.claude/skills/impeccable/SKILL.md' }), reads({ file_path: '/x/.claude/agents/design-critic.md' })].join('\n')), null)
+    assert.equal(fallbackUnread(status, [reads({ file_path: '/x/mods/setup-skills/skills/impeccable/SKILL.md' }), reads({ file_path: '/x/.claude/agents/design-critic.md' })].join('\n')), null)
     assert.equal(fallbackUnread({ loaded: [], missing: [] }, ''), null, 'nothing missing, nothing to read')
     assert.equal(roleOf('Role: Designer · Kit: game', readFileSync(join(root, 'docs/TEAMS.md'), 'utf8'))?.name, 'Designer')
   } finally { rmSync(home, { recursive: true, force: true }) }
@@ -1594,10 +1591,10 @@ test('rule-guard: the hook blocks a first reply until the fallback files are rea
     assert.equal(unread.status, 2, 'the right receipt is not enough: the fallback files are read first')
     assert.match(unread.stderr, /read what stands in for it[\s\S]*impeccable\/SKILL\.md/)
     const read = (f) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `r${f.length}`, name: 'Read', input: { file_path: `/home/user/claude-setup/${f}` } }] } })
-    const done = [spawned, ...['.claude/skills/impeccable/SKILL.md', '.claude/skills/ui-review/SKILL.md', '.claude/agents/design-critic.md', '.claude/skills/operator/roles/designer.md'].map(read)].join('\n')
+    const done = [spawned, ...['mods/setup-skills/skills/impeccable/SKILL.md', 'mods/setup-skills/skills/ui-review/SKILL.md', '.claude/agents/design-critic.md', '.claude/skills/operator/roles/designer.md'].map(read)].join('\n')
     assert.equal(run(done, `${receipt}\nHi (◕‿◕)`).status, 0, 'files read, receipt copied: the reply goes out')
     assert.equal(blocked.status, 2)
-    assert.match(blocked.stderr, /missing: frontend-design, impeccable, ui-review \(read \.claude\/skills\/impeccable\/SKILL\.md, \.claude\/skills\/ui-review\/SKILL\.md instead; no file for frontend-design\)/, 'an empty home says what is missing, with the file to read')
+    assert.match(blocked.stderr, /missing: frontend-design, impeccable, ui-review \(read mods\/setup-skills\/skills\/impeccable\/SKILL\.md, mods\/setup-skills\/skills\/ui-review\/SKILL\.md instead; no file for frontend-design\)/, 'an empty home says what is missing, with the file to read')
     // No checkout at or above the cwd (a project thread that did not add_repo): never a false `none`.
     rmSync(join(dir, 'claude-setup'), { force: true })
     rmSync(join(tmpdir(), `claude-setup-guardlog-${id}.jsonl`), { force: true }) // #729: this session already used its two form refusals; the bare case is a fresh session
@@ -1847,15 +1844,15 @@ test('team guard (M30): a brief without Item, Plan or Acceptance names each miss
   assert.deepEqual(missingLines(brief.replace(/\nItem:[^\n]*/, '\nItem: new')), [])
 })
 
-test('team guard (M30): a Planner at size L runs on Fable only; M needs Fable too; a stated reason passes', async () => {
+test('team guard (M30): a Planner runs on Opus 5.6, Fable stays allowed for a hard task; Sonnet never', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const id = (tier) => teams.match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`, 'i'))[1]
   const brief = (size) => `Role: Planner · Kit: setup · Size: ${size}`
-  assert.ok(wrongModel(brief('L'), id('Opus'), teams), 'Opus is refused for a Planner at L')
+  assert.equal(wrongModel(brief('L'), id('Opus'), teams), null, 'Opus 5.6 is the Planner at L (yskills 2026-12-23)')
   assert.equal(wrongModel(brief('L'), id('Fable'), teams), null)
   assert.ok(wrongModel(brief('L'), id('Sonnet'), teams))
-  assert.ok(wrongModel(brief('M'), id('Opus'), teams), 'S5: M is Fable too')
+  assert.equal(wrongModel(brief('M'), id('Opus'), teams), null, 'M is Opus too')
   assert.equal(wrongModel(`${brief('M')}\nModel: opus (Fable unavailable)`, id('Opus'), teams), null, 'S5: the way out at M')
   assert.equal(wrongModel(`${brief('L')}\nModel: opus (Fable is out of credits)`, id('Opus'), teams), null, 'the Models line lets Opus take over, said in the brief')
 })
@@ -1866,10 +1863,10 @@ test('team guard (S5): the Roster model cells, table-driven', async () => {
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size, extra = '') => `Role: ${role} · Kit: setup · Size: ${size}${extra}`
   const rows = [
-    ['Planner', 'M', 'opus', '', true], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'opus', '\nModel: opus (Fable unavailable)', false],
-    ['Reviewer', 'M', 'opus', '', true], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'opus', '\nModel: opus (Fable unavailable)', false],
+    ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'sonnet', '', true],
+    ['Reviewer', 'M', 'opus', '', false], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'sonnet', '', true],
     ['Researcher', 'M', 'sonnet', '', true], ['Researcher', 'M', 'opus', '', false],
-    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', false], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
+    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', true], ['Programmer', 'L', 'fable', '\nModel: fable (stuck twice)', false], ['Programmer', 'L', 'fable', '\nModel: fable (xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (effort: xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (at effort xhigh)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (xhigh effort)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (effort medium)', true], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
   ]
   for (const [role, size, model, extra, refused] of rows) assert.equal(!!wrongModel(brief(role, size, extra), model, teams), refused, `${role} ${size} on ${model}${extra ? ' with a reason' : ''}`)
 })
@@ -2170,6 +2167,8 @@ test('rule-guard: a pointer-only playbook is read before the first reply (#728)'
   const run = (transcript, text = 'Hi (◕‿◕)') => { writeFileSync(tfile, transcript); return spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: tfile, tool_name: 'mcp__hearthbot__post_message', tool_input: { text } }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_HOME: dir } }) }
   try {
     writeFileSync(rolefile, 'Game Designer')
+    // #881: the role's skills load from the plugins in a real thread; here they stand as user skills of the test home
+    for (const n of ['game-3d', 'game-ux']) { mkdirSync(join(dir, '.claude', 'skills', n), { recursive: true }); writeFileSync(join(dir, '.claude', 'skills', n, 'SKILL.md'), `# ${n}`) }
     assert.ok(statSync(join(root, '.claude/skills/operator/roles/game-designer.md')).size > 9000, 'the case needs a playbook over the card cap')
     const receipt = run(spawned).stderr.match(/TEAMS\.md\): (Thread · .*)/)?.[1] ?? ''
     assert.match(receipt, /^Thread · Game Designer/)

@@ -47,10 +47,10 @@ others come from the home linked in the row.
 ## HUD/UI
 
 1. **Reference (K.O.):** the plan's link to the owner's reference card (M28), or 3 to 6 captures in `design/reference/`; each HUD element names the capture it takes from ([`roles/designer.md`](roles/designer.md), Art direction first).
-2. **Design check:** `node .claude/skills/ui-review/scripts/design-check.mjs` passes (Direction with three captures, palette, type scale, `## Bar`).
+2. **Design check:** `node mods/setup-skills/skills/ui-review/scripts/design-check.mjs` passes (Direction with three captures, palette, type scale, `## Bar`).
 3. **Palette match:** 5 or more colours sampled from the HUD screenshot each map to a role of the `## Palette` table within ΔE2000 10 *(set here)*; mean HUD panel luminance within 15 % of the reference capture's *(set here)*.
 4. **Contrast:** every text pair 4.5:1, large text and UI parts 3:1; in grayscale the player, danger and pickups still read (named view).
-5. **Slop:** `design-critic` names 0 patterns from [`SLOP.md`](../ui-review/SLOP.md), pattern 14 (web-dashboard HUD) included.
+5. **Slop:** `design-critic` names 0 patterns from [`SLOP.md`](../../../mods/setup-skills/skills/ui-review/SLOP.md), pattern 14 (web-dashboard HUD) included.
 6. **Sizes:** screenshots at 390 and 1440 px, 320 px walked: no sideways scroll, targets 24 px or more, 44 px for the main action.
 7. **Motion:** press state within 100 ms, transitions 150 to 400 ms ease-out, `prefers-reduced-motion` lands on the end state (designer.md, UI/UX bar).
 8. **Play before look (K.O.):** the playtest report passes its Controls and World life rows on this build (`gate.md`, Game PRs).
@@ -67,7 +67,7 @@ others come from the home linked in the row.
 7. **Opacity and completeness:** every body and prop opaque, and every object the scene needs listed visible yes or no in one non-POV frame (Contact gate, rows 3 and 5).
 8. **Floor and limbs:** planted feet within 5 mm of the floor in `_check.json` *(set here)*; elbow and knee poles checked from a second camera.
 9. **Face and hands:** one blink every 3 to 5 s and none on the seam frame; finger curl differs by 10 to 15 degrees between loop halves.
-10. **Captured game clips:** 0 repeated frames by per-frame mean difference ([`video-studio/learnings.md`](../video-studio/learnings.md), 2026-11-12).
+10. **Captured game clips:** 0 repeated frames by per-frame mean difference ([`video-studio/learnings.md`](../../../mods/setup-domains/skills/video-studio/learnings.md), 2026-11-12).
 11. **Pre-gate file (K.O.):** `node scripts/pipeline-gates.mjs pregate <file> --stage gate` prints OK (`gate.md`, Before a builder asks for a gate).
 
 ## Scene render

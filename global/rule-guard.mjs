@@ -174,7 +174,7 @@ export function decideRule(tool, input = {}, env = {}, published = [], board = n
   }
   const republish = input.file_path && !input.type_url && published.includes(input.file_path)
   const newArtifact = (tool === 'Artifact' && !input.url && !input.asset && !republish && [undefined, 'publish'].includes(input.action)) || tool === 'mcp__remote-devices__create_artifact'
-  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return ['artifact', 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` (history/docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.']
+  if (newArtifact && env.CLAUDE_SETUP_NEW_ARTIFACT !== 'yes') return ['artifact', 'rule-guard: the Company XY Artifact is the only Artifact there is (docs/USING.md, The world): no votes, galleries or one-off pages. Update it with its `url` (docs/hq-rows.md) or write a file under /mnt/project-files/. If yskills asked for a new one in his own words, say so in one line and retry with CLAUDE_SETUP_NEW_ARTIFACT=yes in the environment.']
   if (/^mcp__.*Claude_Browser__/.test(tool) && env.CLAUDE_SETUP_BROWSER !== 'app') return ['browser', "rule-guard: your browser is yskills' Owner-Chrome on the laptop (docs/tech-traps.md, Tools; companyxy 2026-11-12: a Researcher opened the Claude app's browser instead). Load the `mcp__claude-in-chrome__*` tools with ToolSearch and use them for every web action; for a plain page use `node ~/.claude/claude-setup/rule-guard.mjs read <url>`. Only when yskills asked for the app browser in his own words: say so in one line and retry with CLAUDE_SETUP_BROWSER=app in the environment."]
   if (tool === 'WebFetch' && env.CLAUDE_CODE_REMOTE === 'true') return ['webfetch', `rule-guard: in a cloud thread every WebFetch makes yskills press Allow (docs/tech-traps.md, Cloud threads). Read the whole page without a prompt: node ~/.claude/claude-setup/rule-guard.mjs read '${String(input.url ?? '<url>').replace(/'/g, '')}' (plain text, first ${PAGE_MAX} chars; add a number for more). For a video run the watch skill.`]
   return null
@@ -254,8 +254,8 @@ export function roleOf(prompt, teams) {
   const named = (r) => r.slice(2, r.indexOf(' (')).toLowerCase()
   const row = rows.filter((r) => line.toLowerCase().startsWith(named(r))).sort((x, y) => named(y).length - named(x).length)[0]
   if (!row) return { name: line.split(/[·|,]/)[0].trim(), path: null, row: null }
-  // Only a playbook path of the shape every Roster link has: nothing outside .claude/skills/<skill>/roles/.
-  const link = row.match(/\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
+  // Only a playbook path of the shape every Roster link has: nothing outside <skill home>/<skill>/roles/ (#881).
+  const link = row.match(/\]\(\.\.\/((?:\.claude|mods\/setup-(?:skills|domains))\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/)?.[1] ?? null
   const cells = row.split('|').map((c) => c.trim())
   const name = cells[1].slice(0, cells[1].indexOf(' ('))
   const d = teams.split('\n## Who checks')[1]?.split('\n## ')[0].split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1]?.split(',').some((n) => n.trim() === name)) // #911: the Decides table; its own field, never appended to row (modelCell and wrongModel read row to its end)
@@ -451,14 +451,22 @@ async function itemContext(brief, cwd, session) {
 // The model this session runs on: the newest assistant entry's `message.model` in the transcript (the
 // harness writes it on every reply; a tool input's `model` is not it), else the env the app sets.
 // Unknown is null, and nothing is checked.
+let smKey, smVal
 export function sessionModel(transcript = '', env = process.env) {
   let model = null
-  for (const line of String(transcript).split('\n')) {
-    if (!line.includes('"assistant"')) continue
-    try { const e = JSON.parse(line); if (e.type === 'assistant' && typeof e.message?.model === 'string') model = e.message.model } catch { /* a cut line */ }
+  if (transcript && transcript === smKey) model = smVal
+  else {
+    for (const line of String(transcript).split('\n')) {
+      if (!line.includes('"assistant"')) continue
+      try { const e = JSON.parse(line); if (e.type === 'assistant' && typeof e.message?.model === 'string') model = e.message.model } catch { /* a cut line */ }
+    }
+    smKey = transcript; smVal = model
   }
   return model ?? env.ANTHROPIC_MODEL ?? null
 }
+// The session's first user row (the spawn), found without splitting the file into lines.
+const lineAt = (t, i) => [t.lastIndexOf('\n', i) + 1, t.indexOf('\n', i) < 0 ? t.length : t.indexOf('\n', i)] // start and end of the line holding index i
+const firstUser = (t) => { const i = t.indexOf('"type":"user"'); return i < 0 ? '' : t.slice(...lineAt(t, i)) }
 // The model of this session: the transcript's newest reply, else the one SessionStart wrote (the prompt and the tool-call path use this one).
 export const knownModel = (session, transcript) => sessionModel(transcript) ?? (read(join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)).trim() || null)
 // Gate roles grade work and need the gate rules (yskills 2026-11-04: "if you don't even get the gate right").
@@ -641,7 +649,7 @@ export function unresolved(transcript) {
 // closes it itself (plan.mjs), so the plan does not wait for someone to remember. A missing plan file or item, or no `Done:`, checks nothing.
 export function planItemOpen(tool, input, session, transcript, cwd = process.cwd(), env = process.env) {
   if (tool !== 'mcp__hearthbot__post_message' || !session || !DONE.test(String(input?.text ?? ''))) return null
-  const t = transcript(), ref = itemRef(spawnPrompt('', t.split('\n').find((l) => /"type":"user"/.test(l)) ?? ''))
+  const t = transcript(), ref = itemRef(spawnPrompt('', firstUser(t)))
   const once = join(tmpdir(), `claude-setup-plan-${String(session).replace(/\W/g, '')}`)
   if (!ref || existsSync(once)) return null
   let it
@@ -656,7 +664,7 @@ export function planItemOpen(tool, input, session, transcript, cwd = process.cwd
 // The transcript's tool calls in order, each with its result text and time: [{ name, input, result, at }].
 // Luna (yskills 2026-10-27: "a cute e-girl with lots of kaomoji, in every chat, project and thread"): the tone of
 // every reply to him, nothing else. The tone is a soft drift signal.
-const PERSONA_FALLBACK = { name: 'Luna', description: '20, cute e-girl', personality: 'flirty, playful, German like him, at least one kaomoji per reply, e.g. (◕‿◕)', scenario: '', mes_example: '' }
+const PERSONA_FALLBACK = { name: 'Luna', description: '20, cute e-girl', personality: 'flirty, playful, German always, also when he writes English, at least one kaomoji per reply, e.g. (◕‿◕)', scenario: '', mes_example: '' }
 // config/persona.json, a Character Card V2 (yskills edits it; team-guard keeps a fresh copy in ~/.claude/claude-setup), else the fallback.
 export function persona(root) {
   let p = PERSONA_FALLBACK
@@ -670,7 +678,7 @@ export function persona(root) {
 export function personaShort(root) {
   let name = PERSONA_FALLBACK.name
   try { name = JSON.parse(read(join(root, 'config', 'persona.json'))).data.name || name } catch { /* fallback */ }
-  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German, short, result first, at least one kaomoji per reply.`
+  return `Persona: you are ${String(name).replace(/\s+/g, ' ').trim().slice(0, 20)} to yskills: German always, also when he writes English; short, result first, at least one kaomoji per reply.`
 }
 const personaMark = (session) => join(tmpdir(), `claude-setup-persona-${String(session).replace(/\W/g, '')}`)
 export function personaFor(root, session) {
@@ -1025,9 +1033,10 @@ export function proposeSkillsBlocked(tool) {
 // It shows the role card was injected and the skills called up to that call, not that the model heeds them or loaded more later (docs/MAP.md).
 // The skills a role must load (#615): the names in the `Load:` and `By kit:` parts of its playbook's `Uses:` line (the brief's Kit picks the kit part),
 // kept to names claude-setup really has: a skill folder, an agent file or a global plugin. The brief's `Skills:` line adds nothing.
+const SKILL_HOMES = ['.claude/skills', 'mods/setup-skills/skills', 'mods/setup-domains/skills'] // #881
 export function wanted(root, playbook, brief) {
   const ls = (d) => { try { return readdirSync(join(root, d)) } catch { return [] } }
-  const known = new Set([...ls('.claude/skills'), ...ls('.claude/agents').map((f) => f.replace(/\.md$/, '')), ...[...read(join(root, 'config', 'plugins.json')).matchAll(/"id":\s*"([\w-]+)@/g)].map((m) => m[1])])
+  const known = new Set([...SKILL_HOMES.flatMap(ls), ...ls('.claude/agents').map((f) => f.replace(/\.md$/, '')), ...[...read(join(root, 'config', 'plugins.json')).matchAll(/"id":\s*"([\w-]+)@/g)].map((m) => m[1])])
   const uses = (playbook.match(/^[ \t>-]*\**Uses:?\**[^\n]*/m)?.[0] ?? '').replace(/\([^()]*\)/g, '')
   const part = (k) => uses.match(new RegExp(`${k}:([^.]*)`))?.[1] ?? ''
   const lines = stampView(brief).replace(/[*_`]/g, '').split('\n'), first = (re) => lines.map((l) => l.match(re)?.[1]).find(Boolean)
@@ -1037,8 +1046,7 @@ export function wanted(root, playbook, brief) {
 }
 
 // A first reply comes after each wanted skill was loaded (a Skill call, or a Read of its file where it cannot load) or skipped with a reason.
-// #810: a Skill call counts only when its result is no error (a project copy set "off" in skillOverrides refuses the bare name);
-// the refusal names the copy a plugin lists (`listed`, from skillStatus), which is the one to call.
+// #810: a Skill call that came back as an error does not count; the refusal names the copy to call (`listed`).
 export function skillsUnloaded(tool, input, names, transcript, listed = {}) {
   if (tool !== 'mcp__hearthbot__post_message' || !names.length) return null
   const calls = toolCalls(transcript).filter((c) => !(c.name === 'Skill' && c.error))
@@ -1056,9 +1064,9 @@ export function skillStatus(names, { root, home = process.env.CLAUDE_SETUP_HOME 
   const plugins = entries.map(([, p]) => p)
   const bases = [join(home, '.claude'), join(cwd, '.claude'), ...plugins].filter(Boolean)
   const found = (n) => bases.some((b) => existsSync(join(b, 'skills', n, 'SKILL.md')) || existsSync(join(b, 'agents', `${n}.md`)) || existsSync(join(b, n, 'skills', n, 'SKILL.md')))
-  const fallback = (n) => [`.claude/skills/${n}/SKILL.md`, `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
+  const fallback = (n) => [...SKILL_HOMES.map((h) => `${h}/${n}/SKILL.md`), `.claude/agents/${n}.md`].find((f) => existsSync(join(root, f))) ?? null
   const loaded = names.filter(found)
-  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`); the bare name can be switched off for the project copy.
+  // #810: the name a plugin lists its copy under (`setup-skills:ponytail`).
   const listed = Object.fromEntries(names.map((n) => [n, entries.find(([, p]) => p && existsSync(join(p, 'skills', n, 'SKILL.md')))?.[0]]).filter(([, k]) => k).map(([n, k]) => [n, `${k}:${n}`]))
   return { loaded, listed, missing: names.filter((n) => !found(n)).map((n) => ({ name: n, path: fallback(n) })) }
 }
@@ -1094,7 +1102,9 @@ export function threadReceipt(role, brief, transcript, rules, status = { loaded:
 // #875: the first-reply phase ends with ANY delivered reply (the receipt is a note now, no longer forced), so the real-work checks never run on a second reply.
 const receiptSent = (transcript) => toolCalls(transcript).some((c) => c.name === 'mcp__hearthbot__post_message' && c.result && !/rule-guard:|hook error/i.test(c.result))
 
+let tcKey, tcVal // the last transcript read and its calls: a gate call runs its checks twice and 175 MB is parsed once (#976)
 export function toolCalls(transcript) {
+  if (transcript === tcKey && tcVal) return tcVal
   const calls = []
   const byId = new Map()
   for (const line of transcript.split('\n')) {
@@ -1111,10 +1121,11 @@ export function toolCalls(transcript) {
       }
     } catch { continue } // a line that is not JSON
   }
+  tcKey = transcript; tcVal = calls
   return calls
 }
 
-// Jetzt block (history/docs/hq-rows.md): HQ shows a project from the `## Jetzt` block of its PROGRESS.md, kept current in the PRs the
+// Jetzt block (docs/hq-rows.md): HQ shows a project from the `## Jetzt` block of its PROGRESS.md, kept current in the PRs the
 // project makes anyway. A new PR whose repo has a PROGRESS.md gets a warning (no block) when the block is missing or the PR leaves the file untouched.
 export function jetztWarning(tool, input = {}, cwd = process.cwd()) {
   if (tool !== 'mcp__github__create_pull_request') return null
@@ -1123,10 +1134,10 @@ export function jetztWarning(tool, input = {}, cwd = process.cwd()) {
     if (!git('remote', 'get-url', 'origin').toLowerCase().replace(/(\.git)?\/?$/, '').endsWith(`/${input.owner}/${input.repo}`.toLowerCase())) return null
     const progress = join(git('rev-parse', '--show-toplevel'), 'PROGRESS.md')
     if (!existsSync(progress)) return null
-    if (!/^## Jetzt[ \t]*$/m.test(read(progress))) return 'rule-guard (warning): PROGRESS.md has no `## Jetzt` block, so HQ shows this project as "kein Status" (history/docs/hq-rows.md). Add Ziel / Offen / Wartet auf dich / Stand to this PR.'
+    if (!/^## Jetzt[ \t]*$/m.test(read(progress))) return 'rule-guard (warning): PROGRESS.md has no `## Jetzt` block, so HQ shows this project as "kein Status" (docs/hq-rows.md). Add Ziel / Offen / Wartet auf dich / Stand to this PR.'
     const base = input.base ?? 'main'
     const changed = git('diff', '--name-only', `origin/${base}...${input.head ?? 'HEAD'}`).split('\n')
-    return changed.includes('PROGRESS.md') ? null : 'rule-guard (warning): this PR leaves PROGRESS.md untouched. If the open points or what waits on yskills changed, update `## Jetzt` and its `Stand:` here (history/docs/hq-rows.md); if nothing changed, go on.'
+    return changed.includes('PROGRESS.md') ? null : 'rule-guard (warning): this PR leaves PROGRESS.md untouched. If the open points or what waits on yskills changed, update `## Jetzt` and its `Stand:` here (docs/hq-rows.md); if nothing changed, go on.'
   } catch { return null }
 }
 
@@ -1668,7 +1679,7 @@ export function withReports(calls, transcriptPath, deadline = Infinity, reviewer
   const skipped = new Set(all.slice(0, -REPORT_CALLS)) // older readable calls are not read; `unread` lets the counter say so instead of "no reviewer returned this"
   return calls.map((c) => {
       if (skipped.has(c)) return { ...c, unread: REPORT_CALLS }
-      if (!wanted.has(c)) return c
+      if (!wanted.has(c) || c.report) return c // a cloud call already carries its handed-back report
       const id = AGENT_ID.exec(c.result)?.[1]
       const path = id ? agentTranscript(transcriptPath, id) : ''
       if (path) return { ...c, report: agentReport(path, c.input?.prompt, deadline) }
@@ -1766,8 +1777,7 @@ async function stampFromTranscript(session, transcript, cwd) {
   if (!session || read(stamp).trim() || existsSync(lockFile(session))) return
   const t = transcript()
   if (!/reason=\\?"spawn/.test(t)) return
-  const firstUser = t.split('\n').find((l) => /"type":"user"/.test(l)) ?? '' // the spawn is the session's own first user entry, never a later row
-  const sources = [...coordinatorRelays(t, await projectsOrigin()).reverse(), spawnPrompt('', firstUser)].filter(Boolean)
+  const sources = [...coordinatorRelays(t, await projectsOrigin()).reverse(), spawnPrompt('', firstUser(t))].filter(Boolean) // the spawn is the session's own first user entry, never a later row
   const role = roleOf(withoutOlderStamps(sources.map(stripTags)).join('\n'), read(join(setupRoot(cwd), 'docs', 'TEAMS.md')))
   if (role) writeFileSync(stamp, role.name)
 }
@@ -1775,13 +1785,14 @@ async function stampFromTranscript(session, transcript, cwd) {
 // and no finished matched call gets its brief check and role card at its first matched call.
 export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
 const startMark = (session) => join(tmpdir(), `claude-setup-start-${String(session).replace(/\W/g, '')}`)
+const hookCard = (t) => { for (let i = t.indexOf('rule-guard: you are the '); i >= 0; i = t.indexOf('rule-guard: you are the ', i + 1)) if (t.slice(...lineAt(t, i)).includes('"attachment"')) return true; return false }
 async function startFromTranscript(session, transcript, cwd) {
   const again = join(tmpdir(), `claude-setup-card-${String(session).replace(/\W/g, '')}`)
   if (!session || existsSync(lockFile(session)) || existsSync(again)) return ''
-  const t = transcript(), brief = spawnPrompt('', t.split('\n').find((l) => /"type":"user"/.test(l)) ?? '')
+  const t = transcript(), brief = spawnPrompt('', firstUser(t))
   // #728: a cancelled prompt hook may have left the start mark and the role stamp without the card (live 2026-11-22: 2 of 2 starts hit the 5 s limit). The card is
   // sent at the next matching tool call, once, unless the transcript shows it arrived; a thread that already worked still gets it, the brief check only before work.
-  if (!brief || t.split('\n').some((l) => l.includes('"attachment"') && l.includes('rule-guard: you are the '))) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
+  if (!brief || hookCard(t)) return '' // only a hook's attachment row counts: a Read result quoting the sentence is no card
   // Director plan, PR 887 round 4: the transcript cannot tell "already worked" from "was refused, then read a file", so a pending mark decides: it is written before the check
   // and removed after the lock is set; a crash or a killed hook leaves it, and the retry checks the brief again. A thread that already worked (new container, no temp files) keeps going.
   const pending = join(tmpdir(), `claude-setup-startpending-${String(session).replace(/\W/g, '')}`)
@@ -1834,18 +1845,30 @@ export function handsOff(tool, input = {}, role = '', root = '') {
 // `counter` is the loaded gate-rounds module.
 const humanAfter = (transcript, ref, counter) => {
   const id = String(ref).match(/cmsg_\w+/)?.[0]
-  const rows = transcript.split('\n').map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
-  const at = rows.findIndex((r) => id && JSON.stringify(r.message?.content ?? '').includes(id))
+  if (!id) return false
+  // A transcript can be 170 MB: no split, no full parse. Only the lines that name the card are parsed, then only the later lines that carry a human origin (found by indexOf).
+  const parse = (l) => { try { return JSON.parse(l) } catch { return null } }
+  let at = -1
+  for (let i = transcript.indexOf(id); i >= 0 && at < 0; i = transcript.indexOf(id, i + 1)) {
+    const [a, b] = lineAt(transcript, i)
+    if (JSON.stringify(parse(transcript.slice(a, b))?.message?.content ?? '').includes(id)) at = b
+    else i = b
+  }
   // Finding 3: the principal tag counts only as the message the wake wraps (the wrapper opens the row, then project and thread tags), never
-  // as text quoted inside a relay, a cited message or a tool result.
-  const text = (r) => typeof r.message?.content === 'string' ? r.message.content : (Array.isArray(r.message?.content) ? r.message.content.map((c) => (c?.type === 'text' ? c.text ?? '' : '')).join('\n') : '')
+  // as text quoted inside a relay, a cited message or a tool result. A queued tap is an attachment row (text: attachment.prompt).
+  const text = (r) => { const c = r.type === 'attachment' ? r.attachment?.prompt : r.message?.content; return typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x?.type === 'text' ? x.text ?? '' : '')).join('\n') : '') }
   const WAKE = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")/
   // The app writes one decision_id note and one option_index note per tap, after the wake's closing project tag (#517: nothing typed in the message counts). The notes are counted, not searched for: a label or question that
   // carried a raw note (if the app ever stopped escaping `<`) would add a second one and the row would count for nothing (gate 515, finding 1).
   const trailer = (r) => { const t = text(r), m = t.lastIndexOf('</message>'), p = t.indexOf('</project>', m), w = t.indexOf('</wake>', p); return p < 0 || w < 0 ? '' : t.slice(p, w) } // the first closing project tag after the last closing message tag up to the wake's closing tag (nothing typed in a message reaches it); without those two, nothing counts
   const notes = (r, key) => [...trailer(r).matchAll(new RegExp(`<system-note>${key}=([^<]*)</system-note>`, 'g'))].map((m) => m[1])
   const answer = (r) => counter.fromHuman(r) && !(Array.isArray(r.message?.content) && r.message.content.some((c) => c?.type === 'tool_result')) && WAKE.test(text(r)) && notes(r, 'decision_id').length === 1 && notes(r, 'decision_id')[0] === id && notes(r, 'option_index').length === 1 && notes(r, 'option_index')[0] === '0'
-  return at >= 0 && rows.slice(at + 1).some(answer)
+  for (let i = at < 0 ? -1 : transcript.indexOf('"human"', at); i >= 0; i = transcript.indexOf('"human"', i + 1)) {
+    const [a, b] = lineAt(transcript, i), r = parse(transcript.slice(a, b))
+    if (r && answer(r)) return true
+    i = b
+  }
+  return false
 }
 // A cached cloud image can lack the counter (its pasted setup predates it) and its start hook, the old team-guard, never fetches it
 // (each session restarts from the cache): the first call that needs it installs it with the refresh that now sits in this dir (2026-11-12).
@@ -1869,7 +1892,39 @@ async function loadCounter() {
 // The budget is counted from the start of this process (node start, the dry and the committing check share it): 3.3 s of the hook's 5 s.
 const gateBudget = () => { const v = Number(process.env.CLAUDE_SETUP_GATE_BUDGET_MS); return Number.isFinite(v) && v > 0 ? v : 3300 } // the env value is for tests; anything else is 3300
 const gateDeadline = () => Date.now() - process.uptime() * 1000 + gateBudget()
-export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd) {
+// Cloud: no transcript file (#960 diag 'no-path', 2026-12-23), so the gate proofs read what PostToolUse (mode `calls`) logged of the main
+// session's Agent/Task calls and cards. A session stamp (STAMP), read only without a transcript. A cloud agent's report comes back through
+// SubagentHandback (auto mode, hooks doc): that call fires inside the subagent (agent_id) and is joined to its launch by agentId.
+export const callLogFile = (session) => join(tmpdir(), `claude-setup-calls-${String(session).replace(/\W/g, '')}`)
+const LOGGED = /^(Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__post_widget)$/
+const HANDBACK = 'SubagentHandback'
+const LOG_CAP = 60000 // per result; a reviewer's headline and a director's plan sit well inside it
+export const responseText = (r) => typeof r === 'string' ? r
+  : Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : '')).join('\n')
+    : Array.isArray(r?.content) ? responseText(r.content) : typeof r?.content === 'string' ? r.content : typeof r?.result === 'string' ? r.result : r == null ? '' : JSON.stringify(r)
+export function logCall(payload = {}) {
+  const { tool_name: name = '', tool_input: input = {}, tool_response: response, session_id: session, agent_id: agentId, transcript_path: tp, model } = payload ?? {}
+  if (!session || (tp && existsSync(tp))) return false // a session with a transcript needs no log
+  if (name === HANDBACK) { // a report: only from inside a subagent, keyed by its id
+    if (!agentId) return false
+    appendFileSync(callLogFile(session), `${JSON.stringify({ name, agentId: String(agentId), model: String(model ?? ''), report: String(input?.message ?? '').slice(0, LOG_CAP), at: Date.now() })}\n`)
+    return true
+  }
+  if (agentId || !LOGGED.test(name)) return false // a subagent's own calls are not the session's
+  const kept = /^(Agent|Task)$/.test(name) ? { subagent_type: String(input?.subagent_type ?? ''), model: String(input?.model ?? ''), prompt: String(input?.prompt ?? '') } : {}
+  const run = /^(Agent|Task)$/.test(name) && response && typeof response === 'object' ? { agentId: String(response.agentId ?? ''), resolvedModel: String(response.resolvedModel ?? '') } : {}
+  appendFileSync(callLogFile(session), `${JSON.stringify({ name, input: kept, ...run, result: responseText(response).slice(0, LOG_CAP), error: false, at: Date.now() })}\n`)
+  return true
+}
+// The session's calls, each Agent call carrying the report its subagent handed back (and the model that subagent ran on) when one arrived.
+export function loggedCalls(session, keep = 200) {
+  if (!session) return []
+  const rows = read(callLogFile(session)).split('\n').filter(Boolean).slice(-keep).flatMap((l) => { try { const c = JSON.parse(l); return c && typeof c.name === 'string' ? [c] : [] } catch { return [] } })
+  const back = new Map(rows.filter((r) => r.name === HANDBACK && r.agentId).map((r) => [r.agentId, r]))
+  return rows.filter((r) => r.name !== HANDBACK).map((c) => { const h = c.agentId && back.get(c.agentId); return { input: {}, result: '', ...c, ...(h ? { report: h.report, reportModel: h.model } : {}) } })
+}
+
+export async function gateBlock(tool, input, transcript, model, dry = false, role = '', transcriptPath = '', cwd, session = '') {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1879,7 +1934,8 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(toolCalls(t), transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
+    const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
+    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`
@@ -2023,7 +2079,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       try {
         if (process.env.CLAUDE_SETUP_RULE_GUARD === 'off') return
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
-        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId } = JSON.parse(raw || '{}')
+        const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId, model: hookModel } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
         try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
@@ -2054,6 +2110,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }))
           return
         }
+        if (mode === 'calls') { logCall(JSON.parse(raw || '{}')); return } // PostToolUse: the cloud's stand-in for the transcript (callLogFile)
         if (mode === 'stop') {
           const transcript = !JSON.parse(raw || '{}').stop_hook_active && transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''
           const why = transcript ? unresolved(transcript) : null
@@ -2065,7 +2122,10 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (!['pre', 'pre-safety', 'pre-form'].includes(mode)) return
         const doSafety = mode !== 'pre-form', doForm = mode !== 'pre-safety'
         const shipped = join(tmpdir(), `claude-setup-artifacts-${String(session).replace(/\W/g, '')}`)
-        const transcript = () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+        let tr // read once per process: a 175 MB file is 1 s a read
+        const transcript = () => (tr ??= transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+        // the session's model: its transcript, else the model the hook input names (Claude Code 2.1.345+; a subagent's call names the subagent's, so not that)
+        const runModel = () => sessionModel(transcript()) ?? (!agentId && typeof hookModel === 'string' && hookModel ? hookModel : null)
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
@@ -2086,7 +2146,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), true, gateRole, transcriptPath, cwd)],
+          ['gate', () => gateBlock(tool, input ?? {}, transcript, runModel(), true, gateRole, transcriptPath, cwd, session)],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],
@@ -2114,7 +2174,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // Only a call gateBlock can commit (a shell command or a GitHub tool) and only the pure form checks (no once-mark, no write), so a slow or marking form check never runs in this fail-closed process.
           const probeSteps = formSteps.filter(([id]) => ['dupe-check', 'long-timeout', 'grill'].includes(id))
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
-          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, sessionModel(transcript()), false, gateRole, transcriptPath, cwd)
+          if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, runModel(), false, gateRole, transcriptPath, cwd, session)
         }
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }

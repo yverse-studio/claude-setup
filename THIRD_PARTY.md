@@ -35,11 +35,11 @@ change config/ecc.json and re-run the script.
 
 ## Ponytail
 
-Source: https://github.com/DietrichGebert/ponytail (MIT, see .claude/skills/ponytail/LICENSE)
+Source: https://github.com/DietrichGebert/ponytail (MIT, see mods/setup-skills/skills/ponytail/LICENSE)
 Version: 4.10.3
 Commit: c982cd411abb53323c4baa1baa3c2f020b8d0b08
 
-Only the core skill is copied, unchanged: .claude/skills/ponytail/SKILL.md. Its hooks (which
+Only the core skill is copied, unchanged: mods/setup-skills/skills/ponytail/SKILL.md. Its hooks (which
 re-inject the skill on every session start and subagent) and its five extra skills are left
 out. Read in full before adding; it runs nothing and makes no network calls.
 
@@ -49,7 +49,7 @@ Source: https://github.com/pbakaus/impeccable (Apache-2.0, see licenses/IMPECCAB
 Version: skill 4.5.0
 Commit: 6e802bd
 
-Copied unchanged into .claude/skills/impeccable. Read before adding: the skill is instructions
+Copied unchanged into mods/setup-skills/skills/impeccable. Read before adding: the skill is instructions
 plus reference files; `scripts/impeccable detect` downloads the engine binary from the project's
 GitHub releases and checks its sha256 before running it. It sends no code anywhere.
 
@@ -59,7 +59,7 @@ Source: https://github.com/vercel-labs/web-interface-guidelines (MIT, see
 licenses/WEB-INTERFACE-GUIDELINES-LICENSE)
 Commit: e3d624b
 
-The guideline text is pinned in .claude/skills/web-interface-guidelines/SKILL.md instead of
+The guideline text is pinned in mods/setup-skills/skills/web-interface-guidelines/SKILL.md instead of
 fetched live, so a review never needs a web read.
 
 ## claude-video (watch)
@@ -68,7 +68,7 @@ Source: https://github.com/bradautomates/claude-video (MIT, see licenses/CLAUDE-
 Version: 0.3.2
 Commit: 03ceb42
 
-Copied into .claude/skills/watch: SKILL.md and scripts/, minus the packaging script
+Copied into mods/setup-skills/skills/watch: SKILL.md and scripts/, minus the packaging script
 build-skill.sh. The plugin's SessionStart hook (a setup check) is left out. Two local changes,
 from a security review: keys are never read from the current project's `.env`
 (`scripts/config.py`), and yt-dlp runs from a fresh private directory so a repo's `yt-dlp.conf` can't
@@ -90,7 +90,7 @@ The pieces HQ's desk room uses are packed into `office-kit.js` in yverse-studio/
 Source: https://github.com/addyosmani/agent-skills (MIT, see licenses/AGENT-SKILLS-LICENSE),
 `skills/constraint-driven-development/references/floor-guard.md`. Adapted (diff plumbing and exit
 codes kept; the CONSTRAINTS.md checks dropped; test, threshold and `floor-ok` rules added) as
-`.claude/skills/publish/templates/new-project/scripts/floor-guard.mjs`. Read, not run, before copying.
+`mods/setup-skills/skills/publish/templates/new-project/scripts/floor-guard.mjs`. Read, not run, before copying.
 
 ## Lessons step
 
@@ -107,26 +107,36 @@ reference text, no hooks or MCP config, nothing that phones home.
 - https://github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0, LICENSE and
   NOTICE kept next to the copies), commit d4b0e35: `skills/disciplines/game-feel`,
   `level-design`, `audio-design`, `performance-optimization`, `camera-systems`,
-  `skills/workflows/steam-publish`, copied into `.claude/skills/game-3d/refs/gamedev-skills/` (its `skills/web-engines/threejs-*` copies were removed on 2026-11-30, see cloudai-x below).
+  `skills/workflows/steam-publish`, copied into `mods/setup-domains/skills/game-3d/refs/gamedev-skills/` (its `skills/web-engines/threejs-*` copies were removed on 2026-11-30, see cloudai-x below).
 - https://github.com/majidmanzarpour/threejs-game-skills (MIT), commit 8286774:
   `skills/threejs-gameplay-systems` (with its Vite + TypeScript scaffold, a local copy script and
   no npm postinstall), `threejs-aaa-graphics-builder`, `threejs-qa-release`, copied into
-  `.claude/skills/game-3d/refs/threejs-game-skills/`. Left out on purpose: the `-generator`
+  `mods/setup-domains/skills/game-3d/refs/threejs-game-skills/`. Left out on purpose: the `-generator`
   skills (Tripo, Gemini, ElevenLabs paid APIs), the `game-director` skill and its credential
   probe script (it sources shell rc files), and `AGENTS.md`.
 - https://github.com/cloudai-x/threejs-skills (MIT, LICENSE kept next to the copies), commit
   0e18186 (2026-11-30, thread "Add gaming and Three.js skills"): the twelve `skills/threejs-*`
-  SKILL.md files, copied into `.claude/skills/game-3d/refs/threejs-api/`. Plain markdown, no
+  SKILL.md files, copied into `mods/setup-domains/skills/game-3d/refs/threejs-api/`. Plain markdown, no
   scripts. Left out: `threejs-react-three-fiber` (our games use no React). The gamedev-skills
   copies `threejs-scene-setup`, `threejs-gltf-loading` and `threejs-materials-lighting` were
   removed as superseded.
+- https://github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0, LICENSE and NOTICE
+  already kept next to the copies), `skills/disciplines/game-ai` with its two `references/` files,
+  copied on 2026-12-23 (main, file says verified 2026-11-11; the older commit d4b0e35 above is
+  the rest) into `mods/setup-domains/skills/game-3d/refs/gamedev-skills/game-ai/`. NOTICE and LICENSE
+  compared with the copies: identical.
+- https://github.com/ndragun92/gamedev-craft (MIT, (c) 2026 Nemanja Dragun, LICENSE kept at
+  `refs/gamedev-craft/LICENSE`, no NOTICE in the repo), `skills/gamedev-craft-character-animation/SKILL.md`,
+  copied on 2026-12-23 (main) into `mods/setup-domains/skills/game-3d/refs/gamedev-craft/character-animation/`.
+  Both read in full before copying (thread "Add animation and game AI skills"): plain text, no scripts
+  called, nothing beyond the topic; fetched as raw files, nothing cloned or run.
 - `game-study` names open-source repos to read (Sketchbook, Yuka, Dive, recast-navigation-js,
   instanced-mesh, three-mesh-bvh, three-vrm, SimonDev tutorials; MIT; n8ao CC0; postprocessing
   zlib). Nothing of them is copied here; a game that copies code adds its own row.
 
 ## Slop list: default looks and button labels
 
-Ideas and quoted hex values, reworded, none copied as text, into `.claude/skills/ui-review/SLOP.md`
+Ideas and quoted hex values, reworded, none copied as text, into `mods/setup-skills/skills/ui-review/SLOP.md`
 (18 to 23) and `scripts/design-check.mjs`. Read from shallow clones:
 
 - five AI-default traits, their hex values and the button-label rule: Anthropic `skills/frontend-design/SKILL.md`
@@ -172,7 +182,7 @@ Not read: Graham McAllister, "Implementing an In-House Playtesting Process" (GDC
 
 ## Content design method
 
-Ideas, reworded, only short quotes attributed in place, into `.claude/skills/operator/roles/content-designer.md` (Method) and `.claude/skills/ui-review/scripts/copy-check.mjs`. Read 2026-10-18, each from the owner's file:
+Ideas, reworded, only short quotes attributed in place, into `.claude/skills/operator/roles/content-designer.md` (Method) and `mods/setup-skills/skills/ui-review/scripts/copy-check.mjs`. Read 2026-10-18, each from the owner's file:
 
 - GOV.UK Service Manual, "What each role does in a service team", https://www.gov.uk/service-manual/the-team/content-designer (page on gov.uk, Open Government Licence v3.0 unless marked otherwise). Says the content designer plans content from user needs, writes clear usable accessible content, reviews it, and challenges requests that do not serve users. Used for: why the role exists, steps 1 and 8.
 - EveryInc/compound-engineering-plugin, `skills/ce-noslop/SKILL.md` and `references/patterns.md` (MIT, copyright Every, commit 2e41b44, https://github.com/EveryInc/compound-engineering-plugin). Seven sentence tests and a catalog of 41 tells. Used for: Method step 5 and the promo-word and "not just X" rules of `copy-check.mjs`; no text copied. German tells are our own starting list.
@@ -181,7 +191,7 @@ Not read: ce-noslop `references/terminology.md`, GOV.UK's content designer job d
 
 ## Analytics method
 
-Ideas, reworded, only short quotes attributed in place, into `.claude/skills/operator/roles/analytics.md` (Method, Tools) and `.claude/skills/market/scripts/analytics-check.mjs`. Read 2026-10-18, each from the owner's file or page:
+Ideas, reworded, only short quotes attributed in place, into `.claude/skills/operator/roles/analytics.md` (Method, Tools) and `mods/setup-skills/skills/market/scripts/analytics-check.mjs`. Read 2026-10-18, each from the owner's file or page:
 
 - Twilio Segment, "Data Collection Best Practices", https://www.twilio.com/docs/segment/protocols/tracking-plan/best-practices. Says to define business objectives, keep one Tracking Plan as the single source of truth, limit it to "a minimal number of core events with rich properties", pick one casing (Title Case events, snake_case properties) and never build event or property names from dynamic values. Used for: Method steps 1 to 3 and the name rules of `analytics-check.mjs`; no text copied.
 - GOV.UK Service Manual, "What each role does in a service team", https://www.gov.uk/service-manual/the-team/content-designer (Open Government Licence v3.0). Lists the performance analyst under roles a team may need. Used for: why the role exists.

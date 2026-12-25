@@ -57,7 +57,10 @@ read 2026-10-26):
 - **autoMode**: read from user settings only (never from a repo's `.claude/settings.json`). It keeps
   `"$defaults"` in every list (without it the built-in blocks vanish) and adds the org, our domains,
   the standing approval, and allow lines for the gated merge, setup-repo edits on a branch, routine
-  GitHub writes and a verified replace.
+  GitHub writes, a verified replace, local media and 3D jobs (Blender, Python, ffmpeg in the working,
+  shared or approved device folders) and self check-ins via `send_later` (yskills 2026-12-25: the media
+  jobs were classifier-checked call by call, since the allow list names only web commands, and stalled game
+  threads; `send_later` is allow-listed already, the line spells out a normal check-in where the classifier still judges it).
 
 Tested in a cloud thread 2026-10-26: a deny rule written into `~/.claude/settings.json` took effect
 in the running session at once, so user settings are read there (the settings page says they are
@@ -72,6 +75,7 @@ way around so it never stalls work. Never reword, split or retry a refused call.
 |---|---|---|
 | Force-push of `main` (denied) or of a branch in a cloud thread (proxy) | rare: after a rebase | Never rebase a pushed branch: `git merge origin/main`, or push to a new name (`<branch>-2`) and open a fresh PR |
 | Branch delete from a cloud thread (403) | every merged PR | `branch-cleanup.yml` archives and deletes merged branches; nobody deletes by hand |
+| Release or release file from a cloud thread (refused, #884) | big files that should leave the repo | An archive with its sha256 in the project files, the unpacked copy in the studio library on the laptop |
 | Actions re-run from a cloud thread (403) | per flaky CI | Push the real fix, or dispatch the workflow (`actions_run_trigger`) |
 | `git reset --hard` | rare | `git merge --ff-only origin/<branch>` or `git stash` then `git checkout` |
 | Edit to a permission file (`global/settings.json`, `.claude/settings.json`, `cloud/setup.sh`) | once per change of this page | yskills' explicit "yes, change the permission files" in the thread (a card), then the same edit once more |

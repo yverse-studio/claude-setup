@@ -67,7 +67,7 @@ thread, ask the coordinator (`message_coordinator`: role, topic, model, files, d
 plain claude.ai/code chat use `create_session` (`model` from the role's row in `docs/TEAMS.md`, `outcome_branch` = the
 task's branch) and check back with `send_later` plus `subscribe_pr_activity`. Project setup once:
 **Thread model** Sonnet (only the fallback when a start forgot its `model`; on 2026-10-26 it was Opus and every thread ran on Opus), **Thread
-effort** medium, and `templates/project-instructions.md` pasted into Project instructions.
+effort** medium (more where `docs/TEAMS.md` says so), and `templates/project-instructions.md` pasted into Project instructions.
 
 
 ## Cards
@@ -144,15 +144,15 @@ Templates in `templates/`.
   Builders never touch it; the gate records the evaluator's verdict (`passes`) verbatim from its report. [advisory]
 - `PROGRESS.md`: the handoff. Done, next, broken, decisions and why, each thread's cost. Every
   thread reads it first; only the operator writes it. Under 100 lines.
-- `metrics/<yyyy>-W<ww>.json`: from launch on, the week's numbers. HQ reads these (`history/docs/hq-rows.md`).
+- `metrics/<yyyy>-W<ww>.json`: from launch on, the week's numbers. HQ reads these (`docs/hq-rows.md`).
 - **Dashboard: HQ.** yskills' live view of every project is the Claude Setup HQ
   Artifact, Company view (https://claude.ai/artifact/TmQ7UpL6EPjXKkpR9S4kJT; code in yverse-studio/company-xy). A project shows in HQ through the `## Jetzt` block at the top of its
-  `PROGRESS.md` and its `ceo` order issues (`history/docs/hq-rows.md`, Jetzt block); only in the Company XY project does the Project Manager write
-  HQ's db with `ArtifactData`, in one batch with every `PROGRESS.md` write, exactly as `history/docs/hq-rows.md` says
+  `PROGRESS.md` and its `ceo` order issues (`docs/hq-rows.md`, Jetzt block); only in the Company XY project does the Project Manager write
+  HQ's db with `ArtifactData`, in one batch with every `PROGRESS.md` write, exactly as `docs/hq-rows.md` says
   (phases, team, projects, events, today, requests, config/coordinator, work board; every row carries `at`).
   **At every merge** it brings the project's `phases` rows true in that batch (merged step `done` with `link` and
   `testableAt`, next step `active` with `sessions` and `testableAt`, `project` and `at` on each): HQ's Roadmap tab
-  shows only those rows (`history/docs/hq-rows.md`, Roadmap). [advisory]
+  shows only those rows (`docs/hq-rows.md`, Roadmap). [advisory]
 
 ## 4. The run
 
@@ -174,7 +174,7 @@ A safety check that stalls routine work is friction: the fix is an allow or auto
 
 ## 5. Spend little
 
-- **Models:** the role's row in claude-setup `docs/TEAMS.md`, passed on every thread start and subagent. Thread effort medium.
+- **Models:** the role's row in claude-setup `docs/TEAMS.md`, passed on every thread start and subagent. Thread effort medium, more where its Models line or Roster row says so.
 - Hand off only at a trigger, never mid-step (`docs/WORKFLOW.md`, Handoff triggers): finish the current step, write the handoff, stop; never start a new unit past it (two long threads were 77% of usage on 2026-10-04). The planner sizes every unit so one thread can finish it; a unit that cannot fit is split in the plan. Haiku readers stay under 100k of prompt. A template over 2000 lines is split before the next change. [advisory]
 - Where 2026-10-07 burned tokens, and the rule that stops each: hand-offs at 270k (write the
   hand-off at a trigger); `dashboard.html` read whole again and again (grep the

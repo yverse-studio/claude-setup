@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { AREAS, checkReport, failRows, isPlayFile } from '../.claude/skills/publish/templates/new-game/scripts/playtest-check.mjs'
+import { AREAS, checkReport, failRows, isPlayFile, peopleErrors } from '../mods/setup-skills/skills/publish/templates/new-game/scripts/playtest-check.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const script = join(root, '.claude/skills/publish/templates/new-game/scripts/playtest-check.mjs')
+const script = join(root, 'mods/setup-skills/skills/publish/templates/new-game/scripts/playtest-check.mjs')
 const template = readFileSync(join(root, '.claude/skills/operator/templates/playtest-report.md'), 'utf8')
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' })
 const put = (cwd, rel, text = 'x\n') => { mkdirSync(dirname(join(cwd, rel)), { recursive: true }); writeFileSync(join(cwd, rel), text) }
@@ -21,7 +21,7 @@ Commit: ${sha}
 ## Verdicts
 | Area | Verdict | Evidence |
 |---|---|---|
-${AREAS.map((a) => `| ${a} | pass | 00:12 the first kill, shots/${a.replaceAll(' ', '-')}.png |`).join('\n')}
+${AREAS.map((a) => `| ${a} | pass | 00:12 the first kill, shots/${a.replaceAll(' ', '-')}.png${a === 'World life' ? ', no people: a garden' : ''} |`).join('\n')}
 Not checked:
 - real touch hardware
 `)
@@ -174,8 +174,27 @@ test('Controls and World life are rows and come first (play before look, gate.md
 })
 
 test('the controls baseline names report rows that exist in AREAS', () => {
-  const md = readFileSync(join(root, '.claude/skills/game-ux/refs/controls-baseline.md'), 'utf8')
+  const md = readFileSync(join(root, 'mods/setup-domains/skills/game-ux/refs/controls-baseline.md'), 'utf8')
   const rows = [...new Set([...md.matchAll(/ (?:into|in the) (?:the )?`([^`]+)`/g)].map((m) => m[1]))]
   assert.deepEqual(rows.sort(), ['Controls', 'Touch 390', 'World life'])
   for (const row of rows) assert.ok(AREAS.includes(row), `${row} is not a report row`)
+})
+
+const peopleRun = (faults = [], said = ['Hello']) => () => JSON.stringify({ watched: 7, said, faults })
+const sunk = { fault: 'feet', who: 'tout', says: 'soles 14.6 cm under the ground' }
+test('World life needs filmed people with no fault left open', () => {
+  assert.match(peopleErrors('00:12 lively, shots/World-life.png', peopleRun())[0], /names no people\.jpg/)
+  assert.deepEqual(peopleErrors('00:12 shots/people.jpg', peopleRun()), [])
+  assert.match(peopleErrors('00:12 shots/people.jpg', peopleRun([sunk]))[0], /feet: tout soles 14\.6 cm/)
+  assert.deepEqual(peopleErrors('00:12 shots/people.jpg, accepted: feet he wades in a pond', peopleRun([sunk])), [])
+  assert.equal(peopleErrors('00:12 shots/people.jpg, accepted: wall a curtain', peopleRun([sunk])).length, 1, 'accepting one fault never covers another')
+  assert.match(peopleErrors('00:12 shots/people.jpg', peopleRun([], []))[0], /nobody spoke/)
+  assert.deepEqual(peopleErrors('00:12 shots/people.jpg, nobody speaks: a silent street', peopleRun([], [])), [])
+  assert.match(peopleErrors('00:12 shots/people.jpg', () => { throw new Error('ENOENT') })[0], /no readable people\.json/)
+  assert.match(peopleErrors('00:12 shots/people.jpg', () => JSON.stringify({ watched: 0, said: [], faults: [] }))[0], /nobody was watched/)
+})
+test('the people rule reaches a whole report', () => {
+  const md = report('abc1234', (s) => s.replace(', no people: a garden', ', shots/people.jpg'))
+  assert.ok(checkReport(md, exists, peopleRun([sunk])).some((e) => /soles 14\.6/.test(e)))
+  assert.deepEqual(checkReport(md, exists, peopleRun()), [])
 })

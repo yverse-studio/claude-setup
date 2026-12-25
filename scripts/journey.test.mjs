@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { verifyJourney } from './journey.mjs'
-import { isGateFile, isJourneyFile, isNonApp, needsJourney, planJourney, previewHosts, previewUrl, statusFor } from '../.claude/skills/publish/templates/new-project/scripts/journey-gate.mjs'
+import { isGateFile, isJourneyFile, isNonApp, needsJourney, planJourney, previewHosts, previewUrl, statusFor } from '../mods/setup-skills/skills/publish/templates/new-project/scripts/journey-gate.mjs'
 
 const SHA = 'c'.repeat(40)
 const BASE = 'a'.repeat(40)
@@ -124,7 +124,7 @@ test('planJourney counts a PR too long to list as app code', async () => {
 })
 
 // CRLF checkouts (Windows) must not break the workflow shape tests.
-const yml = readFileSync(new URL('../.claude/skills/publish/templates/new-project/.github/workflows/journey.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const yml = readFileSync(new URL('../mods/setup-skills/skills/publish/templates/new-project/.github/workflows/journey.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
 test('the project workflow comes from the default branch and never checks the PR out; the specs run with read-only rights', () => {
   assert.match(yml, /\nrun-name: journey \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n/, 'verify matches the run to the head by this title')

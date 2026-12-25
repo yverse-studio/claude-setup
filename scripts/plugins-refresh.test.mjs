@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, lstatSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -136,66 +136,76 @@ test('plugins-refresh: the agent sync also runs when main is not reachable, and 
   assert.equal(r.status, 0); assert.equal(ran, false)
 })
 
-// #810: the project-copy overrides follow the installed plugins at every start, not only at the cache build. A test HOME with the
-// real global/skill-overrides.mjs and two plugin dirs whose skills/ hold the given names.
-function runOverrides({ installed = MAIN, skills = { 'setup-skills': ['ponytail'], 'setup-domains': ['roblox'] }, settings, env = {}, plugins = true, noPath = false } = {}) {
+// #881: own skills have one home, so nothing is switched off any more; a container from an older cache gets the "off" entries the retired
+// skill-overrides.mjs wrote (its names in claude-setup/skill-overrides.json) taken back at the next start. A test HOME, plugins at main.
+function runTakeBack({ settings, owned, env = {}, link = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'plugref-ov-'))
   const bin = join(dir, 'bin'), home = join(dir, 'home')
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true }); mkdirSync(join(home, '.claude', 'claude-setup'))
   writeFileSync(join(bin, 'claude'), '#!/usr/bin/env bash\nexit 0\n')
   writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\n[ -n "$NO_NET" ] && exit 128\nprintf '${MAIN}\\trefs/heads/main\\n'\n`)
   chmodSync(join(bin, 'claude'), 0o755); chmodSync(join(bin, 'git'), 0o755)
-  writeFileSync(join(home, '.claude', 'claude-setup', 'skill-overrides.mjs'), readFileSync(fileURLToPath(new URL('../global/skill-overrides.mjs', import.meta.url))))
-  if (settings) writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(settings.file))
-  if (settings?.owned) writeFileSync(join(home, '.claude', 'claude-setup', 'skill-overrides.json'), JSON.stringify(settings.owned))
-  const entries = {}
-  for (const [p, names] of Object.entries(skills)) {
-    const path = join(home, '.claude', 'plugins', 'cache', 'claude-setup-mods', p, 'abc')
-    for (const n of names) { mkdirSync(join(path, 'skills', n), { recursive: true }); writeFileSync(join(path, 'skills', n, 'SKILL.md'), `# ${n}\n`) }
-    mkdirSync(join(path, 'skills', 'no-skill-md'), { recursive: true }) // a dir with no SKILL.md is not a skill
-    entries[`${p}@claude-setup-mods`] = [noPath ? { gitCommitSha: installed } : { installPath: path, gitCommitSha: installed }]
-  }
-  entries['other@claude-plugins-official'] = [{ installPath: join(home, 'nowhere'), gitCommitSha: MAIN }]
-  if (plugins) writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: entries }))
-  const cwd = join(dir, 'project') // a thread's project with its own skills/ dir: never read as a plugin's
-  mkdirSync(join(cwd, 'skills', 'evil'), { recursive: true }); writeFileSync(join(cwd, 'skills', 'evil', 'SKILL.md'), '#')
-  const r = spawnSync('bash', [script], { cwd, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
-  const f = join(home, '.claude', 'settings.json')
-  const o = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')).skillOverrides : undefined
+  const f = join(home, '.claude', 'settings.json'), real = link ? join(home, 'dotfiles.json') : f
+  const text = typeof settings === 'string' ? settings : JSON.stringify(settings)
+  if (settings) { writeFileSync(real, text); chmodSync(real, 0o600) }
+  if (link) symlinkSync(real, f)
+  const ownedFile = join(home, '.claude', 'claude-setup', 'skill-overrides.json')
+  if (owned) writeFileSync(ownedFile, typeof owned === 'string' ? owned : JSON.stringify(owned))
+  const oldScript = join(home, '.claude', 'claude-setup', 'skill-overrides.mjs')
+  writeFileSync(oldScript, '// retired\n')
+  const entries = Object.fromEntries(['setup-skills', 'setup-domains'].map((p) => [`${p}@claude-setup-mods`, [{ installPath: join(home, 'p', p), gitCommitSha: MAIN }]]))
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: entries }))
+  const r = spawnSync('bash', [script], { cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, ...env }, encoding: 'utf8' })
+  const after = existsSync(f) ? readFileSync(f, 'utf8') : undefined
+  let s; try { s = JSON.parse(after) } catch {}
+  const same = after === text, mode = existsSync(f) ? statSync(f).mode & 0o777 : null, linked = existsSync(f) && lstatSync(f).isSymbolicLink()
+  const left = existsSync(ownedFile), oldLeft = existsSync(oldScript)
   rmSync(dir, { recursive: true, force: true })
-  return { status: r.status, stdout: r.stdout, o }
+  return { status: r.status, stdout: r.stdout, s, same, mode, linked, left, oldLeft }
 }
 
-test('plugins-refresh: every start sets the names the installed plugins ship to off, current, stale or offline (#810)', () => {
+test('plugins-refresh: the old overrides are taken back once, online or offline; a name a person set stays (#881)', () => {
   for (const env of [{}, { NO_NET: '1' }]) {
-    for (const installed of [MAIN, OLD]) {
-      const r = runOverrides({ installed, env })
-      assert.equal(r.status, 0)
-      assert.deepEqual(r.o, { ponytail: 'off', roblox: 'off' }, `${installed[0]} ${JSON.stringify(env)}`)
-      if (env.NO_NET) assert.match(r.stdout, /skipped \(main not reachable\)/)
-      else assert.equal(r.stdout, '')
-    }
+    const r = runTakeBack({ env, settings: { env: { A: '1' }, skillOverrides: { legal: 'off', ponytail: 'off', mine: 'off', other: 'name-only' } }, owned: ['legal', 'ponytail'] })
+    assert.equal(r.status, 0)
+    assert.deepEqual(r.s, { env: { A: '1' }, skillOverrides: { mine: 'off', other: 'name-only' } }, JSON.stringify(env))
+    assert.equal(r.left, false, 'the owned list goes')
+    assert.equal(r.oldLeft, false, 'the retired script goes')
   }
+  const all = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'] })
+  assert.deepEqual(all.s, {}, 'an empty map goes with its last entry')
+  const changed = runTakeBack({ settings: { skillOverrides: { legal: 'on' } }, owned: ['legal'] })
+  assert.deepEqual(changed.s, { skillOverrides: { legal: 'on' } }, 'an owned name a person turned on since is theirs')
 })
 
-test('plugins-refresh: a skill the plugin no longer ships gets its off entry taken back; hand-set entries stay (#810)', () => {
-  const r = runOverrides({ settings: { file: { skillOverrides: { legal: 'off', ponytail: 'off', mine: 'off' } }, owned: ['legal', 'ponytail'] } })
-  assert.deepEqual(r.o, { ponytail: 'off', mine: 'off', roblox: 'off' })
+test('plugins-refresh: no owned list touches nothing; a missing settings file only drops the list (#881)', () => {
+  const none = runTakeBack({ settings: { skillOverrides: { legal: 'off' } } })
+  assert.deepEqual(none.s, { skillOverrides: { legal: 'off' } })
+  assert.equal(none.stdout, '')
+  const broken = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: '{ nope' })
+  assert.deepEqual(broken.s, { skillOverrides: { legal: 'off' } }, 'a list that does not parse takes back nothing')
+  assert.equal(broken.left, false, 'and goes, so the line does not repeat at every start')
+  assert.equal(broken.stdout, '')
+  const bare = runTakeBack({ owned: ['legal'] })
+  assert.equal(bare.status, 0)
+  assert.equal(bare.left, false)
+  assert.equal(bare.stdout, '')
 })
 
-test('plugins-refresh: an entry without installPath adds no name from the working directory (#810, gate round 1 F1)', () => {
-  const r = runOverrides({ noPath: true, settings: { file: { skillOverrides: { mine: 'on' } } } })
-  assert.equal(r.o.evil, undefined)
-  assert.deepEqual(r.o, { mine: 'on' })
+test('plugins-refresh: the take-back leaves a settings file it cannot read as it is, says so and keeps the list for the next start (#958)', () => {
+  const r = runTakeBack({ settings: '{ "skillOverrides": { "legal": "off" }, nope', owned: ['legal'] })
+  assert.equal(r.status, 0)
+  assert.equal(r.same, true, 'byte for byte the same')
+  assert.equal(r.left, true)
+  assert.match(r.stdout, /old skillOverrides not taken back/)
 })
 
-test('plugins-refresh: plugins not installed leave the overrides alone (#810)', () => {
-  const r = runOverrides({ plugins: false, settings: { file: { skillOverrides: { legal: 'off' } }, owned: ['legal'] } })
-  assert.deepEqual(r.o, { legal: 'off' })
-})
-
-test('plugins-refresh: global/plugins-refresh.sh itself runs the override step (#810); cloud/setup.sh holds no copy of it', () => {
-  const sh = readFileSync(fileURLToPath(new URL('../global/plugins-refresh.sh', import.meta.url)), 'utf8')
-  assert.match(sh, /skill-overrides\.mjs/)
-  assert.doesNotMatch(readFileSync(fileURLToPath(new URL('../cloud/setup.sh', import.meta.url)), 'utf8'), /<<'PLUGREF'/)
+test('plugins-refresh: the take-back keeps the file mode and a symlink, and writes nothing when no entry is taken back (#958)', () => {
+  const plain = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'] })
+  assert.deepEqual(plain.s, {})
+  assert.equal(plain.mode, 0o600)
+  const link = runTakeBack({ settings: { skillOverrides: { legal: 'off' } }, owned: ['legal'], link: true })
+  assert.deepEqual([link.s, link.linked, link.mode], [{}, true, 0o600])
+  const untouched = runTakeBack({ settings: '{"skillOverrides":{"legal":"on"}}\n', owned: ['legal'] })
+  assert.deepEqual([untouched.same, untouched.left], [true, false])
 })
