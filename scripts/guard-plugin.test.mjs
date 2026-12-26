@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { NEEDS_STUBS, runStubbed } from './test-stubs.mjs'
 import { GUARD_FILES, MIRROR_FILES, RUN_FROM_ROOT, mirror, setHash } from '../global/team-guard.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -274,18 +275,18 @@ function refresh(t, { sha = 'b'.repeat(40), guards = true, skills = true } = {})
   const at = (installPath) => [{ gitCommitSha: sha, installPath }]
   const plugins = { ...(skills ? { 'setup-skills@claude-setup-mods': at(join(home, 'none')), 'setup-domains@claude-setup-mods': at(join(home, 'none')) } : {}), ...(guards ? { 'setup-guards@claude-setup-mods': at(src) } : {}) }
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins }))
-  const r = spawnSync('bash', [join(root, 'global/plugins-refresh.sh')], { env: { PATH: `${bin}:${SERVE_BIN}:${process.env.PATH}`, HOME: home }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'global/plugins-refresh.sh'), { env: { PATH: `${bin}:${SERVE_BIN}:${process.env.PATH}`, HOME: home }, encoding: 'utf8' })
   return { r, home, src, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
 }
 
-test('plugins-refresh updates setup-guards with the other two and mirrors it into ~/.claude/claude-setup', (t) => {
+test('plugins-refresh updates setup-guards with the other two and mirrors it into ~/.claude/claude-setup', NEEDS_STUBS, (t) => {
   const { r, home, src, calls } = refresh(t)
   assert.equal(r.status, 0)
   assert.ok(calls.includes('plugin update setup-guards@claude-setup-mods'), calls.join('; '))
   for (const f of GUARD_FILES) assert.equal(readFileSync(join(home, '.claude/claude-setup', f), 'utf8'), readFileSync(join(src, f), 'utf8'), f)
 })
 
-test('plugins-refresh mirrors also when every plugin is already at main', (t) => {
+test('plugins-refresh mirrors also when every plugin is already at main', NEEDS_STUBS, (t) => {
   const { r, home, calls } = refresh(t, { sha: 'a'.repeat(40) })
   assert.equal(r.status, 0)
   assert.deepEqual(calls, [])
@@ -293,7 +294,7 @@ test('plugins-refresh mirrors also when every plugin is already at main', (t) =>
 })
 
 // Gate round 1, point 3: the guards do not wait for the skill plugins.
-test('plugins-refresh with setup-guards but no skill plugins still updates and mirrors the guards', (t) => {
+test('plugins-refresh with setup-guards but no skill plugins still updates and mirrors the guards', NEEDS_STUBS, (t) => {
   const { r, home, calls } = refresh(t, { skills: false })
   assert.equal(r.status, 0)
   assert.match(r.stdout, /not installed/)
@@ -301,7 +302,7 @@ test('plugins-refresh with setup-guards but no skill plugins still updates and m
   assert.ok(existsSync(join(home, '.claude/claude-setup/rule-guard.mjs')), 'mirrored')
 })
 
-test('plugins-refresh without setup-guards installed still refreshes the skill plugins and mirrors nothing', (t) => {
+test('plugins-refresh without setup-guards installed still refreshes the skill plugins and mirrors nothing', NEEDS_STUBS, (t) => {
   const { r, home, calls } = refresh(t, { guards: false })
   assert.equal(r.status, 0)
   assert.equal(calls.length, 3)
@@ -309,7 +310,7 @@ test('plugins-refresh without setup-guards installed still refreshes the skill p
 })
 
 // The setup script on a temp HOME: a stub `claude` records setup-guards at the repo's global/ when it installs it; no network.
-test('setup.sh mirrors the installed plugin and drops the hook entries an older setup.sh wrote into settings.json', (t) => {
+test('setup.sh mirrors the installed plugin and drops the hook entries an older setup.sh wrote into settings.json', NEEDS_STUBS, (t) => {
   const home = tmp(t), bin = join(home, 'bin')
   mkdirSync(bin); mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   const old = (f, mode) => ({ hooks: [{ type: 'command', command: `node "${home}/.claude/claude-setup/${f}" ${mode}`, timeout: 5 }] })
@@ -319,7 +320,7 @@ test('setup.sh mirrors the installed plugin and drops the hook entries an older 
   writeFileSync(join(bin, 'claude'), `#!/bin/sh\ncase "$*" in *"install setup-guards"*) printf '%s' '${JSON.stringify({ plugins: { 'setup-guards@claude-setup-mods': [{ installPath: join(root, 'global') }] } })}' > "${file}";; esac\nexit 0\n`)
   writeFileSync(join(bin, 'curl'), SERVE_MAIN) // #946: the mirror reads main's guards.json; every other download is served too
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
-  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'cloud/setup.sh'), { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   for (const f of MIRROR_FILES) assert.ok(existsSync(join(home, '.claude/claude-setup', f)), `${f} mirrored`)
   const s = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
@@ -328,14 +329,14 @@ test('setup.sh mirrors the installed plugin and drops the hook entries an older 
 })
 
 // Gate round 1, point 2: a build whose plugin install fails still gets the guards (main's global/ by HTTPS, one vetted set) and their hooks.
-test('setup.sh without the plugin installs main\'s guard set by HTTPS and writes the hooks.json entries into settings.json', (t) => {
+test('setup.sh without the plugin installs main\'s guard set by HTTPS and writes the hooks.json entries into settings.json', NEEDS_STUBS, (t) => {
   const home = tmp(t), bin = join(home, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in *"install setup-guards"*) exit 1;; esac\nexit 0\n')
   // a stub curl serving this checkout's global/ for main's raw URLs
   writeFileSync(join(bin, 'curl'), SERVE_MAIN)
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
-  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'cloud/setup.sh'), { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.doesNotMatch(r.stdout, /NO GUARDS/)
   const cs = join(home, '.claude', 'claude-setup')
@@ -358,7 +359,7 @@ function brokenPlugin(t, withHooks) {
   writeFileSync(join(bin, 'claude'), `#!/bin/sh\ncase "$*" in *"install setup-guards"*) printf '%s' '${JSON.stringify({ plugins: { 'setup-guards@claude-setup-mods': [{ installPath: broken }] } })}' > "${file}";; esac\nexit 0\n`)
   writeFileSync(join(bin, 'curl'), SERVE_MAIN)
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
-  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'cloud/setup.sh'), { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.doesNotMatch(r.stdout, /NO GUARDS/)
   for (const f of MIRROR_FILES) assert.equal(readFileSync(join(home, '.claude/claude-setup', f), 'utf8'), read(`global/${f}`), `${f} installed`)
@@ -366,13 +367,13 @@ function brokenPlugin(t, withHooks) {
   return { r, cmds: Object.values(hooks).flat().flatMap((e) => e.hooks) }
 }
 
-test('setup.sh with setup-guards recorded with its hooks.json but a failed mirror writes no hook entries into settings.json', (t) => {
+test('setup.sh with setup-guards recorded with its hooks.json but a failed mirror writes no hook entries into settings.json', NEEDS_STUBS, (t) => {
   const { r, cmds } = brokenPlugin(t, true)
   assert.match(r.stdout, /setup-guards is installed but did not mirror/)
   assert.equal(cmds.length, 0, 'the plugin registers the hooks, settings.json adds none')
 })
 
-test('setup.sh with setup-guards recorded but no hooks.json at its root writes every hooks.json entry once', (t) => {
+test('setup.sh with setup-guards recorded but no hooks.json at its root writes every hooks.json entry once', NEEDS_STUBS, (t) => {
   const { r, cmds } = brokenPlugin(t, false)
   assert.match(r.stdout, /did not install; the guards came from main/)
   assert.equal(cmds.length, entries.length, 'every hooks.json entry, once')
@@ -380,18 +381,18 @@ test('setup.sh with setup-guards recorded but no hooks.json at its root writes e
 })
 
 // Optional point: a guard file that does not download leaves the loop, so no success line is printed.
-test('setup.sh prints NO GUARDS when one file of main\'s set does not download', (t) => {
+test('setup.sh prints NO GUARDS when one file of main\'s set does not download', NEEDS_STUBS, (t) => {
   const home = tmp(t), bin = join(home, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in *"install setup-guards"*) exit 1;; esac\nexit 0\n')
   writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; else case "$1" in https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/*) url="$1";; esac; shift; fi\ndone\nf="\${url#https://raw.githubusercontent.com/yverse-studio/claude-setup/main/global/}"\n[ "$f" = permissions-sync.sh ] && exit 22\n[ -n "$url" ] && [ -f "${join(root, 'global')}/$f" ] && cp "${join(root, 'global')}/$f" "$out" || exit 22\n`)
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
-  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'cloud/setup.sh'), { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /NO GUARDS/)
 })
 
-test('setup.sh says so loudly when setup-guards did not install, and keeps the old hook entries (the only guards left)', (t) => {
+test('setup.sh says so loudly when setup-guards did not install, and keeps the old hook entries (the only guards left)', NEEDS_STUBS, (t) => {
   const home = tmp(t), bin = join(home, 'bin')
   mkdirSync(bin); mkdirSync(join(home, '.claude'), { recursive: true })
   const old = { PreToolUse: [{ hooks: [{ type: 'command', command: `node "${home}/.claude/claude-setup/rule-guard.mjs" pre`, timeout: 5 }] }] }
@@ -399,7 +400,7 @@ test('setup.sh says so loudly when setup-guards did not install, and keeps the o
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$*" in *"install setup-guards"*) exit 1;; esac\nexit 0\n')
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 1\n')
   for (const f of ['claude', 'curl']) chmodSync(join(bin, f), 0o755)
-  const r = spawnSync('bash', [join(root, 'cloud/setup.sh')], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
+  const r = runStubbed(join(root, 'cloud/setup.sh'), { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(home, '.gitconfig') }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /NO GUARDS/)
   assert.deepEqual(JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')).hooks, old)
