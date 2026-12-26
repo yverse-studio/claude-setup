@@ -113,7 +113,7 @@ One order for every kind. The step numbers are `run.md`'s, so its detail matches
 | 5 Build | Programmer, one thread per slice | yes | yes | yes |
 | 6 Gate, with its lessons step | `gate.md` (there is no Gate role: the Programmer runs the S and M gate, a fresh Tester the L gate): in the author thread (S, M), a fresh Tester (L); Reviewer, Security, Legal, Playtester as subagents | S | M | L |
 | 7 Launch, 8 Grow | Marketer thread, `publish`, `sell` | - | - | a new product |
-| 9 Learn | the gate's lessons step (`gate.md`, After the merge) and `docs/MAP.md` (Where a lesson goes) | yes | yes | yes |
+| 9 Learn | the gate's lessons step (`gate.md`, Rounds: Live check) and `docs/MAP.md` (Where a lesson goes) | yes | yes | yes |
 
 Attacking the plan happens once, in steps 1 and 3 (the grill cards and the stress test); grading the
 work happens once, in step 6, by someone who did not build it.

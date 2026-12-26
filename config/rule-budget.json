@@ -28,7 +28,7 @@
     "docs/templates/character-bible.md": 1,
     "docs/two-figure-scenes.md": 16,
     ".claude/skills/operator/SKILL.md": 11,
-    ".claude/skills/operator/gate.md": 18,
+    ".claude/skills/operator/gate.md": 16,
     ".claude/skills/operator/roles/analytics.md": 6,
     ".claude/skills/operator/roles/animator.md": 11,
     ".claude/skills/operator/roles/audio.md": 5,
@@ -129,7 +129,7 @@
     },
     "docs/MAP.md": {
       "count": 1,
-      "bytes": 16728
+      "bytes": 16727
     },
     "docs/TEAMS.md": {
       "count": 2,
@@ -169,7 +169,7 @@
     },
     ".claude/skills/operator/gate.md": {
       "count": 8,
-      "bytes": 17877
+      "bytes": 11083
     },
     ".claude/skills/operator/roles/animator.md": {
       "count": 2,
@@ -209,7 +209,7 @@
     },
     ".claude/skills/operator/roles/reviewer.md": {
       "count": 1,
-      "bytes": 1665
+      "bytes": 1663
     }
   },
   "maxBytes": {
@@ -218,13 +218,13 @@
     "global/card-render.mjs": 37888,
     "global/compact-guard.mjs": 1024,
     "global/context-guard.mjs": 4096,
-    "global/gate-rounds.mjs": 70656,
+    "global/gate-rounds.mjs": 78848,
     "global/live-hook.mjs": 2048,
-    "global/rule-guard.mjs": 200704,
+    "global/rule-guard.mjs": 183296,
     "global/statusline.mjs": 2048,
     "global/team-guard.mjs": 71680,
     "docs/TEAMS.md": 35328,
     "docs/MAP.md": 47104,
-    ".claude/skills/operator/gate.md": 40736
+    ".claude/skills/operator/gate.md": 35840
   }
 }
