@@ -1740,13 +1740,22 @@ export function relayContext(prompt, transcript, origin) {
 // M50: a thread locked since its spawn has no role stamp and built nothing (the lock refuses every tool outside LOCK_FREE), so its first lift may take any
 // role, a gate role too; one that holds a stamp keeps it (#475: a builder never becomes the reviewer of its own work).
 // The third refused relay asks for one card; the lock stays and a complete relay still lifts it. Returns that note, or ''.
-async function relayRebrief(session, prompt, cwd, model, transcript = '') {
-  if (!COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
+// blind (#966): no transcript_path (cloud), no origin proof: a stamp and nothing else.
+async function relayRebrief(session, prompt, cwd, model, transcript = '', blind = false) {
+  if (blind ? !COORDINATOR_RELAY.test(prompt) : !COORDINATOR_RELAY.test(prompt) && !BARE_RELAY.test(prompt)) return ''
   const origin = await projectsOrigin()
-  if (!coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
+  if (!blind && !coordinatorRelays(transcript, origin).some((t) => t.trim() === prompt.trim())) return '' // no row of the projects server holds this text: a scheduled or typed prompt lifts nothing
   const context = relayContext(prompt, transcript, origin)
   const text = unfix(stripTags([prompt, context].join('\n')))
   const wasLocked = existsSync(lockFile(session))
+  if (blind) { // #966: nothing is cut. A stamp needs one note, no tag before it, `BRIEF-FIX: Role:` opening it, a passing briefCheck of its body, no lock and no stamp yet
+    const c = (re) => (prompt.match(re) ?? []).length, o = prompt.search(/<note\b/i), e = prompt.indexOf('>', COORDINATOR_RELAY.exec(prompt)[0].length)
+    const body = c(/<note\b/gi) === 1 && c(/<\/note\b/gi) === 1 && !prompt.slice(e + 1, o).includes('<') ? prompt.slice(prompt.indexOf('>', o) + 1).split(/<\/note\b/i)[0] : '', first = body.trim().split('\n')[0].trim()
+    const f = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+    const found = /^BRIEF-FIX:[ \t]*Role:/.test(first) && !wasLocked && !read(f).trim() && !BAD_BRIEF.test(await briefCheck(unfix(body), cwd, model, true)) ? roleOf(unfix(first), read(join(setupRoot(cwd), 'docs', 'TEAMS.md'))) : null
+    if (found) writeFileSync(f, found.name)
+    return ''
+  }
   updateLock(session, await briefCheck(text, cwd, model, true))
   await countRelay(session)
   const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
@@ -2087,22 +2096,24 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
           // locked (Reviewer thread 2026-11-12: the lookup found only the bare spawn wake and locked a working thread).
           const midWork = transcriptPath && existsSync(transcriptPath) && /reason=\\?"spawn[\s\S]*"type":"assistant"/.test(read(transcriptPath)) // answered after its spawn
-          const spawned = !midWork && /reason=\\?"spawn/.test(prompt)
+          const hasTranscript = !!(transcriptPath && existsSync(transcriptPath)), blindRelay = !transcriptPath && COORDINATOR_RELAY.test(prompt) // #966
+          const spawned = !midWork && !blindRelay && /reason=\\?"spawn/.test(prompt)
           const lookup = session && !midWork && !spawned && !existsSync(briefOnce) && transcriptPath && existsSync(transcriptPath)
           const brief = lookup ? spawnPrompt(prompt, read(transcriptPath)) : prompt
           if (session && (spawned || (lookup && brief !== prompt))) writeFileSync(briefOnce, '')
           const model = knownModel(session, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
-          const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
+          const checkNow = midWork || blindRelay ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (blindRelay) relayNote = await relayRebrief(session, prompt, cwd, model, '', true)
+          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, hasTranscript ? read(transcriptPath) : '')
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
           // #742: the start count and the card refresh write to the project mount (the refresh ~35 files, 2.1 s to 2.4 s measured; the hook is killed at 5 s, hook_cancelled
           // timedOut 5087 ms on 2026-11-22), so they run in a detached child after this hook returns. `ms` is the hook's age when the child was started.
           if (isStart) await lap('deferStart', () => deferStart({ session, brief, checkNow, modelNote, guard, ms: Math.round(performance.now()) }))
-          const roleCardText = await lap('roleContext', () => roleContext(brief, cwd, session))
+          const roleCardText = blindRelay ? '' : await lap('roleContext', () => roleContext(brief, cwd, session))
           await lap('stamp', () => stampFromTranscript(session, () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''), cwd))
           const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief, model)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
           if (isStart && session) writeFileSync(startMark(session), '')
