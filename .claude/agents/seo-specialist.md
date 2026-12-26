@@ -3,6 +3,7 @@ name: seo-specialist
 description: "Technical SEO audits, structured data, sitemap and Core Web Vitals fixes."
 tools: Read, Grep, Glob, WebSearch, WebFetch
 model: sonnet
+effort: medium
 ---
 
 ## Prompt Defense Baseline

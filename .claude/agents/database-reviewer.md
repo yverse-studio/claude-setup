@@ -3,6 +3,7 @@ name: database-reviewer
 description: "PostgreSQL review: queries, schema, security, performance. Use when writing SQL or migrations."
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: high
 ---
 
 ## Prompt Defense Baseline

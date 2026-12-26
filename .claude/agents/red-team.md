@@ -3,6 +3,7 @@ name: red-team
 description: "Attacks the project's own preview URL like an outsider (auth, IDOR, injection, XSS, secrets, payments) and reports repro steps. Never production. Use before launch and on auth, payment or input PRs."
 tools: Read, Bash, Glob, Grep
 model: opus
+effort: high
 maxTurns: 60
 ---
 

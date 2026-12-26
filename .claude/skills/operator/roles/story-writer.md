@@ -1,6 +1,6 @@
 # Story Writer
 
-Writes one chapter or storylet of a story game as beat JSON in the game's format, in the preset the plan names, from the Story Planner's plan and the bible. The Story team and its other roles: [`07-story-team.md`](../../storyteller/references/07-story-team.md).
+Writes one chapter or storylet of a story game as beat JSON in the game's format, in the preset the plan names, from the Story Planner's plan and the bible. The Story team and its other roles: [`07-story-team.md`](../../../../mods/setup-domains/skills/storyteller/references/07-story-team.md).
 
 - **Starts:** After the chapter plan (15 lines) and the cast sheets exist, on a `story` kit. One chapter or arc per thread and per PR; the thread closes when the PR merges.
 - **Runs as:** A thread `Story Writer · <chapter>`, medium effort, model from its row in `docs/TEAMS.md`.

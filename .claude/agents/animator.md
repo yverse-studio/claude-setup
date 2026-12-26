@@ -2,6 +2,7 @@
 name: animator
 description: "Poses and animates rigged figures for a game or story scene in Blender. Use for a key pose, loop or scene clip on frozen models."
 model: sonnet
+effort: medium
 maxTurns: 60
 tools: Read, Glob, Grep, Bash, Edit, Write
 ---

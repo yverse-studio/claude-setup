@@ -115,7 +115,7 @@ export function stalePreviews(root) {
   return out
 }
 
-// asset-intake (.claude/skills/asset-intake): `lib/<typ>/<kategorie>/<PREFIX>_<name>/` holds source/, LICENCE.md, intake.json and the previews.
+// asset-intake (mods/setup-domains/skills/asset-intake): `lib/<typ>/<kategorie>/<PREFIX>_<name>/` holds source/, LICENCE.md, intake.json and the previews.
 // intake.json: {type, rows: {<key>: {preview, number | visual + why}}, catalog: {bases_fitted, md5}}. The list of bases is NOT in it: the caller passes the
 // body's `_inventory` (BT_ presets and char_<name> per CH_ key, as fit_garment.py writes it into measure.json), so an author cannot shorten it.
 // A report that is only a file list has no rows and fails.
@@ -244,7 +244,7 @@ const docFiles = (path, skip) => {
   })
 }
 const hitAt = (file, key) => { const { s, lines } = norm(readFileSync(file, 'utf8')); const i = s.indexOf(key); return i < 0 ? 0 : lines[i] }
-const skills = (root) => { const w = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? w(join(d, e.name)) : e.name.endsWith('.md') ? [join(d, e.name)] : []) : []; return w(join(root, '.claude', 'skills')) }
+const skills = (root) => { const w = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? w(join(d, e.name)) : e.name.endsWith('.md') ? [join(d, e.name)] : []) : []; return [join(root, '.claude', 'skills'), join(root, 'mods', 'setup-skills', 'skills'), join(root, 'mods', 'setup-domains', 'skills')].flatMap(w) }
 export function retiredCheck(decisionsFile, paths, rulesRoot) {
   if (!decisionsFile) return { problems: ['no decisions file given: retired <decisions file> <doc or folder>...'] }
   const dec = resolve(decisionsFile)

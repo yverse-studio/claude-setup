@@ -70,7 +70,7 @@ export const setHash = (s) => createHash('sha256').update(String(s).replace(/\r/
 // #946 (PR 945 security review, MEDIUM): the plugin's hooks.json and the scripts it runs straight from the plugin root are hashed with the
 // set too, and so are the other mirrored files, so a mirror checks every file a hook runs.
 export const RUN_FROM_ROOT = ['hooks/hooks.json', 'plugins-refresh.sh', 'permissions-sync.sh']
-const SET_EXTRA = [PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs', ...RUN_FROM_ROOT]
+const SET_EXTRA = [PREPUSH, 'agents-sync.sh', ...RUN_FROM_ROOT]
 export const guardSetManifest = (read) => Object.fromEntries([...GUARD_FILES, ...SET_EXTRA].map((f) => [f, setHash(read(f))]))
 // need: files beside the guards that must match the manifest too, or nothing of the set installs (the mirror's; the download needs none).
 export function vetSet(fetched, need = []) {
@@ -84,7 +84,7 @@ export function vetSet(fetched, need = []) {
   return fetched.map((e) => (GUARD_FILES.includes(e.f) || e.f === SET ? (whole ? { ...e, vetted: true } : { ...e, got: false }) : need.includes(e.f) && !whole ? { ...e, got: false } : e))
 }
 // The playbooks the Roster of the boot copy's TEAMS.md links, plus gate.md.
-const ROLE_LINK = /\]\(\.\.\/(\.claude\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
+const ROLE_LINK = /\]\(\.\.\/((?:\.claude|mods\/setup-(?:skills|domains))\/skills\/[a-z0-9-]+\/roles\/[a-z0-9-]+\.md)\)/g
 export const roleFiles = (dir) => [...new Set([...text(join(dir, 'docs', 'TEAMS.md')).matchAll(ROLE_LINK)].map((m) => m[1]).filter((f) => !BOOT_FILES.includes(f))), GATE_FILE]
 // One shared budget for the three downloads (the SessionStart hook is killed at 5 s; 2.5 + 1.5 + 1.5 s of max times plus curl's 0.5 s grace each was 6.5 s): each gets what is left
 // minus its own grace, at most its cap, and a download that has under 0.3 s left is skipped (the next start tries again).
@@ -107,7 +107,7 @@ export function pluginRoot(dir) {
   try { return JSON.parse(text(join(dirname(dir), 'plugins', 'installed_plugins.json'))).plugins['setup-guards@claude-setup-mods'].map((e) => e.installPath).filter(Boolean).pop() ?? '' } catch { return '' }
 }
 // #880: plugins-refresh.sh and cloud/setup.sh copy these from the plugin root; the guards go in as one set (vetSet).
-export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh', 'skill-overrides.mjs']
+export const MIRROR_FILES = [...GUARD_FILES, SET, PREPUSH, 'agents-sync.sh']
 // #946 (PR 945 security review, HIGH): the plugin root sits in ~/.claude/plugins, so its own guards.json proves nothing. The set is checked
 // against main's guards.json, which no session writes; main not reachable or the plugin not at main's set: nothing changes. The URL is
 // fixed (no variable a settings.json env could point elsewhere); the tests pass the manifest or put a stub curl first in PATH.
@@ -184,14 +184,14 @@ export function rulesCard(claude) {
 // The coordinator's slice of docs/TEAMS.md (Spawn rule, Models line, Sizes, one line per role and kit):
 // enough to start every thread with the right role and model; the rest of TEAMS.md and MAP.md only on demand.
 export function coordinatorCard(teams) {
-  const roster = teams.split('\n').filter((l) => /^\| [A-Z][\w ]* \(\[`/.test(l)).map((l) => { const c = cells(l); return `- ${c[1].replace(/ \(\[.*$/, '')}: ${c[4]}; ${c[5]}` })
+  const roster = teams.split('\n').filter((l) => /^\| [A-Z][\w ]* \(\[`/.test(l)).map((l) => { const c = cells(l); return `- ${c[1].replace(/ \(\[.*$/, '')}: ${c[5]}; ${c[4]}` })
   const kits = section(teams, 'Kits', 'Models for tasks').split('\n').filter((l) => /^\| `/.test(l)).map((l) => { const c = cells(l); return `- ${c[1]}: ${c[3]}` })
   const sizes = section(teams, 'Sizes', 'Pipeline').split('\n').filter((l) => l.startsWith('|'))
   if (!roster.length || !kits.length) return ''
   return [
     'Coordinator card (claude-setup docs/TEAMS.md, fresh from main): you are the coordinator here. Route every task with it; read the full TEAMS.md, MAP.md or a role file only when a task needs a part this card lacks, and roles/project-manager.md (Session start) at your first start.',
     section(teams, 'Spawn rule', 'Sizes'), `## Sizes\n\n${sizes.join('\n')}`,
-    `## Roster (role: runs as; model)\n\n${roster.join('\n')}`, `## Kits (team at size L)\n\n${kits.join('\n')}`,
+    `## Roster (role: model; runs as)\n\n${roster.join('\n')}`, `## Kits (team at size L)\n\n${kits.join('\n')}`,
   ].filter(Boolean).join('\n\n')
 }
 
@@ -290,23 +290,22 @@ export function needsTester(text) {
 // The model tiers a brief's role may run on, from its Roster row: the first tier named, Fable where
 // the row names it, and a tier the row gives "on L" for a size L brief (`Sonnet; Opus on L`). A thread start whose `model` is another tier was a guess (yskills 2026-10-27); a model yskills named passes when the brief says so.
 const TIERS = ['fable', 'opus', 'sonnet', 'haiku']
-// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Programmer leads on Opus at M and Fable at L;
-// Sonnet builds as its subagent. `hard` (the brief says Model: fable (<why>)) passes through the Fable-is-allowed rule below.
-export const LEAD_TIER = { Programmer: { M: 'opus', L: 'fable' } }
+// The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Programmer lead runs on Opus
+// (yskills 2026-12-23), Sonnet builds as the lead's subagent. Another tier the row names needs the written why (`Model: fable (<why>)`), checked first below.
+export const LEAD_TIER = { Programmer: { S: 'sonnet', M: 'opus', L: 'opus' } }
 export function wrongModel(text, model, teams) {
   const role = teams && roleOf(text, teams)
   if (!role?.row || !model || /yskills (named|asked|set|chose)/i.test(text)) return null
   // A row's own exception ("Opus writes the weekly plan") passes when the brief says why: `Model: opus (the weekly plan)`.
-  const why = text.replace(/[*_`]/g, '').match(/^[ \t>-]*Model:[ \t]*(?:claude-)?(\w+)[^\n]*\([^)\n]{5,}\)/im)?.[1]?.toLowerCase()
+  const why = text.replace(/[*_`]/g, '').match(/^[ \t>-]*Model:[ \t]*(?:claude-)?(\w+)[^\n]*\((?!(?:at )?(?:effort:? )?(?:x?high|medium|low|max)(?: effort)?\))[^)\n]{5,}\)/im)?.[1]?.toLowerCase()
   if (why && String(model).toLowerCase().includes(why) && new RegExp(`\\b${why}\\b`, 'i').test(role.row)) return null
   const parts = (role.row.match(/Model: ([^\n]*?)\.?$/)?.[1] ?? '').split(';').map((p) => p.toLowerCase())
   const sizeL = /\bSize:[ \t]*L\b/i.test(text.replace(/[*_`]/g, ''))
   // The first tier is the thread's own; a later one only for Fable or a size L exception ("Opus on L"), never a subagent's.
   const allowed = TIERS.filter((t, _i, all) => parts.some((p, i) => p.includes(t) && (i === 0 ? all.filter((x) => p.includes(x)).indexOf(t) === 0 : t === 'fable' || (sizeL && /\bon l\b/.test(p)))))
   const size = text.replace(/[*_`]/g, '').match(/\bSize:[ \t]*([SML])\b/i)?.[1]?.toUpperCase()
-  // A lead at M or L is not a Sonnet thread: Sonnet there needs the written why above; Opus and Fable pass.
-  if (LEAD_TIER[role.name] && LEAD_TIER[role.name][size]) allowed.splice(0, allowed.length, 'opus', 'fable')
-  else if (LEAD_TIER[role.name] && size) allowed.splice(0, allowed.length, 'sonnet') // size S: Fable or Opus needs `Model: <tier> (<why>)`
+  const lead = LEAD_TIER[role.name]?.[size]
+  if (lead) allowed.splice(0, allowed.length, lead)
   const tier = TIERS.find((t) => String(model).toLowerCase().includes(t))
   return allowed.length && tier && !allowed.includes(tier) ? { role: role.name, allowed, tier } : null
 }

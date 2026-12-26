@@ -22,7 +22,7 @@ test('the CI test line runs every scripts/*.test.mjs and keeps the tests outside
   const args = ciSteps(yml).tests.split(/\s+/).slice(2)
   assert.ok(readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.test.mjs')).length > 30, 'the glob matches the test folder')
   assert.ok(args.includes('scripts/*.test.mjs'), 'the glob is on the line')
-  for (const f of ['.claude/skills/publish/templates/new-project/test/preview-login.test.mjs', '.claude/skills/game-3d/scripts/check-assets.test.mjs', '.claude/skills/game-3d/scripts/gdd-check.test.mjs', '.claude/skills/game-3d/scripts/audio-check.test.mjs', '.claude/skills/ui-review/scripts/design-check.test.mjs', '.claude/skills/ui-review/scripts/copy-check.test.mjs', '.claude/skills/market/scripts/analytics-check.test.mjs', '.claude/skills/operator/templates/loop/loop.test.mjs', '.claude/skills/operator/templates/mailbox/mailbox.test.mjs']) assert.ok(args.includes(f), `${f} stays on the line`)
+  for (const f of ['mods/setup-skills/skills/publish/templates/new-project/test/preview-login.test.mjs', 'mods/setup-domains/skills/game-3d/scripts/check-assets.test.mjs', 'mods/setup-domains/skills/game-3d/scripts/gdd-check.test.mjs', 'mods/setup-domains/skills/game-3d/scripts/audio-check.test.mjs', 'mods/setup-skills/skills/ui-review/scripts/design-check.test.mjs', 'mods/setup-skills/skills/ui-review/scripts/copy-check.test.mjs', 'mods/setup-skills/skills/market/scripts/analytics-check.test.mjs', '.claude/skills/operator/templates/loop/loop.test.mjs', '.claude/skills/operator/templates/mailbox/mailbox.test.mjs']) assert.ok(args.includes(f), `${f} stays on the line`)
 })
 
 test('the git pre-push hook runs pre-pr only where the repo has one', () => {

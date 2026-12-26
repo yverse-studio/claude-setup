@@ -26,7 +26,7 @@ on:
         type: string
 
       fix_trigger:
-        description: 'With build_id: set the build command of that build''s branch trigger to the one in projects/<name>.json (never a production trigger)'
+        description: 'With build_id: set the build command (and, for a game with D1, the preview deploy command) of that build''s branch trigger to the registered ones (never a production trigger)'
         required: false
         type: boolean
         default: false

@@ -11,7 +11,7 @@ in `install.mjs` works as on yskills' own user (`%USERPROFILE%` of that user); t
 - `lib/` (assets by type) and `projects/games/companyxy/`: all art sources; downloads land in `inbox/`. The game play copy stays
   in `projects/games/companyxy/build/` (not a repo).
 - `Private18` (in the Documents folder, outside `STUDIO_ROOT`): 18+ content and its backups; the git rule is in `docs/game-pipeline.md`.
-- `%USERPROFILE%\tools`: SDKs installed by hand (Ren'Py). Scratch work: `%TEMP%\opencode`, deleted when done.
+- `%USERPROFILE%\tools`: SDKs installed by hand (Ren'Py). Scratch work: `%TEMP%`, deleted when done.
 
 ## What is different
 

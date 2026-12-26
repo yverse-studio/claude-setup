@@ -6,7 +6,7 @@
 // BUILD_ID=<uuid> reads that one build (metadata and log) instead of the latest. Calls: reads, plus two writes: CANCEL=true cancels builds stuck for over 10 minutes; BUILD_BRANCH=<branch> starts a Workers Builds build of that branch (a Worker Preview) when the push webhook missed it, waits for it, then prints its log tail, which carries the preview URL. Only registered projects (`projects/<name>.json` on main). Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { validName, redact, describe } from './new-project.mjs'
+import { validName, redact, describe, projectConfig, syncsDeploy } from './new-project.mjs'
 
 export const TAIL = 120
 
@@ -110,14 +110,24 @@ export function pickWanted(build, workerId, workers = []) {
 // Cloudflare gives a branch its own trigger the first time it is pushed, with a copy of the build command of that moment; a later change of
 // projects/<name>.json never reaches it (anime-filter, 2026-11-30). FIX_TRIGGER=true sets that trigger's build command to the registered one.
 // Only a trigger that builds no production branch and runs a preview command; the registered command must be a plain build command.
-export function triggerFix(trigger, wanted, branch) {
+export function triggerFix(trigger, wanted, branch, wantedDeploy) {
   if (!trigger?.trigger_uuid) throw new Error('FIX_TRIGGER: the build names no trigger')
   // the trigger must be this branch's own: it builds exactly the branch of the build, and that is no production branch (no globs, no lists)
   const includes = trigger.branch_includes
   if (!Array.isArray(includes) || includes.length !== 1 || includes[0] !== branch || PRODUCTION_BRANCHES.includes(branch) || !validBranch(branch)) throw new Error('FIX_TRIGGER: refusing a trigger that is not the own trigger of one non-production branch')
   if (commandClass(trigger.deploy_command) !== 'preview') throw new Error('FIX_TRIGGER: refusing a trigger whose deploy command is not a preview command')
   if (typeof wanted !== 'string' || !/^[\w .:/&|=-]{1,200}$/.test(wanted)) throw new Error('FIX_TRIGGER: the registered build command is missing or not a plain command')
-  return trigger.build_command === wanted ? null : { build_command: wanted }
+  // A game with D1 also gets its preview deploy command (npm run deploy:preview applies the migrations); only a plain preview command, never a deploy.
+  if (wantedDeploy !== undefined && (typeof wantedDeploy !== 'string' || !/^[\w .:/&|=-]{1,200}$/.test(wantedDeploy) || commandClass(wantedDeploy) !== 'preview')) throw new Error('FIX_TRIGGER: the preview deploy command is not a plain preview command')
+  const patch = {}
+  if (trigger.build_command !== wanted) patch.build_command = wanted
+  if (wantedDeploy !== undefined && trigger.deploy_command !== wantedDeploy) patch.deploy_command = wantedDeploy
+  return Object.keys(patch).length ? patch : null
+}
+
+// The preview deploy command FIX_TRIGGER sets: only a game with D1 (its npm script applies the migrations); every other project keeps its own.
+export function wantedPreviewDeploy(project) {
+  return syncsDeploy(project) ? project.commands.previews.deploy_command : undefined
 }
 
 // One scrubbed line naming the trigger a build ran under: name, commands (cut at 200 characters), branches; never ids.
@@ -174,10 +184,11 @@ async function main() {
   if (build.trigger) console.log(triggerLine(build.trigger))
   if (process.env.FIX_TRIGGER === 'true') {
     if (!wanted) throw new Error('FIX_TRIGGER needs BUILD_ID')
-    const registered = JSON.parse(readFileSync(`projects/${name}.json`, 'utf8')).build
-    const patch = triggerFix(build.trigger, registered, meta.branch)
-    if (patch) { await cf(`/builds/triggers/${build.trigger.trigger_uuid}`, 'PATCH', patch); console.log(scrub(`[build-logs] fixed: the trigger of ${meta.branch || 'this branch'} now builds with "${patch.build_command}"`)) }
-    else console.log('[build-logs] fix: the trigger already has the registered build command')
+    const project = projectConfig(name, JSON.parse(readFileSync(`projects/${name}.json`, 'utf8')))
+    const wantedDeploy = wantedPreviewDeploy(project)
+    const patch = triggerFix(build.trigger, project.commands.previews.build_command, meta.branch, wantedDeploy)
+    if (patch) { await cf(`/builds/triggers/${build.trigger.trigger_uuid}`, 'PATCH', patch); console.log(scrub(`[build-logs] fixed: the trigger of ${meta.branch || 'this branch'} now has ${JSON.stringify(patch)}`)) }
+    else console.log('[build-logs] fix: the trigger already has the registered commands')
   }
   for (const line of logLines((await cf(`/builds/builds/${build.build_uuid}/logs`)).json)) console.log(line)
   // a dispatcher must never read green as "preview ready" when it is not (the log above is printed first so a slow build can still be read)

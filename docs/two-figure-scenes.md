@@ -157,7 +157,7 @@ Hands turned 180° (finger convention, below). A 3.5/5 clip rendered "for the te
 ## Scripting traps (2026-10-26)
 
 Rig conventions (finger axis, IK switches, ring groups, group names) are in
-[`blender-body`](../.claude/skills/blender-body/SKILL.md), Rig conventions.
+[`blender-body`](../mods/setup-domains/skills/blender-body/SKILL.md), Rig conventions.
 
 - Openings and contact depth come from a ring vertex group plus a path, never a heuristic ("most moved vertices"
   finds the throat tube). Ring centre and normal from the group (PCA); the head bone's Y is the skull axis, not the

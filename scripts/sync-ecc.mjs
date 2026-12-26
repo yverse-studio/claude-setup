@@ -81,7 +81,7 @@ for (const name of readdirSync(join(src, 'skills')).sort()) {
   const desc = fm?.[1].match(/^description:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g, '') ?? ''
   index.push({ name, description: desc.slice(0, 300), installedGlobally: cfg.skills.includes(name) })
 }
-writeFileSync(join(root, '.claude/skills/toolbox/ecc-index.json'),
+writeFileSync(join(root, 'mods/setup-skills/skills/toolbox/ecc-index.json'),
   JSON.stringify({ repo: cfg.repo, version: cfg.version, commit, skills: index }, null, 1) + '\n')
 
 if (commit !== cfg.commit) console.warn(`warning: checkout is at ${commit}, config/ecc.json pins ${cfg.commit}`);

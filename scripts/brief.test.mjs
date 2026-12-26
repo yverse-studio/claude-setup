@@ -165,7 +165,7 @@ test('Character TD is a sheet role and a gate builder: the generated game brief 
 })
 
 test('a builder, designer or animator brief at size L needs `Gate: <reviewer thread> before owner`; gate roles, size S and size M do not', () => {
-  const ask = (role, kit, size, extra = '') => decide(START, { brief: `Role: ${role} · Kit: ${kit} · Size: ${size}${size === 'L' && role === 'Programmer' ? '\nTester: Tester · x' : ''}${FULL.replace(/\nGate:[^\n]*/, '')}${extra}`, title: `${role} · x`, model: role === 'Programmer' && size !== 'S' ? (size === 'L' ? FABLE : OPUS) : SONNET }, [], [], teams)
+  const ask = (role, kit, size, extra = '') => decide(START, { brief: `Role: ${role} · Kit: ${kit} · Size: ${size}${size === 'L' && role === 'Programmer' ? '\nTester: Tester · x' : ''}${FULL.replace(/\nGate:[^\n]*/, '')}${extra}`, title: `${role} · x`, model: role === 'Programmer' && size !== 'S' ? OPUS : SONNET }, [], [], teams)
   const gateGap = (role, kit, size, extra = '') => classify(`Role: ${role} · Kit: ${kit} · Size: ${size}${size === 'L' && role === 'Programmer' ? '\nTester: Tester · x' : ''}${FULL.replace(/\nGate:[^\n]*/, '')}${extra}`).recoverable.some((f) => f.key === 'Gate')
   for (const [role, kit] of [['Programmer', 'setup'], ['Designer', 'site'], ['Animator', 'game']]) {
     assert.ok(gateGap(role, kit, 'L', role === 'Animator' ? '\nSheet: n/a scene animation, no body model' : ''), `${role} L without the line is a recoverable Gate gap (no block since #761)`)
@@ -189,7 +189,7 @@ test('the generator fills the Gate line for builder, designer and animator brief
 // Gate round 2: extra words after the role must not skip the demand; a Gate line must name a reviewer or say why no owner-facing result exists.
 test('the Gate demand cannot be skipped with words after the role, and a Gate line names a reviewer or says why none is needed', () => {
   const noGate = `\nTester: Tester · x${FULL.replace(/\nGate:[^\n]*/, '')}`
-  const ask = (roleLine, gate) => decide(START, { brief: `${roleLine} · Kit: setup · Size: L${noGate}${gate ? `\nGate: ${gate}` : ''}`, title: 'Programmer · x', model: FABLE }, [], [], teams)
+  const ask = (roleLine, gate) => decide(START, { brief: `${roleLine} · Kit: setup · Size: L${noGate}${gate ? `\nGate: ${gate}` : ''}`, title: 'Programmer · x', model: OPUS }, [], [], teams)
   const gap = (roleLine, gate) => classify(`${roleLine} · Kit: setup · Size: L${noGate}${gate ? `\nGate: ${gate}` : ''}`).recoverable.some((f) => f.key === 'Gate')
   assert.ok(gap('Role: Programmer for slice 2'))
   assert.ok(gap('Role: Programmer - slice 2'))
@@ -231,8 +231,16 @@ test('a rendered brief file per role passes team-guard once its <...> are filled
     }
     assert.match(briefFileName(role), /^[a-z0-9-]+\.md$/)
   }
-  assert.equal(modelFor('Planner', 'L', teams), teams.match(/Fable \((claude-[\w.-]+)\)/)[1])
-  assert.match(briefFile('Planner', teams), /^Model: claude-fable[\w.-]*$/m, 'S5: the Planner file names Fable, one model for every size')
+  assert.equal(modelFor('Planner', 'L', teams), teams.match(/Opus \((claude-[\w.-]+)\)/)[1])
+  assert.match(briefFile('Planner', teams), /^Model: claude-opus[\w.-]*$/m, 'yskills 2026-12-23: the Planner file names Opus 5.6, one model for every size')
+})
+
+test('the brief file of a role on xhigh names the effort, the others do not (yskills 2026-12-23)', async () => {
+  const { briefFile, modelFor } = await import('./brief.mjs')
+  for (const size of ['M', 'L']) assert.equal(modelFor('Programmer', size, teams), OPUS, size)
+  assert.match(briefFile('Programmer', teams), / at size M and L; size S [^)]*\), `effort` xhigh at M and L;/)
+  for (const role of ['Planner', 'Reviewer']) assert.match(briefFile(role, teams), / at size M\), `effort` xhigh;/, role)
+  assert.doesNotMatch(briefFile('Tester', teams), /`effort`/)
 })
 
 test('#689: an Animator or Character TD brief is generated only with --pre-gate, and carries the line', () => {

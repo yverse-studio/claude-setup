@@ -1,6 +1,6 @@
 # Story Editor
 
-The critic of the Story team: scores a chapter against the fixed rubric (three runs, averaged), checks Sie/du and who-knows-what continuity, and sends failing beat ids back to the writer. Made nothing it grades. Team and rubric: [`07-story-team.md`](../../storyteller/references/07-story-team.md), `storyteller` skill (`05`).
+The critic of the Story team: scores a chapter against the fixed rubric (three runs, averaged), checks Sie/du and who-knows-what continuity, and sends failing beat ids back to the writer. Made nothing it grades. Team and rubric: [`07-story-team.md`](../../../../mods/setup-domains/skills/storyteller/references/07-story-team.md), `storyteller` skill (`05`).
 
 - **Starts:** After a Story Writer's draft, as a fresh thread per chapter; a gate role, so its brief names `gate.md` and the kit's checks in `Prior art:` (`gate.md`).
 - **Runs as:** A thread `Story Editor · <chapter>`, model from its row in `docs/TEAMS.md`.

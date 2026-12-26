@@ -85,7 +85,7 @@ test('rule guard: a team-guard that predates the set check beside this rule-guar
 // that fails its own check keeps every installed guard in place.
 function pluginRoot(serve, manifest) {
   const src = tmpDir()
-  const extra = ['git-hooks/pre-push', 'agents-sync.sh', 'skill-overrides.mjs', ...team.RUN_FROM_ROOT]
+  const extra = ['git-hooks/pre-push', 'agents-sync.sh', ...team.RUN_FROM_ROOT]
   for (const f of extra) { mkdirSync(dirname(join(src, f)), { recursive: true }); cpSync(join(root, 'global', f), join(src, f)) }
   for (const f of GUARD_FILES) writeFileSync(join(src, f), serve(f))
   const extras = Object.fromEntries(extra.map((f) => [f, team.setHash(readFileSync(join(src, f), 'utf8'))]))
@@ -144,7 +144,7 @@ test('guard set: each guard is node --checked once per mirror, so the renames fo
     assert.equal(team.mirror(dir, src, readFileSync(join(src, 'guards.json'), 'utf8')), true)
     assert.ok(GUARD_FILES.every((f) => readFileSync(join(dir, f), 'utf8') === body(f, 'new')), 'all seven install')
     const checked = readFileSync(log, 'utf8').trim().split('\n')
-    // skill-overrides.mjs is no guard: install checks it after the guard renames, outside their window
+    // agents-sync.sh is no guard: install checks it after the guard renames, outside their window
     assert.equal(checked.filter((l) => GUARD_FILES.some((f) => l.includes(f.replace('.mjs', '')))).length, GUARD_FILES.length, `one check per guard, none again at install: ${checked.join('; ')}`)
   } finally { if (opts === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = opts; for (const d of [dir, bin, src]) rmSync(d, { recursive: true, force: true }) }
 })

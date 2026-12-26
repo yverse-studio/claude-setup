@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const guard = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude/skills/publish/templates/new-project/scripts/floor-guard.mjs')
+const guard = join(dirname(fileURLToPath(import.meta.url)), '..', 'mods/setup-skills/skills/publish/templates/new-project/scripts/floor-guard.mjs')
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' })
 const put = (cwd, rel, text) => { mkdirSync(dirname(join(cwd, rel)), { recursive: true }); writeFileSync(join(cwd, rel), text) }
 
