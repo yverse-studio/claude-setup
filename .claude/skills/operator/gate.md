@@ -138,7 +138,7 @@ have no half points and stay at 5/5.
    fresh judge scores the same sheet two more times and the median counts. Never judged by the
    version's author.
 5. **PASS = at least 4.5/5 and every hard check green.**
-6. **After a PASS: at most 2 more fix rounds** to reach 5/5; 5/5 ends them at once. After them only a re-gate that just merged main runs (hook). A fix
+6. **After a PASS: at most 2 more fix rounds** to reach 5/5; 5/5 ends them at once. A merge-only re-gate uses one; after them only that or a card runs (hook). A fix
    round that drops any rubric row against the PASS version is flagged in the verdict as a
    regression (row, old, new); it can still win only on a higher total with every hard check
    green.
@@ -261,7 +261,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   2. **The next 3** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7); with no Director yet, the coordinator starts one Fable thread, which stays the Director. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
      from a Fable session; with no model known, a Fable `Agent`'s whole plan, #1023) and the builders follow its plan. Refused without one newer than the last PASS.
      The Director plans round 4 and then judges through fresh subagents (item 7), so no verdict is its own pass. A new Director's brief is `Role: Reviewer · Kit: <the project's kit> · Size: S` (a Designer on a kit that has one is also allowed) with the Fable `Model:` (`docs/TEAMS.md`, Roster and Models line), plus
-     `Round: 4` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
+     `Round: <n>` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
      numbers, and what to stop doing.
   3. **After 6 failed rounds in a row** the next needs **one card to yskills** (what it does, why it fails, 2 or 3 ideas, one recommended;
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
@@ -277,7 +277,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `gh pr merge` is refused in Bash; a `gh` comment is never refused and never counted, so it can never lead to a merge.
   6. **Counting:** rounds go up by one per asset and never start over; a fresh thread goes on from the ledger, a brief that [guard: hook global/gate-rounds.mjs]
      names a gate round carries `Round: <n>` and `Asset: <name>`. An asset that
-     ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>` (`--head <sha>`: the head of a passed last round). A defect that fails the same check twice still gets a diagnosis before the next fix
+     ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>` (`--head <sha>`: last passed round). A defect that fails the same check twice still gets a diagnosis before the next fix
      (`character-workflow.md`, step 4).
   7. **One Director thread per asset** (yskills 2026-12-01, anime-filter: six threads ran one look; was "one reviewer thread, up to 3 rounds", #576): for owner-facing results and named assets, ONE Reviewer thread, the Director (tier: Models line, `docs/TEAMS.md`), carries every gate round of the asset, from round 1 to the PASS; the coordinator reaches it with `message_thread` and starts no new reviewer thread per round, also not for rounds 4 to 6 (the Director records `gate-rounds.mjs direct` itself, round 2 above) [guard: hook global/gate-rounds.mjs]
      and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location.

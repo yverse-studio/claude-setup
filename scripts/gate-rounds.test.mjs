@@ -8,12 +8,13 @@ import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
-import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, patchSig, judgedHead, askGithub, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
+import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, patchSig, judgedHead, askGithub, hookMs, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 
 // No test here reaches the real GitHub, on any system (#1058: on Windows the stub gh was not found, so each run posted on a real PR).
 // Three locks on this process and every child: no real gh on PATH, no login and no route to a server, and a repo owner that cannot exist (GitHub allows no _).
+const LIVE_ENV = { ...process.env } // only for the opt-in, read-only live test
 const WIN = process.platform === 'win32'
 const realGh = (process.env.PATH ?? '').split(delimiter).map((d) => join(d, WIN ? 'gh.exe' : 'gh')).filter((f) => existsSync(f))
 const noGh = mkdtempSync(join(tmpdir(), 'no-gh-'))
@@ -76,7 +77,7 @@ function session(model = 'sonnet-test', extra = [], role = 'Tester', envExtra = 
     const [cmd, asset, ...rest] = args
     if (GRANTED.includes(cmd)) {
       const body = cmd === 'record' || cmd === 'post' ? rest[rest.indexOf('--body-file') + 1] : cmd === 'direct' ? rest[rest.indexOf('--plan') + 1] : null // a record, post or direct grant carries the digest of the body the hook read
-      issueGrant(join(dir, 'gate'), cmd, asset, cmd === 'init' ? rest[rest.indexOf('--round') + 1] : cmd === 'direct' ? rest[rest.indexOf('--plan') + 1] : body ?? rest[rest.indexOf('--ref') + 1], Date.now(), body === null ? null : (existsSync(body) ? readFileSync(body, 'utf8') : ''))
+      issueGrant(join(dir, 'gate'), cmd, asset, cmd === 'init' ? ['--round', '--head'].map((f) => rest[rest.indexOf(f) + 1 || 99] ?? '').join(' ').trim() : cmd === 'direct' ? rest[rest.indexOf('--plan') + 1] : body ?? rest[rest.indexOf('--ref') + 1], Date.now(), body === null ? null : (existsSync(body) ? readFileSync(body, 'utf8') : ''))
     }
     return cli(args, env)
   }
@@ -284,9 +285,10 @@ test('patchSig: a changed binary file is not merge only, an unreadable one is no
 })
 
 // Opt in, read only, real GitHub: GATE_LIVE_GH=1 node --test --test-name-pattern="live GitHub" scripts/gate-rounds.test.mjs
-test('live GitHub: #152 from c613b77 is merge only, #209 is not, inside the hook deadline (read only)', { skip: !process.env.GATE_LIVE_GH }, () => {
-  for (const [n, old, sha, want] of [[152, 'c613b77', process.env.GATE_LIVE_152 || '39f2d60', true], [209, '54c64a6', '59a6551', false]]) {
-    const t0 = Date.now(), r = askGithub(`yverse-studio/vacation-game#${n}`, sha, old)
+// Merged PRs, so their heads stay; the time is printed against the 1500 ms of the hook.
+test('live GitHub: #233 is merge only, #212 (was stacked) and #209 are not (read only)', { skip: !process.env.GATE_LIVE_GH }, () => {
+  for (const [n, old, sha, want] of [[233, '04d3ae9', '7d9ff28', true], [212, '3639218', 'bcf0620', false], [209, '54c64a6', '59a6551', false]]) {
+    const t0 = Date.now(), r = askGithub(`yverse-studio/vacation-game#${n}`, sha, old, LIVE_ENV, 20000)
     console.log(`#${n} ${old} -> ${sha}: ${JSON.stringify(r)} in ${Date.now() - t0} ms`)
     assert.equal(r?.same, want)
   }
@@ -297,22 +299,22 @@ test('live GitHub: #152 from c613b77 is merge only, #209 is not, inside the hook
 const FULL = (h) => h.padEnd(40, '0')
 function ghStub(d) {
   const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'))
-  writeFileSync(join(dir, 'data.json'), JSON.stringify({ base: 'main', wait: 0, ...d }))
+  writeFileSync(join(dir, 'data.json'), JSON.stringify({ base: 'main', wait: 0, date: '2026-12-24T10:00:00Z', ...d }))
   writeFileSync(join(dir, 'gh'), `#!${process.execPath}
 const fs = require('node:fs'), d = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, 'data.json'))}, 'utf8')), a = process.argv.slice(2).join(' ')
 fs.appendFileSync(${JSON.stringify(join(dir, 'calls'))}, a + '\\n')
 const m = a.match(/compare\\/(\\w+)\\.\\.\\.(\\w+)/), by = (t, k) => t[Object.keys(t).find((x) => x.startsWith(k))]
 if (/POST/.test(a) && d.onPost) fs.writeFileSync(d.onPost[0], d.onPost[1])
-const r = /POST/.test(a) ? {} : /pulls\\/13/.test(a) ? { base: { ref: d.base }, head: { sha: d.head } } : !m ? null : m[1] === 'main' ? by(d.own, m[2]) : { status: by(d.after, m[2]) }
-setTimeout(() => { if (r) process.stdout.write(JSON.stringify(r)); else process.exitCode = 1 }, d.wait * 1000)
+const r = /POST/.test(a) ? {} : /pulls\\/13/.test(a) ? { base: { ref: d.base }, head: { sha: d.head } } : !m ? null : m[1] === 'main' ? by(d.own, m[2]) : by(d.after, m[2]) && { status: by(d.after, m[2]), base_commit: { commit: { committer: { date: d.date } } } }
+setTimeout(() => { if (r) process.stdout.write(JSON.stringify(r)); else { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exitCode = 1 } }, d.wait * 1000)
 `, { mode: 0o755 })
-  return { env: { PATH: `${dir}:${process.env.PATH}` }, calls: () => existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [] }
+  return { env: { PATH: `${dir}${delimiter}${process.env.PATH}` }, calls: () => existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [] }
 }
 const own = (line, ctx = 'a') => ({ files: [{ filename: 'src/a.ts', status: 'modified', changes: 1, sha: 'b1', patch: `@@ -1,3 +1,4 @@ f\n ${ctx}\n+${line}\n c` }] })
 const [A, B, C] = ['aaa1111', 'bbb2222', 'ccc3333'].map(FULL)
 const WORLD = { head: B, own: { [A]: own('x'), [B]: own('x', 'moved'), [C]: own('x') }, after: { [B]: 'ahead', [C]: 'ahead' } }
 // #152 as its ledger stands: fail, pass, pass, pass, here with the head of the last pass.
-const row = (n, score, more = {}) => ({ n, score, pass: score >= 4.5, at: 'x', ...more })
+const row = (n, score, more = {}) => ({ n, score, pass: score >= 4.5, at: '2026-12-25T10:00:00Z', ...more })
 const LED = (rounds, more = {}) => ({ asset: ASSET, rounds, important: false, passed: rounds.some((r) => r.pass), director: null, card: null, picture: null, waived: null, ...more })
 const FOUR = [row(1, 3), row(2, 4.8), row(3, 4.7), row(4, 4.7, { head: A })]
 function at(stub, rounds, more) {
@@ -322,7 +324,7 @@ function at(stub, rounds, more) {
 }
 const R5 = 'Gate 4.70/5 (M, round 5, short) - head bbb2222'
 
-test('at the limit a proven merge-only re-gate runs, everything else is refused with its own reason', () => {
+test('at the limit a proven merge-only re-gate runs, everything else is refused with its own reason', STUB_GH, () => {
   const ok = at(ghStub(WORLD), FOUR)
   assert.equal(ok.say(R5).status, 0, 'same own lines, only a context line moved')
   assert.equal(ok.rounds().at(-1).head, B, 'the real head is recorded in full')
@@ -336,9 +338,14 @@ test('at the limit a proven merge-only re-gate runs, everything else is refused 
   no({ head: C }, /bbb2222 is not the head of the PR/)
   no({}, /names no "Judged head/, FOUR, 'Gate 4.70/5 (M, round 5)')
   no({}, /holds no head for round 4.*init .*--round 4 --head/, [...FOUR.slice(0, 3), row(4, 4.7)])
+  no({ after: {} , own: { [A]: own('x') } }, /gh says: gh: Not Found/)
+  // a FAIL in between changes nothing: compared with the last PASSED head
+  const five = [...FOUR, row(5, 3, { head: C })], R6 = R5.replace('round 5', 'round 6')
+  no({ own: { ...WORLD.own, [B]: own('y'), [C]: own('y') } }, /own lines of the PR differ from aaa1111/, five, R6)
+  assert.equal(at(ghStub(WORLD), five).say(R6).status, 0, 'merge only against round 4')
 })
 
-test('#152 on its real compare data: the head of round 4 imported once by a gate role, then round 5 at 3f901b2 runs', () => {
+test('#152 on its real compare data: the head of round 4 imported once by a gate role, then round 5 at 3f901b2 runs', STUB_GH, () => {
   const old = FULL('c613b77'), head = '3f901b20292fbe1aa38d74c5d6e02e015c9a1e7d'
   const s = at(ghStub({ head, own: { [old]: fx('pr152-old.json'), [head]: fx('pr152-new.json') }, after: { [head]: 'ahead' } }), [...FOUR.slice(0, 3), row(4, 4.7)])
   const body = 'Gate 4.70/5 (M, laptop gate, round 5, short) - head 3f901b2'
@@ -346,8 +353,20 @@ test('#152 on its real compare data: the head of round 4 imported once by a gate
   const cmd = { command: `node ~/.claude/claude-setup/gate-rounds.mjs init ${ASSET} --round 4 --head ${old}` }
   assert.match(session('sonnet-test', [], 'Programmer').hook('Bash', cmd).stderr, /only a gate role/)
   assert.equal(s.hook('Bash', cmd).status, 0)
-  assert.equal(s.run('init', ASSET, '--round', '3', '--head', old).code, 2, 'only the last round')
+  assert.equal(s.run('init', ASSET, '--round', '3', '--head', old).code, 2, 'only the last passed round')
   assert.equal(s.run('init', ASSET, '--round', '4', '--head', 'c613b77').code, 2, 'the whole sha')
+  // the hook reads $'--head' as another word than the shell: a builder is refused, and a grant without the sha opens nothing
+  const hidden = { command: cmd.command.replace('--head', () => "$'--head'") }
+  assert.match(session('sonnet-test', [], 'Programmer').hook('Bash', hidden).stderr, /only a gate role/)
+  issueGrant(s.led, 'init', ASSET, '4')
+  assert.match(s.bare('init', ASSET, '--round', '4', '--head', old).text, /refused: the hook/)
+  issueGrant(s.led, 'init', ASSET, `4 ${head}`)
+  assert.match(s.bare('init', ASSET, '--round', '4', '--head', old).text, /refused: the hook/, 'another sha than the hook read')
+  const world = { head, after: { [head]: 'ahead' } }, no = (w) => assert.match(at(ghStub({ ...world, ...w }), s.rounds()).run('init', ASSET, '--round', '4', '--head', old).text, /not inside the PR, or newer/)
+  no({ after: { [head]: 'diverged' } }); no({ date: '2026-12-25T10:00:01Z' })
+  const lost = at(ghStub({ ...world, after: {} }), s.rounds())
+  assert.match(lost.run('init', ASSET, '--round', '4', '--head', old).text, /Not Found/)
+  assert.equal(lost.rounds()[3].head, undefined)
   assert.equal(s.run('init', ASSET, '--round', '4', '--head', old).code, 0)
   assert.equal(s.run('init', ASSET, '--round', '4', '--head', head).code, 2, 'once')
   assert.equal(s.say(body).status, 0)
@@ -359,9 +378,9 @@ test('judgedHead: the real headline of #152 round 4, a Judged head line first, n
   assert.equal(judgedHead('Gate 5/5 (S, round 2) - head bbb2222\n> Judged head aaa1111\nx\ny\nJudged head aaa1111'), 'bbb2222')
 })
 
-test('time: a hanging gh never blocks an ordinary round, at the limit it refuses with that reason, and each question is asked once', () => {
+test('time: a hanging gh never blocks an ordinary round, at the limit it refuses with that reason, and each question is asked once', STUB_GH, () => {
   const slow = ghStub({ ...WORLD, wait: 20 })
-  const timed = (f) => { const t = Date.now(), r = f(); assert.ok(Date.now() - t < 5000, `inside the 5 s of the hook: ${Date.now() - t} ms`); return r }
+  const timed = (f) => { const t = Date.now(), r = f(); assert.ok(Date.now() - t < 2500, `1.5 s for GitHub and the start of the hook: ${Date.now() - t} ms`); return r }
   const first = at(slow, [])
   assert.equal(timed(() => first.say('Gate 4.60/5 (S, round 1) - head bbb2222')).status, 0)
   assert.equal(first.rounds()[0].head, undefined, 'not confirmed, not recorded')
@@ -373,9 +392,12 @@ test('time: a hanging gh never blocks an ordinary round, at the limit it refuses
   const plain = ghStub(WORLD)
   assert.equal(at(plain, FOUR.slice(0, 2)).say('Gate 4.70/5 (S, round 3) - head bbb2222').status, 0)
   assert.equal(plain.calls().length, 1, 'under the limit nothing is compared')
+  assert.deepEqual([200, 4000, 6000].map((used) => hookMs(used)), [1500, 500, 1], 'what the hook already used is taken off')
+  const none = mkdtempSync(join(tmpdir(), 'empty-'))
+  assert.match(askGithub(ASSET, 'bbb2222', null, { ...process.env, PATH: none }).why, /gh is not installed/)
 })
 
-test('a head is recorded only when it is the real one', () => {
+test('a head is recorded only when it is the real one', STUB_GH, () => {
   const s = at(ghStub(WORLD), [])
   assert.equal(s.say('Gate 4.70/5 (S, round 1)\nJudged head aaa1111').status, 0)
   assert.equal(s.rounds()[0].head, undefined)
@@ -386,22 +408,25 @@ test('a FAIL is always counted, also at the limit, and it blocks the merge', () 
   assert.equal(s.gate(4, '4.70').status, 2, 'a third polish round')
   assert.equal(s.gate(4, '2.0').status, 0)
   assert.equal(s.hook('mcp__github__merge_pull_request', MERGE).status, 2)
-  assert.equal(s.gate(5, '4.70').status, 0, 'the way back to a pass is open')
-  assert.equal(s.gate(6, '4.70').status, 2, 'and the limit holds after it')
+  assert.match(s.gate(5, '4.70').stderr, /third fix round after a pass/, 'pass, pass, pass, FAIL, pass: no way around the limit')
+  assert.equal(s.gate(5, '3.0').status, 0); assert.equal(s.gate(6, '3.0').status, 0)
+  assert.match(s.gate(7, '3.0').stderr, /Fable director/, 'fails in a row still meet their wall')
+  const card = { ref: 'cmsg_1', round: 4, at: 'x' }
+  assert.equal(at(null, [...FOUR, row(5, 3)], { card }).gate(6, '4.70').status, 0, 'a card opens it after a FAIL too')
   assert.equal(at(null, FOUR, { card: { ref: 'cmsg_1', round: 4, at: 'x' } }).gate(5, '4.70').status, 0, 'a card to yskills opens it')
 })
 
 test('the walls count failed rounds in a row, and a director counts only when recorded after the last pass', () => {
-  assert.equal(roundProblem(LED([1, 2, 3, 4, 5, 6].map((n) => row(n, 4.6)).concat(row(7, 2))), 8), null, 'one fail after six passes')
+  assert.equal(roundProblem(LED([1, 2, 3, 4, 5, 6].map((n) => row(n, 4.6)).concat(row(7, 2))), 8, { limit: false }), null, 'one fail after six passes')
   const run = [row(1, 3), row(2, 3), row(3, 3), row(4, 4.6), row(5, 3), row(6, 3), row(7, 3)], director = { model: 'fable', plan: 'p', round: 3, at: 'x' }
   assert.equal(roundProblem(LED(run.slice(0, 3), { director }), 4), null)
-  assert.match(roundProblem(LED(run, { director }), 8), /Fable director: the last 3 rounds in a row failed/, 'his plan was for the fails before the pass')
-  assert.equal(roundProblem(LED(run, { director: { ...director, round: 7 } }), 8), null)
+  assert.match(roundProblem(LED(run, { director }), 8, { limit: false }), /Fable director: the last 3 rounds in a row failed/, 'his plan was for the fails before the pass')
+  assert.equal(roundProblem(LED(run, { director: { ...director, round: 7 } }), 8, { limit: false }), null)
   const s = at(null, run.slice(0, 6), { director }), plan = join(s.dir, 'plan.md')
   writeFileSync(plan, 'x'.repeat(300))
   assert.equal(s.run('direct', ASSET, '--plan', plan).code, 2, 'two fails in a row are not three')
-  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, LED(run, { director }))
-  assert.equal(gateBrief(`Role: Reviewer\nRound: 8\nAsset: ${ASSET}`, { dir, model: 'fable-test' }), '', 'the next director may start')
+  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, { ...LED(run, { director }), asset: 'o/brief#13' })
+  assert.equal(gateBrief(`Role: Reviewer\nRound: 8\nAsset: o/brief#13`, { dir, model: 'fable-test' }), '', 'the next director may start')
 })
 
 test('seven rounds without a pass: round 4 needs the director, round 7 a card', () => {
@@ -414,24 +439,30 @@ test('seven rounds without a pass: round 4 needs the director, round 7 a card', 
 })
 
 test('a brief for the round after the limit is not refused, the verdict decides', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, LED(FOUR))
-  assert.equal(gateBrief(`Role: Reviewer\nRound: 5\nAsset: ${ASSET}`, { dir, model: 'sonnet-test' }), '')
-  assert.match(gateBrief(`Role: Reviewer\nRound: 6\nAsset: ${ASSET}`, { dir, model: 'sonnet-test' }), /skips ahead/)
+  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, { ...LED(FOUR), asset: 'o/brief#13' })
+  assert.equal(gateBrief(`Role: Reviewer\nRound: 5\nAsset: o/brief#13`, { dir, model: 'sonnet-test' }), '')
+  assert.match(gateBrief(`Role: Reviewer\nRound: 6\nAsset: o/brief#13`, { dir, model: 'sonnet-test' }), /skips ahead/)
 })
 
-test('the same round posted again passes, keeps its head and takes no other', () => {
+test('the same round posted again passes, keeps its head and takes no other', STUB_GH, () => {
   const stub = ghStub(WORLD), s = at(stub, FOUR)
   assert.equal(s.say('Gate 4.70/5 (M, round 4) - head aaa1111').status, 0, 'at the limit too')
   assert.match(s.say('Gate 4.70/5 (M, round 4) - head bbb2222').stderr, /judged head aaa1111, not bbb2222; a new head is a new round/)
   assert.match(s.say('Gate 4.60/5 (M, round 4)').stderr, /scored once/)
   assert.equal(s.rounds()[3].head, A)
   assert.deepEqual(stub.calls(), [], 'nothing to ask')
+  const bare = at(stub, FOUR.slice(0, 3))
+  assert.match(bare.say('Gate 4.70/5 (M, round 3) - head aaa1111').stderr, /judged head none, not aaa1111/, 'a round without a head takes none later')
+  const off = at(ghStub({ ...WORLD, head: C }), []), v = 'Gate 4.70/5 (S, round 1) - head bbb2222'
+  assert.equal(off.say(v).status, 0); assert.equal(off.say(v).status, 0, 'not confirmed, but the same report again')
+  assert.equal(off.say(v.replace('bbb2222', 'aaa1111')).status, 2)
+  assert.deepEqual([off.rounds()[0].head, off.rounds()[0].named], [undefined, 'bbb2222'])
 })
 
-test('cli post: a round that cannot be counted after the comment is said, with an error', () => {
+test('cli post: a round that cannot be counted after the comment is said, with an error', STUB_GH, () => {
   const s = at(null, [row(1, 3)]), body = join(s.dir, 'v.md')
   writeFileSync(body, 'Gate 4.70/5 (S, round 2)\n')
-  const stub = ghStub({ ...WORLD, onPost: [join(s.led, 'yverse-studio_vacation-game_13.json'), JSON.stringify(LED([row(1, 3), row(2, 3)]))] }) // another session counts round 2 meanwhile
+  const stub = ghStub({ ...WORLD, onPost: [join(s.led, 'no_such_owner_vacation-game_13.json'), JSON.stringify(LED([row(1, 3), row(2, 3)]))] }) // another session counts round 2 meanwhile
   issueGrant(s.led, 'post', ASSET, body, Date.now(), readFileSync(body, 'utf8'))
   const r = cli(['post', ASSET, '--body-file', body], { ...s.env, ...stub.env })
   assert.equal(r.code, 2); assert.match(r.text, /comment is on the PR but the round is NOT counted: .*scored once/)
