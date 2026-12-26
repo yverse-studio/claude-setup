@@ -25,7 +25,7 @@ lay out 2D grids and gridmaps for 3D.
 - Use to derive level **metrics** from the character's movement so geometry is
   reachable and fair.
 
-**When *not* to use:** to *generate* levels algorithmically, use `procedural-gen`
+**When *not* to use:** to *generate* levels algorithmically, use the seeded-scenery steps in [`speed-and-size.md`](../../speed-and-size.md)
 (authored and procedural design are complementary). For the engine's tile/grid
 painting tools, use `godot-tilemap` / `unity-tilemap-2d`. For the movement
 abilities the metrics come from, that's the engine movement skill + `input-systems`.
@@ -122,7 +122,7 @@ const ROOMS := {
 - **One-way drops with no signposting** strand or surprise players. Telegraph
   irreversible moves.
 - **Confusing procedural with authored.** Generation gives variety, not
-  authored pacing. Use `procedural-gen` for variety; hand-author for intent.
+  authored pacing. Generate variety (seeded scenery, [`speed-and-size.md`](../../speed-and-size.md)); hand-author for intent.
 
 ## References
 
@@ -133,6 +133,6 @@ const ROOMS := {
 ## Related skills
 
 - `godot-tilemap`, `unity-tilemap-2d` — paint 2D level grids; gridmaps for 3D.
-- `procedural-gen` — generate variety to complement authored structure.
+- [`speed-and-size.md`](../../speed-and-size.md) — seeded scenery to complement authored structure.
 - `game-ai` — encounter enemies that navigate the space you build.
 - `platformer`, `puzzle`, `roguelike` — genres that compose this skill.

@@ -119,7 +119,7 @@ Start with the FSM; promote a state to a BT when its transitions stop fitting on
 - `ai-behavior-trees-utility-ai`: BT and utility runtimes once the model is chosen.
 - `unity-navmesh`, `unreal-behavior-trees`: engine navigation and AI assets.
 - `physics-tuning`: agent radius, movement and collision response.
-- `procedural-gen`: the level graph the AI navigates.
+- `level-design`: the level graph the AI navigates.
 
 ## Version notes
 
