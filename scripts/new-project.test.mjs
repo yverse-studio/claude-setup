@@ -451,18 +451,31 @@ test('only a game with D1 syncs deploy commands, and ensureBuilds forwards the f
   assert.equal((await run(undefined)).length, 0)
 })
 
-test('a new private repo gets GitHub Actions switched off, an existing one is left alone', async () => {
+test('every private repo gets GitHub Actions switched off with enabled:false, a public one is left alone, a refusal throws and a rerun retries', async () => {
   const { ensureRepo } = await import('./new-project.mjs')
   const calls = []
+  let putOk = true
   const gh = async (path, init = {}) => {
-    calls.push(`${init.method || 'GET'} ${path}`)
+    calls.push(`${init.method || 'GET'} ${path}${init.method === 'PUT' ? ' ' + JSON.stringify(init.body) : ''}`)
     if (path === '/repos/o/new') return { ok: false, status: 404 }
-    if (path === '/repos/o/old') return { ok: true, status: 200, json: { html_url: 'u' } }
-    return { ok: true, status: 201, json: { html_url: 'u' } }
+    if (path === '/repos/o/old') return { ok: true, status: 200, json: { html_url: 'u', private: true } }
+    if (path === '/repos/o/pub') return { ok: true, status: 200, json: { html_url: 'u', private: false } }
+    if (init.method === 'PUT') return putOk ? { ok: true, status: 204 } : { ok: false, status: 503, text: 'x' }
+    return { ok: true, status: 201, json: { html_url: 'u', private: true } }
   }
+  const off = (n) => `PUT /repos/o/${n}/actions/permissions {"enabled":false}`
   await ensureRepo(gh, 'o', 'new')
-  assert.deepEqual(calls, ['GET /repos/o/new', 'POST /orgs/o/repos', 'PUT /repos/o/new/actions/permissions'])
+  assert.deepEqual(calls, ['GET /repos/o/new', 'POST /orgs/o/repos', off('new')])
   calls.length = 0
   await ensureRepo(gh, 'o', 'old')
-  assert.deepEqual(calls, ['GET /repos/o/old'])
+  assert.deepEqual(calls, ['GET /repos/o/old', off('old')])
+  calls.length = 0
+  await ensureRepo(gh, 'o', 'pub')
+  assert.deepEqual(calls, ['GET /repos/o/pub'])
+  putOk = false
+  await assert.rejects(ensureRepo(gh, 'o', 'old'), /switch Actions off/)
+  putOk = true
+  calls.length = 0
+  await ensureRepo(gh, 'o', 'old')
+  assert.deepEqual(calls, ['GET /repos/o/old', off('old')])
 })

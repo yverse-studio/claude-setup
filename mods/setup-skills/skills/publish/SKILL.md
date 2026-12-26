@@ -19,7 +19,7 @@ No deploy keys in GitHub, in the cloud environment or in chat.
   So a PR never touches live data or live keys at runtime. [advisory]
 - What GitHub forbids and what we do about it: `docs/github-rules.md` (no 18+ on GitHub at all, no bulk activity).
 - GitHub Actions runs `verify` only in a public repo (free there); a private repo has Actions off
-  (`gh api -X PUT repos/yverse-studio/<repo>/actions/permissions -f enabled=false`) and its gate runs
+  (`gh api -X PUT repos/yverse-studio/<repo>/actions/permissions -F enabled=false`) and its gate runs
   the same checks before the push, on the laptop or in the thread (yskills 2026-11-02: no paid
   Actions minutes). Actions holds no keys. Threads hold no deploy key; a merge to the default branch is the
   deploy (the gate merges at 5/5, `gate.md`); threads read the result from the
