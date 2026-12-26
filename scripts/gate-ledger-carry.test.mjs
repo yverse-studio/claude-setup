@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mergeFolders, mergeLedgers } from './gate-ledger-merge.mjs'
+import { mergeFolders, mergeLedgers } from './gate-ledger-carry.mjs'
 
 const real = (n, score, pass) => ({ n, score, pass, at: '2026-12-25T10:00:00Z' })
 const imported = (n) => ({ n, score: null, pass: false, at: 'imported' })

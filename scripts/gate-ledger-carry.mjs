@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Carry the rounds of a second gate ledger folder over into the one the counter reads (#1056).
-//   node scripts/gate-ledger-merge.mjs --from <folder> --into <folder> [--dry]
-// On the Windows laptop: --from C:\mnt\project-files\gate --into %USERPROFILE%\.claude\claude-setup\gate.
+//   node scripts/gate-ledger-carry.mjs --from <folder> --into <folder> [--dry]
 // Run it by hand when no gate round is running. Per asset the higher round wins: the rounds of both ledgers are joined by round number,
 // a real round beats an imported placeholder (init), director, card, picture and waive are kept from either side, and the file that is
 // overwritten is first copied to <into>/merge-backup-<time>/. It reads and writes the ledger files only; the counter itself is not touched.
@@ -43,6 +42,6 @@ export function mergeFolders(from, into, { dry = false, now = new Date() } = {})
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
   const a = process.argv.slice(2), flag = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1] }
   const from = flag('--from'), into = flag('--into')
-  if (!from || !into) { console.error('usage: node scripts/gate-ledger-merge.mjs --from <folder> --into <folder> [--dry]'); process.exit(1) }
-  try { for (const line of mergeFolders(from, into, { dry: a.includes('--dry') })) console.log(line) } catch (e) { console.error(`gate-ledger-merge: ${e.message}`); process.exit(2) }
+  if (!from || !into) { console.error('usage: node scripts/gate-ledger-carry.mjs --from <folder> --into <folder> [--dry]'); process.exit(1) }
+  try { for (const line of mergeFolders(from, into, { dry: a.includes('--dry') })) console.log(line) } catch (e) { console.error(`gate-ledger-carry: ${e.message}`); process.exit(2) }
 }
