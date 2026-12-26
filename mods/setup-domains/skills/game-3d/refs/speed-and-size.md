@@ -2,7 +2,7 @@
 
 Source: reel check 2026-12-26 (`audit/2026-12-26-instagram-reel-check-game-speed.md`). The techniques are standard; the fps and MB numbers in the reel are the maker's own and not ours. Name the technique in the task ("batch the street props with BatchedMesh"), never "fix the lag".
 
-**Rules.** Measure first, then after every step; keep a step only if the number moves. Frames before megabytes. The screen caps fps at 60, so gains past it do not show; measure ms per frame instead. A phone is the target: `npm run phone` ([`testing.md`](testing.md)).
+**Rules.** Measure first, then after every step; keep a step only if the number moves. Frames before megabytes. The screen caps fps at its refresh rate (often 60), and the frame interval is capped the same way, so gains past it do not show there; measure CPU ms in `render()` and GPU time instead ([`Measure First`](threejs-api/threejs-performance/SKILL.md)). A phone is the target: `npm run phone` ([`testing.md`](testing.md)).
 
 ## Slow (fps)
 
@@ -37,37 +37,26 @@ Skip: 1.4 MB as a target. Repeating blocks fit a seed; characters, photos and re
 `WebGLRenderer` has no switch for it (`occlusionTest` lives only in the shared renderer behind `WebGPURenderer`). On WebGL do it by hand:
 
 1. Group scenery by block or room: one `Group` per block, `userData.bounds` as a `Box3`.
-2. Each frame (or every 100 ms), decide per block whether the camera can see it: a cheap test such as "block is in the camera's room or in a listed neighbour" (portals), or a ray from the camera to the block centre against low-poly wall boxes.
-3. Set `group.visible = false` for the hidden blocks. Keep a block visible if any test is unsure.
-4. Measure `renderer.info.render.calls` before and after, and check by walking with `npm run play` that nothing pops in at a corner.
+2. Each frame (or every 100 ms), decide per block whether the camera can see it. Cheap test: the block is in the camera's room or in a listed neighbour (portals). Ray test: cast rays from the camera to the centre and the 8 corners of `userData.bounds` against low-poly wall boxes, leaving out the block's own walls, with `raycaster.far` set to the distance to the point and wall boxes about 1 m smaller per side than the real walls. Hide only if every ray is blocked (one centre ray hid blocks in plain view in a test city).
+3. Set `group.visible = false` for the hidden blocks. Keep a block visible if any test is unsure. Keep lights and visible shadow casters outside the group (a hidden group loses its shadow, and a hidden lamp changes the light count and recompiles shaders).
+4. Measure `renderer.info.render.calls` before and after. For pop-in, render the same camera at several spots of a walk with hiding on and with every group visible; the two pictures must match. `npm run play` only proves the round still works (it keeps three screenshots, it cannot see pop-in).
 
 ## Billboard impostors
 
 For trees, far buildings and far stalls, replace the full mesh beyond a distance with one textured quad.
 
-1. Render the object once from the side into a `WebGLRenderTarget` (transparent background, orthographic camera), or bake it in Blender; keep 128 to 256 px.
-2. Build a `PlaneGeometry` with that texture (`transparent`, `alphaTest` 0.5, `depthWrite` on). One shared material.
-3. Make it face the camera about the vertical axis only (`quad.rotation.y = Math.atan2(dx, dz)`), and use `InstancedMesh` for many.
-4. Switch with `THREE.LOD` (the quad is the last level) or by distance, with a margin so it does not flicker.
-5. Check from the far camera that the swap does not show; far humans stay silhouette cards ([`crowds-and-lod.md`](crowds-and-lod.md)).
+1. Render the object once from the side into a `WebGLRenderTarget` (`renderer.setClearAlpha(0)`, orthographic camera), or bake it in Blender; keep 128 to 256 px.
+2. Build a `PlaneGeometry` with that texture on one shared `MeshBasicMaterial` with `alphaTest: 0.5` (no `transparent`: a cutout stays opaque and draws correctly in any order, see [`threejs-materials`](threejs-api/threejs-materials/SKILL.md)). Lit materials light the baked picture twice.
+3. Face the camera about the vertical axis only: yaw = `Math.atan2(dx, dz)` with `dx`, `dz` = camera minus quad in world space, no rotated parent. For many quads write each instance's own yaw and position with `setMatrixAt` and set `instanceMatrix.needsUpdate = true`; `rotation.y` on an `InstancedMesh` turns the whole set about its origin.
+4. Switch full model and quad by distance with a margin so it does not flicker. `THREE.LOD` is for single objects only (over instances it switches all at once). For many, sort instances by distance into one mesh of full models and one of quads, or use `@three.ez/instanced-mesh` ([`crowds-and-lod.md`](crowds-and-lod.md)).
+5. Check from the far camera that the swap does not show; far humans stay silhouette cards.
 
 ## Seeded procedural scenery
 
 Repeating scenery (buildings, props, trees, road pieces) is stored as a few small parts plus a seed, not as one file per object.
 
-1. Use a seeded RNG (for example mulberry32), never `Math.random()`: same seed, same city, so tests and screenshots repeat.
-2. Make a small kit of parts (5 to 20 meshes). Place them from the seed on a grid or along the road; the same seed and chunk index give the same chunk.
+1. Use a seeded RNG (for example mulberry32), never `Math.random()`: same seed, same city, so tests and screenshots repeat. The generator already exists: `next(seed)` in the new-game template (`mods/setup-skills/skills/publish/templates/new-game/src/rules.ts`) and `createSeededRandom` in [`random.ts`](threejs-game-skills/threejs-gameplay-systems/assets/threejs-vite-game/src/utils/random.ts); copy, do not rewrite.
+2. Make a small kit of parts (5 to 20 meshes). Place them from the seed on a grid or along the road; the same seed and chunk index give the same chunk (one generator per chunk, seeded from seed and chunk index).
 3. Build per chunk and render with `InstancedMesh` or `BatchedMesh`, so batching and frustum culling keep working. Spread generation over frames; do not build everything in one.
 4. Hand-author what carries the story; generate the filler. Pin the seed in the test URL (`?seed=1`).
 5. Measure MB and first load before and after.
-
-```js
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-```
