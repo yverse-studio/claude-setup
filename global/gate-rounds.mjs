@@ -8,9 +8,9 @@
 // Fail closed: a gate-shaped call whose check throws is refused. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, normalize, posix } from 'node:path'
+import { basename, join, normalize, posix, resolve } from 'node:path'
 import * as rules from './rule-guard.mjs' // ownerRows, ownerRowProblems (#867); a namespace, so an older rule-guard without them only skips the rows check
 
 export const THRESHOLD = 4.5
@@ -23,9 +23,19 @@ export const DIRECTOR = 'fable' // the tier; the id is in docs/TEAMS.md (Models 
 const read = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 export const threshold = (important) => (important ? IMPORTANT_THRESHOLD : THRESHOLD)
 
-export function ledgerDir(env = process.env) {
+// /mnt/project-files is the cloud container path. On Windows it is a folder on the system drive that anything can create, and the ledger must not move when it appears (#1056).
+const homeGate = (env) => join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
+export function ledgerDir(env = process.env, platform = process.platform) {
   if (env.CLAUDE_SETUP_GATE_DIR) return env.CLAUDE_SETUP_GATE_DIR
-  return existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
+  return platform !== 'win32' && existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : homeGate(env)
+}
+// A second ledger folder that holds rounds the counter does not read: a loud line for status, or null.
+export function otherLedgerNote(env = process.env, platform = process.platform, cloud = resolve('/mnt/project-files/gate')) {
+  if (env.CLAUDE_SETUP_GATE_DIR) return null
+  const here = ledgerDir(env, platform)
+  const other = here === homeGate(env) ? cloud : homeGate(env)
+  const count = (d) => { try { return readdirSync(d).filter((f) => f.endsWith('.json')).length } catch { return 0 } }
+  return other !== here && count(other) ? `WARNING: a second ledger folder exists, ${other} holds ${count(other)} ledger(s) and is NOT read; the counter reads ${here} (${count(here)}). Rounds counted there are invisible here: carry them over with node scripts/gate-ledger-carry.mjs --from <other> --into <this> (higher round per asset).` : null
 }
 const fileOf = (dir, asset) => join(dir, `${String(asset).toLowerCase().replace(/#0+(?=\d)/, '#').replace(/[^\w.-]+/g, '_')}.json`) // one key for the CLI, the brief check and the hook
 const blank = (asset) => ({ asset, rounds: [], important: false, passed: false, director: null, card: null, picture: null, waived: null })
@@ -655,7 +665,7 @@ export function cli(argv, env = process.env) {
   try { l = readLedger(dir, asset) } catch (e) { return { code: 2, text: `the ledger of ${asset} is unreadable (${e.message}); not reset, ask the coordinator` } }
   const save = (n) => { writeLedger(dir, n); return { code: 0, text: JSON.stringify(n) } }
   const fail = (t) => ({ code: 2, text: t })
-  if (cmd === 'status') return { code: 0, text: JSON.stringify(l, null, 2) }
+  if (cmd === 'status') { const warn = otherLedgerNote(env); return { code: 0, text: JSON.stringify(warn ? { ...l, ledgerWarning: warn } : l, null, 2) } }
   if (cmd === 'check') return roundProblem(l, Number(rest[0])) ? fail(roundProblem(l, Number(rest[0]))) : { code: 0, text: 'ok' }
   const bodyText = BODIED.includes(cmd) ? read(flag(rest, cmd === 'direct' ? '--plan' : '--body-file') ?? '') : null // read once: this text is hashed for the grant and then counted
   if (GRANTED.includes(cmd)) {

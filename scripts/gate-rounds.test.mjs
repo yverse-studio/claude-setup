@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
-import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
+import { cli, ledgerDir, otherLedgerNote, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 
@@ -257,6 +257,26 @@ test('a pass is not sticky: a fall back under the threshold blocks the merge and
 test('after a pass at most 2 polish rounds run without a director', () => {
   const s = session(); s.gate(1, '4.60'); s.gate(2, '4.70'); s.gate(3, '4.80')
   assert.match(s.gate(4, '4.90').stderr, /Fable director/)
+})
+
+// #1056: a /mnt/project-files folder appeared on the Windows laptop and moved the ledger; a Windows ledger home never flips, a second ledger is loud.
+test('ledger home: on Windows /mnt/project-files never counts, elsewhere it is the cloud folder when it exists', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gate-home-')), env = { CLAUDE_SETUP_HOME: home }
+  const mine = join(home, '.claude', 'claude-setup', 'gate')
+  assert.equal(ledgerDir(env, 'win32'), mine, 'a folder named /mnt/project-files on Windows must not move the ledger')
+  assert.equal(ledgerDir(env, 'linux'), existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : mine)
+  assert.equal(ledgerDir({ ...env, CLAUDE_SETUP_GATE_DIR: '/x/y' }, 'win32'), '/x/y', 'an explicit folder wins')
+})
+
+test('a second ledger folder with rounds in it is named loudly by status, an empty or absent one is not', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gate-home-')), cloud = mkdtempSync(join(tmpdir(), 'gate-cloud-')), env = { CLAUDE_SETUP_HOME: home }
+  const mine = join(home, '.claude', 'claude-setup', 'gate')
+  mkdirSync(mine, { recursive: true })
+  assert.equal(otherLedgerNote(env, 'win32', cloud), null, 'the other folder is empty')
+  writeFileSync(join(cloud, 'yverse-studio_vacation-game_240.json'), '{}')
+  assert.match(otherLedgerNote(env, 'win32', cloud), /WARNING: a second ledger folder exists, .* holds 1 ledger\(s\) and is NOT read/)
+  assert.equal(otherLedgerNote(env, 'win32', join(cloud, 'missing')), null, 'no such folder')
+  assert.equal(otherLedgerNote({ ...env, CLAUDE_SETUP_GATE_DIR: mine }, 'win32', cloud), null, 'an explicit folder is the one ledger')
 })
 
 test('a post that another guard refuses is not counted', () => {
