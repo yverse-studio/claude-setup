@@ -450,3 +450,19 @@ test('only a game with D1 syncs deploy commands, and ensureBuilds forwards the f
   assert.equal((await run(false)).length, 0)
   assert.equal((await run(undefined)).length, 0)
 })
+
+test('a new private repo gets GitHub Actions switched off, an existing one is left alone', async () => {
+  const { ensureRepo } = await import('./new-project.mjs')
+  const calls = []
+  const gh = async (path, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${path}`)
+    if (path === '/repos/o/new') return { ok: false, status: 404 }
+    if (path === '/repos/o/old') return { ok: true, status: 200, json: { html_url: 'u' } }
+    return { ok: true, status: 201, json: { html_url: 'u' } }
+  }
+  await ensureRepo(gh, 'o', 'new')
+  assert.deepEqual(calls, ['GET /repos/o/new', 'POST /orgs/o/repos', 'PUT /repos/o/new/actions/permissions'])
+  calls.length = 0
+  await ensureRepo(gh, 'o', 'old')
+  assert.deepEqual(calls, ['GET /repos/o/old'])
+})

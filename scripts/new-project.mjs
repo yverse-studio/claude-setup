@@ -212,12 +212,16 @@ function ghClient(token) {
 
 function log(step, detail) { console.log(`[new-project] ${step}: ${detail}`) }
 
-async function ensureRepo(gh, org, name) {
+export async function ensureRepo(gh, org, name) {
   const existing = await gh(`/repos/${org}/${name}`)
   if (existing.ok) { log('repo', `exists ${existing.json.html_url}`); return existing.json }
   const created = await gh(`/orgs/${org}/repos`, { method: 'POST', body: { name, private: true, auto_init: false, description: MARKER } })
   if (!created.ok) throw new Error(`GitHub create repo: ${created.status} ${created.text.slice(0, 300)}`)
   log('repo', `created ${created.json.html_url}`)
+  // A private repo's Actions minutes cost money after the free part (publish skill: Actions off).
+  const off = await gh(`/repos/${org}/${name}/actions/permissions`, { method: 'PUT', body: { enabled: false } })
+  if (!off.ok) throw new Error(`GitHub switch Actions off for ${org}/${name}: ${off.status} ${off.text?.slice(0, 300)}. The repo now exists with Actions on: a rerun skips this step, so switch Actions off by hand (Settings > Actions > Disable) or delete the repo and rerun.`)
+  log('repo', 'Actions switched off (private repo, no paid minutes)')
   return created.json
 }
 
