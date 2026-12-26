@@ -4,13 +4,25 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
 import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, patchSig, judgedHead, askGithub, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
+
+// No test here reaches the real GitHub, on any system (#1058: on Windows the stub gh was not found, so each run posted on a real PR).
+// Three locks on this process and every child: no real gh on PATH, no login and no route to a server, and a repo owner that cannot exist (GitHub allows no _).
+const WIN = process.platform === 'win32'
+const realGh = (process.env.PATH ?? '').split(delimiter).map((d) => join(d, WIN ? 'gh.exe' : 'gh')).filter((f) => existsSync(f))
+const noGh = mkdtempSync(join(tmpdir(), 'no-gh-'))
+writeFileSync(join(noGh, 'gh'), '#!/bin/sh\necho "a test called gh without a stub" >&2\nexit 97\n', { mode: 0o755 })
+process.env.PATH = [noGh, ...(process.env.PATH ?? '').split(delimiter).filter((d) => !WIN || !existsSync(join(d, 'gh.exe')))].join(delimiter)
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) process.env[k] = 'none' // a set token also beats the keyring
+for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'ALL_PROXY', 'all_proxy']) process.env[k] = 'http://127.0.0.1:9'
+Object.assign(process.env, { GH_CONFIG_DIR: noGh, NO_PROXY: '', no_proxy: '' })
+const STUB_GH = { skip: WIN && 'the stub gh is a shell script, Windows runs only gh.exe' }
 
 // #785: a Researcher that reaches a merge is told the next step (message_coordinator, a `Programmer · fix` thread at size S); a builder's merge is unchanged.
 test('a Researcher merge is refused with the path: coordinator starts a Programmer fix thread (#785)', () => {
@@ -42,8 +54,8 @@ test('a Researcher merge is refused with the path: coordinator starts a Programm
 // yskills' real tap on a card (M53 slice 2, scripts/fixtures/m53/real-human-rows.jsonl; card id cmsg_CARD123): the origin the waive check reads.
 const { kind: _kind, capturedFrom: _from, ...HUMAN_TAP } = JSON.parse(readFileSync(join(root, 'scripts/fixtures/m53/real-human-rows.jsonl'), 'utf8').trim().split('\n')[0])
 process.env.CLAUDE_SETUP_PROJECT_FILES = mkdtempSync(join(tmpdir(), 'gate-pf-')) // in-process calls too: the container's real OWNER-REGRESSIONS.md must not reach the tests
-const PR = { owner: 'yverse-studio', repo: 'vacation-game', issue_number: 13 }
-const ASSET = 'yverse-studio/vacation-game#13'
+const PR = { owner: 'no_such_owner', repo: 'vacation-game', issue_number: 13 }
+const ASSET = 'no_such_owner/vacation-game#13'
 
 // One session: a temp ledger dir, a transcript with the session's model, and the real hook as a child process.
 let sessions = 0
@@ -142,20 +154,20 @@ test('a card must really be posted in the session; then three more rounds run, t
 
 test('the installed guards and the ledger files cannot be written with Write or Edit', () => {
   const s = session()
-  assert.match(s.hook('Write', { file_path: `${s.dir}/gate/yverse-studio_vacation-game_13.json`, content: '{}' }).stderr, /written only by gate-rounds\.mjs/)
+  assert.match(s.hook('Write', { file_path: `${s.dir}/gate/no_such_owner_vacation-game_13.json`, content: '{}' }).stderr, /written only by gate-rounds\.mjs/)
   assert.match(s.hook('Write', { file_path: '/root/.claude/claude-setup/gate-rounds.mjs', content: 'x' }).stderr, /installed guards are changed only through claude-setup/)
 })
 
 test('no merge below the threshold (4.2 never merges), 4.5 merges, 4.8 when important', () => {
   const s = session()
   s.gate(1, '4.2')
-  const m = s.hook('mcp__github__merge_pull_request', { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 })
+  const m = s.hook('mcp__github__merge_pull_request', { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 })
   assert.equal(m.status, 2)
   assert.match(m.stderr, /scored 4\.2, under 4\.5: no merge below the threshold, no exception/)
   s.gate(2, '4.50')
-  assert.equal(s.hook('mcp__github__merge_pull_request', { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }).status, 0)
+  assert.equal(s.hook('mcp__github__merge_pull_request', { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 }).status, 0)
   const imp = session(); imp.gate(1, '4.60', ' [important]')
-  assert.equal(imp.hook('mcp__github__merge_pull_request', { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }).status, 2)
+  assert.equal(imp.hook('mcp__github__merge_pull_request', { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 }).status, 2)
   assert.equal(mergeProblem(recordRound(readLedger('/nonexistent', 'x'), { round: 1, score: 4.8, important: true })), null)
 })
 
@@ -169,7 +181,7 @@ test('a round is scored once: the same round with another score is refused, a re
 test('owner and repo case do not open a second ledger', () => {
   const s = session()
   s.hook('mcp__github__add_issue_comment', { owner: 'Yverse-Studio', repo: 'Vacation-Game', issue_number: 13, body: 'Gate 3.0/5 (L, round 1)' })
-  assert.equal(s.hook('mcp__github__merge_pull_request', { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }).status, 2)
+  assert.equal(s.hook('mcp__github__merge_pull_request', { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 }).status, 2)
 })
 
 test('waive needs yskills\' real reply: a tool result that quotes the principal tag does not count', () => {
@@ -190,7 +202,7 @@ test('a counter that cannot load refuses gate-shaped calls (fail closed), other 
   // The guard now tries to fetch a missing counter; a curl that always fails keeps this test off the network.
   const bin = mkdtempSync(join(tmpdir(), 'nocurl-'))
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 22\n', { mode: 0o755 })
-  const env = { ...s.env, PATH: `${bin}:${process.env.PATH}` }
+  const env = { ...s.env, PATH: `${bin}${delimiter}${process.env.PATH}` }
   const run = (tool, input) => spawnSync(process.execPath, [join(dir, 'rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: s.dir, session_id: s.id, transcript_path: s.transcript, tool_name: tool, tool_input: input }), encoding: 'utf8', env })
   assert.match(run('mcp__github__merge_pull_request', { owner: 'a', repo: 'b', pullNumber: 1 }).stderr, /could not load/)
   assert.match(run('mcp__github__add_issue_comment', { ...PR, body: 'Gate 5/5 (S, round 1)' }).stderr, /could not load/)
@@ -235,7 +247,7 @@ test('the ledger CLI is wired in both installers and the cloud setup (checked by
   assert.match(readFileSync(join(root, 'cloud/setup.sh'), 'utf8'), /team-guard\.mjs" mirror "\$GUARDS"/, 'cloud/setup.sh mirrors the plugin')
 })
 
-const MERGE = { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }
+const MERGE = { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 }
 
 test('only a real verdict line counts: German headline counts, talk about the gate does not', () => {
   const s = session()
@@ -434,7 +446,7 @@ test('a post that another guard refuses is not counted', () => {
 
 test('a corrupt ledger is refused, never reset', () => {
   const s = session(); s.gate(1, '3.0')
-  writeFileSync(join(s.dir, 'gate', 'yverse-studio_vacation-game_13.json'), '{broken')
+  writeFileSync(join(s.dir, 'gate', 'no_such_owner_vacation-game_13.json'), '{broken')
   assert.match(s.gate(2, '3.0').stderr, /fail closed/)
   assert.equal(s.run('status', ASSET).code, 2)
 })
@@ -600,12 +612,12 @@ test('unbalanced quotes: unknown, refused only if gh or gate is in the command',
   assert.equal(s.hook('Bash', { command: 'gh pr merge "7' }).status, 2)
 })
 
-test('cli merge and post: a counted pass merges through gh, a verdict through post is counted (stub gh on PATH)', () => {
+test('cli merge and post: a counted pass merges through gh, a verdict through post is counted (stub gh on PATH)', STUB_GH, () => {
   const s = session()
   const bin = join(s.dir, 'bin'); mkdirSync(bin)
   const log = join(s.dir, 'gh.log')
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> ${log}\n[ "$2" = repos/yverse-studio/vacation-game/pulls/13 ] && printf "%s\\t%s\\n" "\${GH_HEAD:-yverse-studio/vacation-game}" feature-x\nexit 0\n`, { mode: 0o755 })
-  const env = { ...s.env, PATH: `${bin}:${process.env.PATH}` }
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> ${log}\n[ "$2" = repos/no_such_owner/vacation-game/pulls/13 ] && printf "%s\\t%s\\n" "\${GH_HEAD:-no_such_owner/vacation-game}" feature-x\nexit 0\n`, { mode: 0o755 })
+  const env = { ...s.env, PATH: `${bin}${delimiter}${process.env.PATH}` }
   const f = join(s.dir, 'v.md'); writeFileSync(f, 'Gate 4.60/5 (S, round 1)\n1 CI pass\n')
   assert.equal(cli(['merge', ASSET], env).code, 2, 'no counted round, no merge')
   assert.equal(cli(['post', ASSET, '--body-file', f], env).code, 2, 'no grant, no post (#508)')
@@ -617,33 +629,33 @@ test('cli merge and post: a counted pass merges through gh, a verdict through po
   assert.equal(cli(['merge', ASSET, '-d'], env).code, 2, 'no unknown flags')
   assert.equal(cli(['merge', ASSET, '--squash', '--delete-branch'], env).code, 0)
   // #466: REST only (gh pr comment and gh pr merge use GraphQL, which the cloud proxy refuses with a 403)
-  assert.equal(readFileSync(log, 'utf8'), `api -X POST repos/yverse-studio/vacation-game/issues/13/comments -f body=Gate 4.60/5 (S, round 1)\n1 CI pass\n\napi repos/yverse-studio/vacation-game/pulls/13 --jq [.head.repo.full_name, .head.ref] | @tsv\napi -X PUT repos/yverse-studio/vacation-game/pulls/13/merge -f merge_method=squash\napi -X DELETE repos/yverse-studio/vacation-game/git/refs/heads/feature-x\n`)
+  assert.equal(readFileSync(log, 'utf8'), `api -X POST repos/no_such_owner/vacation-game/issues/13/comments -f body=Gate 4.60/5 (S, round 1)\n1 CI pass\n\napi repos/no_such_owner/vacation-game/pulls/13 --jq [.head.repo.full_name, .head.ref] | @tsv\napi -X PUT repos/no_such_owner/vacation-game/pulls/13/merge -f merge_method=squash\napi -X DELETE repos/no_such_owner/vacation-game/git/refs/heads/feature-x\n`)
   writeFileSync(log, '')
   assert.equal(cli(['merge', ASSET, '--squash', '--delete-branch'], { ...env, GH_HEAD: 'someone/fork' }).code, 0)
   assert.doesNotMatch(readFileSync(log, 'utf8'), /DELETE/, 'a fork branch of the same name is never deleted here')
 })
 
-test('cli merge routes (#466): kind, auto-merge in and out of the cloud, the branch delete, a failed delete', () => {
+test('cli merge routes (#466): kind, auto-merge in and out of the cloud, the branch delete, a failed delete', STUB_GH, () => {
   const s = session()
   const bin = join(s.dir, 'bin'); mkdirSync(bin)
   const log = join(s.dir, 'gh.log')
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> ${log}\n[ "$3" = DELETE ] && [ -n "$GH_FAIL_DELETE" ] && exit 1\n[ "$2" = repos/yverse-studio/vacation-game/pulls/13 ] && [ -n "$GH_FAIL_HEAD" ] && exit 1\n[ "$2" = repos/yverse-studio/vacation-game/pulls/13 ] && printf "%s\\t%s\\n" "\${GH_HEAD:-Yverse-Studio/vacation-game}" "\${GH_REF:-feature-x}"\nexit 0\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> ${log}\n[ "$3" = DELETE ] && [ -n "$GH_FAIL_DELETE" ] && exit 1\n[ "$2" = repos/no_such_owner/vacation-game/pulls/13 ] && [ -n "$GH_FAIL_HEAD" ] && exit 1\n[ "$2" = repos/no_such_owner/vacation-game/pulls/13 ] && printf "%s\\t%s\\n" "\${GH_HEAD:-No_Such_Owner/vacation-game}" "\${GH_REF:-feature-x}"\nexit 0\n`, { mode: 0o755 })
   const f = join(s.dir, 'v.md'); writeFileSync(f, 'Gate 4.60/5 (S, round 1)\n1 CI pass\n')
-  const base = { ...s.env, PATH: `${bin}:${process.env.PATH}`, CCR_AGENT_PROXY_ENABLED: '', CLAUDE_CODE_REMOTE_SESSION_ID: '' }
+  const base = { ...s.env, PATH: `${bin}${delimiter}${process.env.PATH}`, CCR_AGENT_PROXY_ENABLED: '', CLAUDE_CODE_REMOTE_SESSION_ID: '' }
   const cloud = { ...base, CCR_AGENT_PROXY_ENABLED: '1' }
   issueGrant(join(s.dir, 'gate'), 'post', ASSET, f, Date.now(), readFileSync(f, 'utf8'))
   assert.equal(cli(['post', ASSET, '--body-file', f], base).code, 0)
   const run = (args, env) => { writeFileSync(log, ''); const r = cli(['merge', ASSET, ...args], env); return { ...r, log: readFileSync(log, 'utf8') } }
-  const M = 'api -X PUT repos/yverse-studio/vacation-game/pulls/13/merge -f merge_method='
+  const M = 'api -X PUT repos/no_such_owner/vacation-game/pulls/13/merge -f merge_method='
   assert.equal(run([], cloud).log, `${M}squash\n`, 'no kind: squash, no delete')
   assert.equal(run(['--merge'], cloud).log, `${M}merge\n`)
   assert.equal(run(['--rebase'], cloud).log, `${M}rebase\n`)
-  assert.equal(run(['--auto'], cloud).log, 'api -X PUT repos/yverse-studio/vacation-game/pulls/13/ccr/auto_merge -f merge_method=squash\n', 'auto in the cloud: the proxy route, not the plain merge, no delete')
-  assert.equal(run(['--rebase', '--auto', '--delete-branch'], cloud).log, 'api -X PUT repos/yverse-studio/vacation-game/pulls/13/ccr/auto_merge -f merge_method=rebase\n', 'auto never deletes the branch')
-  assert.equal(run(['--auto'], base).log, 'pr merge 13 -R yverse-studio/vacation-game --squash --auto\n', 'auto outside the cloud: gh pr merge, REST has no auto-merge route')
-  assert.equal(run(['--auto', '--rebase'], { ...base, CLAUDE_CODE_REMOTE_SESSION_ID: 'x' }).log, 'api -X PUT repos/yverse-studio/vacation-game/pulls/13/ccr/auto_merge -f merge_method=rebase\n', 'the second cloud marker')
+  assert.equal(run(['--auto'], cloud).log, 'api -X PUT repos/no_such_owner/vacation-game/pulls/13/ccr/auto_merge -f merge_method=squash\n', 'auto in the cloud: the proxy route, not the plain merge, no delete')
+  assert.equal(run(['--rebase', '--auto', '--delete-branch'], cloud).log, 'api -X PUT repos/no_such_owner/vacation-game/pulls/13/ccr/auto_merge -f merge_method=rebase\n', 'auto never deletes the branch')
+  assert.equal(run(['--auto'], base).log, 'pr merge 13 -R no_such_owner/vacation-game --squash --auto\n', 'auto outside the cloud: gh pr merge, REST has no auto-merge route')
+  assert.equal(run(['--auto', '--rebase'], { ...base, CLAUDE_CODE_REMOTE_SESSION_ID: 'x' }).log, 'api -X PUT repos/no_such_owner/vacation-game/pulls/13/ccr/auto_merge -f merge_method=rebase\n', 'the second cloud marker')
   const del = run(['--delete-branch'], { ...cloud, GH_REF: 'feat/a b' })
-  assert.match(del.log, /DELETE repos\/yverse-studio\/vacation-game\/git\/refs\/heads\/feat\/a%20b\n$/, 'the ref is path-encoded, the head repo compared in lower case')
+  assert.match(del.log, /DELETE repos\/no_such_owner\/vacation-game\/git\/refs\/heads\/feat\/a%20b\n$/, 'the ref is path-encoded, the head repo compared in lower case')
   assert.equal(run(['--delete-branch'], { ...cloud, GH_HEAD: 'someone/fork' }).log.includes('DELETE'), false, 'a fork head')
   const noHead = run(['--delete-branch'], { ...cloud, GH_FAIL_HEAD: '1' })
   assert.equal(noHead.code, 0)
@@ -656,11 +668,21 @@ test('cli merge routes (#466): kind, auto-merge in and out of the cloud, the bra
 
 test('a verdict through plain gh is not counted, so it never leads to a merge; the asset key ignores leading zeros', () => {
   const s = session()
-  assert.equal(s.hook('Bash', { command: 'gh pr comment 13 -R yverse-studio/vacation-game --body "Gate 5/5 (S, round 1)"' }).status, 0)
+  assert.equal(s.hook('Bash', { command: 'gh pr comment 13 -R no_such_owner/vacation-game --body "Gate 5/5 (S, round 1)"' }).status, 0)
   assert.equal(readLedger(join(s.dir, 'gate'), ASSET).rounds.length, 0)
   assert.equal(s.hook('mcp__github__merge_pull_request', MERGE).status, 2)
   s.run('init', 'o/r#07', '--round', '2')
   assert.equal(readLedger(join(s.dir, 'gate'), 'o/r#7').rounds.length, 2)
+})
+
+test('without a stub no call reaches the real GitHub: no gh is found, and the real one has no login and no route', () => {
+  const s = session(), f = join(s.dir, 'v.md'); writeFileSync(f, 'Gate 4.90/5 (S, round 1)\n')
+  const r = s.run('post', ASSET, '--body-file', f)
+  assert.equal(r.code, 2); assert.match(r.text, /gh failed/)
+  assert.equal(readLedger(join(s.dir, 'gate'), ASSET).rounds.length, 0)
+  const found = s.env.PATH.split(delimiter).map((d) => join(d, WIN ? 'gh.exe' : 'gh')).find((x) => existsSync(x))
+  assert.equal(found, WIN ? undefined : join(noGh, 'gh'))
+  for (const gh of realGh) assert.notEqual(spawnSync(gh, ['api', 'rate_limit'], { env: s.env, encoding: 'utf8', timeout: 20000 }).status, 0, `${gh} cannot reach GitHub`)
 })
 
 test('post: a gh that fails leaves the ledger alone', () => {
@@ -668,7 +690,7 @@ test('post: a gh that fails leaves the ledger alone', () => {
   const bin = join(s.dir, 'bin'); mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const f = join(s.dir, 'v.md'); writeFileSync(f, 'Gate 4.90/5 (S, round 1)\n')
-  assert.equal((issueGrant(join(s.dir, 'gate'), 'post', ASSET, f, Date.now(), readFileSync(f, 'utf8')), cli(['post', ASSET, '--body-file', f], { ...s.env, PATH: `${bin}:${process.env.PATH}` }).code), 2)
+  assert.equal((issueGrant(join(s.dir, 'gate'), 'post', ASSET, f, Date.now(), readFileSync(f, 'utf8')), cli(['post', ASSET, '--body-file', f], { ...s.env, PATH: `${bin}${delimiter}${process.env.PATH}` }).code), 2)
   assert.equal(readLedger(join(s.dir, 'gate'), ASSET).rounds.length, 0)
 })
 
@@ -724,7 +746,7 @@ test('bypass 2: a builder cannot pass or merge its own work: a verdict counts fr
   assert.equal(r.status, 2)
   assert.match(r.stderr, /builder cannot pass or merge its own work/)
   assert.equal(readLedger(join(builder.dir, 'gate'), ASSET).rounds.length, 0, 'nothing counted')
-  assert.match(builder.hook('mcp__github__merge_pull_request', { owner: 'yverse-studio', repo: 'vacation-game', pullNumber: 13 }).stderr, /no gate round is counted/, 'so it cannot merge either')
+  assert.match(builder.hook('mcp__github__merge_pull_request', { owner: 'no_such_owner', repo: 'vacation-game', pullNumber: 13 }).stderr, /no gate round is counted/, 'so it cannot merge either')
   const body = 'Gate 5/5 (S, round 1), merging\n1 CI pass'
   const review = [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { subagent_type: 'code-reviewer' } }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', content: body }] } }]
   const ok = session('sonnet-test', review, 'Programmer')
@@ -892,7 +914,7 @@ test('record: a Critic counts a verdict for a named asset (no PR), a builder and
   assert.match(critic.bare('record', NAMED, '--body-file', body).text, /refused: the hook/)
   assert.equal(readLedger(join(critic.dir, 'gate'), NAMED).rounds.length, 4)
   // a PR asset, and every spelling that shares a PR ledger's file, belongs to `post` and is refused by the hook and the CLI
-  for (const a of [ASSET, 'yverse-studio/vacation-game 13', 'yverse-studio/vacation-game#013', 'yverse-studio_vacation-game_13']) {
+  for (const a of [ASSET, 'no_such_owner/vacation-game 13', 'no_such_owner/vacation-game#013', 'no_such_owner_vacation-game_13']) {
     assert.match(critic.hook('Bash', { command: `node ~/.claude/claude-setup/gate-rounds.mjs record '${a}' --body-file ${body}` }).stderr, /only a plain named asset/, a)
     assert.match(critic.run('record', a, '--body-file', body).text, /only a plain named asset/, a)
   }
@@ -938,7 +960,7 @@ test('every gate role the hooks know may post a verdict: gate-rounds uses the sa
 test('finding 1: Write and Edit refuse every spelling of a ledger path (.., ./, //, backslashes), nested files stay free', () => {
   const s = session('sonnet-test')
   const D = join(s.dir, 'gate')
-  for (const f of [`${D}/sub/../yverse-studio_vacation-game_13.json`, `${D}/./x.json`, `${D}//x.json`, `${D}/grants/../x.json`, `${D}/grants/./x.json`, '/mnt/project-files/gate/x/../ledger.json', '/mnt/project-files/gate/a/b/../../ledger.json', `${D}/x/../grants/y.json`, `${D.replaceAll('/', '\\')}\\sub\\..\\x.json`]) {
+  for (const f of [`${D}/sub/../no_such_owner_vacation-game_13.json`, `${D}/./x.json`, `${D}//x.json`, `${D}/grants/../x.json`, `${D}/grants/./x.json`, '/mnt/project-files/gate/x/../ledger.json', '/mnt/project-files/gate/a/b/../../ledger.json', `${D}/x/../grants/y.json`, `${D.replaceAll('/', '\\')}\\sub\\..\\x.json`]) {
     for (const tool of ['Write', 'Edit']) assert.match(s.hook(tool, { file_path: f, content: '{}' }).stderr, /written only by gate-rounds\.mjs/, `${tool} ${f}`)
   }
   for (const f of [`${D}/airport/PLAN.md`, `${D}/airport/../devlog/a.png`, '/mnt/project-files/gate/airport/r1/a.png', '/mnt/project-files/PLAN.json', '/mnt/project-files/gate/../PLAN.json', `${D}-old/x.json`]) {
@@ -970,13 +992,13 @@ test('finding 2: a record grant belongs to the content the hook read, so a body 
   assert.equal(readLedger(D, 'devlog-01').rounds.length, 1)
 })
 
-test('#508: a post grant belongs to the body the hook read, so a verdict swapped after the hook is not counted', () => {
+test('#508: a post grant belongs to the body the hook read, so a verdict swapped after the hook is not counted', STUB_GH, () => {
   const reviewer = session('sonnet-test', [], 'Reviewer')
   const D = join(reviewer.dir, 'gate')
   const body = join(reviewer.dir, 'v.md')
   const bin = join(reviewer.dir, 'bin'); mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-  const withGh = { ...reviewer.env, PATH: `${bin}:${process.env.PATH}` }
+  const withGh = { ...reviewer.env, PATH: `${bin}${delimiter}${process.env.PATH}` }
   const post = `node ~/.claude/claude-setup/gate-rounds.mjs post ${ASSET} --body-file ${body}`
   writeFileSync(body, 'Gate 3/5 (S, round 1)\nwhat the hook read\n')
   assert.equal(reviewer.hook('Bash', { command: post }).status, 0)
@@ -1002,7 +1024,7 @@ test('finding 4 (review): only the installed copy is the counter; the hook check
   s.gate(1, '3.0')
   for (const c of ['node /home/user/claude-setup/global/gate-rounds.mjs merge o/r#5', 'node /tmp/x/gate-rounds.mjs merge o/r#5', 'node global/gate-rounds.mjs merge o/r#5']) assert.match(s.hook('Bash', { command: c }).stderr, /runs only from the installed copy/, c)
   assert.equal(s.hook('Bash', { command: 'node global/gate-rounds.mjs status o/r#5' }).status, 0, 'reading status from a checkout stays fine')
-  assert.match(s.hook('Bash', { command: 'node ~/.claude/claude-setup/gate-rounds.mjs merge yverse-studio/vacation-game#13' }).stderr, /scored 3/, 'a merge under the threshold is refused by the hook itself')
+  assert.match(s.hook('Bash', { command: 'node ~/.claude/claude-setup/gate-rounds.mjs merge no_such_owner/vacation-game#13' }).stderr, /scored 3/, 'a merge under the threshold is refused by the hook itself')
   const ok = session('sonnet-test'); ok.gate(1, '4.80')
   assert.equal(ok.hook('Bash', { command: `node ~/.claude/claude-setup/gate-rounds.mjs merge ${ASSET} --squash` }).status, 0, 'a counted pass lets the CLI merge through the hook')
   assert.match(session('sonnet-test').hook('Bash', { command: `node ~/.claude/claude-setup/gate-rounds.mjs merge ${ASSET}` }).stderr, /no gate round is counted/, 'no round, no merge')
@@ -1014,7 +1036,7 @@ test('finding 4 (review): only the installed copy is the counter; the hook check
 
 test('finding 4: MultiEdit and NotebookEdit cannot write a ledger file either', () => {
   const s = session('sonnet-test')
-  const f = `${s.dir}/gate/yverse-studio_vacation-game_13.json`
+  const f = `${s.dir}/gate/no_such_owner_vacation-game_13.json`
   for (const tool of ['MultiEdit', 'NotebookEdit']) assert.match(s.hook(tool, { file_path: f }).stderr, /written only by gate-rounds\.mjs/, tool)
 })
 
