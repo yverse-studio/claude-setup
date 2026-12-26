@@ -4,7 +4,7 @@
   "attempt-guard.mjs": "e742561a253a",
   "team-guard.mjs": "da80dc6d5c99",
   "rule-guard.mjs": "9266dfe4db08",
-  "gate-rounds.mjs": "c6cfda312f43",
+  "gate-rounds.mjs": "ff6ac4755efa",
   "card-render.mjs": "9e21e148aeae",
   "git-hooks/pre-push": "bec289c12648",
   "agents-sync.sh": "1c8a4e4190cd",

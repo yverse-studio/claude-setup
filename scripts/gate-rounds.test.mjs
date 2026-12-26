@@ -1169,7 +1169,7 @@ test('#1013 posting: the hooks and the counter name the same role file and the s
     spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'prompt'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 'none.jsonl'), prompt: brief }), encoding: 'utf8', env: { ...env, ...temp(user) } })
     assert.equal(existsSync(file) && readFileSync(file, 'utf8'), 'Reviewer', 'the hook wrote it where the shell looks')
     assert.equal(sessionFile('role', id, { CLAUDE_SETUP_TMP: dir }), join(dir, `claude-setup-role-${id}`))
-    const hook = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 'none.jsonl'), tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs record clip --body-file ${join(dir, 'v.md')}` } }), encoding: 'utf8', env: { ...env, ...temp(user) } })
+    const hook = () => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: root, session_id: id, transcript_path: join(dir, 'none.jsonl'), tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs record clip --body-file ${join(dir, 'v.md').replaceAll('\\', '/')}` } }), encoding: 'utf8', env: { ...env, ...temp(user) } })
     const record = () => spawnSync(process.execPath, [join(root, 'global/gate-rounds.mjs'), 'record', 'clip', '--body-file', join(dir, 'v.md')], { encoding: 'utf8', env: { ...env, ...temp(shell), CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_CODE_SESSION_ID: id } })
     assert.match(record().stderr, NO_GRANT)
     const seen = hook(); assert.equal(seen.status, 0, seen.stderr)
