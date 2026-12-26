@@ -259,7 +259,7 @@ test('after a pass at most 2 polish rounds run without a director', () => {
   assert.match(s.gate(4, '4.90').stderr, /Fable director/)
 })
 
-// #1056: C:\\mnt\\project-files appeared on the Windows laptop and moved the ledger; a Windows ledger home never flips, a second ledger is loud.
+// #1056: a /mnt/project-files folder appeared on the Windows laptop and moved the ledger; a Windows ledger home never flips, a second ledger is loud.
 test('ledger home: on Windows /mnt/project-files never counts, elsewhere it is the cloud folder when it exists', () => {
   const home = mkdtempSync(join(tmpdir(), 'gate-home-')), env = { CLAUDE_SETUP_HOME: home }
   const mine = join(home, '.claude', 'claude-setup', 'gate')

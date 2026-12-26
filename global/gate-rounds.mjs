@@ -23,7 +23,7 @@ export const DIRECTOR = 'fable' // the tier; the id is in docs/TEAMS.md (Models 
 const read = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 export const threshold = (important) => (important ? IMPORTANT_THRESHOLD : THRESHOLD)
 
-// /mnt/project-files is the cloud container path. On Windows it is C:\mnt\project-files, a folder anything can create, and the ledger must not move when it appears (#1056).
+// /mnt/project-files is the cloud container path. On Windows it is a folder on the system drive that anything can create, and the ledger must not move when it appears (#1056).
 const homeGate = (env) => join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
 export function ledgerDir(env = process.env, platform = process.platform) {
   if (env.CLAUDE_SETUP_GATE_DIR) return env.CLAUDE_SETUP_GATE_DIR
