@@ -35,7 +35,7 @@ export function otherLedgerNote(env = process.env, platform = process.platform, 
   const here = ledgerDir(env, platform)
   const other = here === homeGate(env) ? cloud : homeGate(env)
   const count = (d) => { try { return readdirSync(d).filter((f) => f.endsWith('.json')).length } catch { return 0 } }
-  return other !== here && count(other) ? `WARNING: a second ledger folder exists, ${other} holds ${count(other)} ledger(s) and is NOT read; the counter reads ${here} (${count(here)}). Rounds counted there are invisible here: import them with init, or move the files, so one folder remains.` : null
+  return other !== here && count(other) ? `WARNING: a second ledger folder exists, ${other} holds ${count(other)} ledger(s) and is NOT read; the counter reads ${here} (${count(here)}). Rounds counted there are invisible here: carry them over with node scripts/gate-ledger-merge.mjs --from <other> --into <this> (higher round per asset).` : null
 }
 const fileOf = (dir, asset) => join(dir, `${String(asset).toLowerCase().replace(/#0+(?=\d)/, '#').replace(/[^\w.-]+/g, '_')}.json`) // one key for the CLI, the brief check and the hook
 const blank = (asset) => ({ asset, rounds: [], important: false, passed: false, director: null, card: null, picture: null, waived: null })
