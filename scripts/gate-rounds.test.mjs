@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ownerRows } from '../global/rule-guard.mjs'
-import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, mergeOnlyProof, passedHeadOf, prInfo, patchSig, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
+import { cli, writeLedger, gateStep, gateBrief, namesLook, pictureOk, mergeProblem, parseHeadline, readLedger, recordRound, roundProblem, mergeOnly, patchSig, judgedHead, askGithub, issueGrant, GRANTED, reviewerProof, authorProblem, GATE_ROLE } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 
@@ -272,107 +272,157 @@ test('patchSig: a changed binary file is not merge only, an unreadable one is no
 })
 
 // Opt in, read only, real GitHub: GATE_LIVE_GH=1 node --test --test-name-pattern="live GitHub" scripts/gate-rounds.test.mjs
-test('live GitHub: #152 c613b77 to its head is merge only, #209 is not (read only)', { skip: !process.env.GATE_LIVE_GH }, () => {
-  const a152 = 'yverse-studio/vacation-game#152', info = prInfo(a152)
-  assert.ok(info, 'pulls/152 readable')
-  console.log('#152 real head', info.head, 'base', info.base)
-  const r = mergeOnlyProof(a152, 'c613b77', info.head.slice(0, 7), info)
-  console.log('#152 c613b77 ->', info.head.slice(0, 7), 'merge only:', r)
-  console.log('#152 passed head of round 4 from its comment (only for the account gh posts with):', passedHeadOf(a152, { n: 4, score: 4.7 }))
-  const i209 = prInfo('yverse-studio/vacation-game#209')
-  console.log('#209 54c64a6 ->', i209?.head.slice(0, 7), 'merge only:', mergeOnlyProof('yverse-studio/vacation-game#209', '54c64a6', i209?.head.slice(0, 7) ?? 'x', i209))
+test('live GitHub: #152 from c613b77 is merge only, #209 is not, inside the hook deadline (read only)', { skip: !process.env.GATE_LIVE_GH }, () => {
+  for (const [n, old, sha, want] of [[152, 'c613b77', process.env.GATE_LIVE_152 || '39f2d60', true], [209, '54c64a6', '59a6551', false]]) {
+    const t0 = Date.now(), r = askGithub(`yverse-studio/vacation-game#${n}`, sha, old)
+    console.log(`#${n} ${old} -> ${sha}: ${JSON.stringify(r)} in ${Date.now() - t0} ms`)
+    assert.equal(r?.same, want)
+  }
 })
 
-// A gh stub: pulls/13 gives base and head, compare gives a payload by sha (or a status for the ancestry check), the comments list gives the passed round.
-function ghStub({ head, compare = {}, ahead = {}, comments = [] }) {
+// A gh stub on PATH: pulls/13 gives base and head, compare gives a payload by sha (main...sha) or the ancestry (old...sha). It logs its calls;
+// a sha it does not know is an error, so each refusal below has one cause. wait: seconds before every answer.
+const FULL = (h) => h.padEnd(40, '0')
+function ghStub(d) {
   const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'))
-  const data = join(dir, 'data.json'), put = (x) => writeFileSync(data, JSON.stringify(x))
-  put({ head, compare, ahead, comments })
-  const bin = join(dir, 'gh')
-  writeFileSync(bin, `#!${process.execPath}
-const d = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(dir, 'data.json'))}, 'utf8')); const a = process.argv.slice(2).join(' ')
-const out = (x) => process.stdout.write(JSON.stringify(x))
-let m
-if (/^api user$/.test(a)) out({ login: 'yskills' })
-else if (/pulls\\/13/.test(a)) out({ base: { ref: 'main' }, head: { sha: d.head } })
-else if (/issues\\/13\\/comments/.test(a)) out(/page=1/.test(a) ? d.comments : [])
-else if ((m = a.match(/compare\\/(\\w+)\\.\\.\\.(\\w+)/))) { if (m[1] === 'main') (d.compare[m[2]] ? out(d.compare[m[2]]) : process.exit(1)); else out({ status: d.ahead[m[1] + '...' + m[2]] ?? 'diverged' }) }
-else process.exit(1)
+  writeFileSync(join(dir, 'data.json'), JSON.stringify({ base: 'main', wait: 0, ...d }))
+  writeFileSync(join(dir, 'gh'), `#!${process.execPath}
+const fs = require('node:fs'), d = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, 'data.json'))}, 'utf8')), a = process.argv.slice(2).join(' ')
+fs.appendFileSync(${JSON.stringify(join(dir, 'calls'))}, a + '\\n')
+const m = a.match(/compare\\/(\\w+)\\.\\.\\.(\\w+)/), by = (t, k) => t[Object.keys(t).find((x) => x.startsWith(k))]
+if (/POST/.test(a) && d.onPost) fs.writeFileSync(d.onPost[0], d.onPost[1])
+const r = /POST/.test(a) ? {} : /pulls\\/13/.test(a) ? { base: { ref: d.base }, head: { sha: d.head } } : !m ? null : m[1] === 'main' ? by(d.own, m[2]) : { status: by(d.after, m[2]) }
+setTimeout(() => { if (r) process.stdout.write(JSON.stringify(r)); else process.exitCode = 1 }, d.wait * 1000)
 `, { mode: 0o755 })
-  return Object.assign(bin, { setHead: (h) => put({ head: h, compare, ahead, comments }) })
+  return { env: { PATH: `${dir}:${process.env.PATH}` }, calls: () => existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [] }
 }
 const own = (line, ctx = 'a') => ({ files: [{ filename: 'src/a.ts', status: 'modified', changes: 1, sha: 'b1', patch: `@@ -1,3 +1,4 @@ f\n ${ctx}\n+${line}\n c` }] })
-const FULL = (h) => h.padEnd(40, '0')
+const [A, B, C] = ['aaa1111', 'bbb2222', 'ccc3333'].map(FULL)
+const WORLD = { head: B, own: { [A]: own('x'), [B]: own('x', 'moved'), [C]: own('x') }, after: { [B]: 'ahead', [C]: 'ahead' } }
+// #152 as its ledger stands: fail, pass, pass, pass, here with the head of the last pass.
+const row = (n, score, more = {}) => ({ n, score, pass: score >= 4.5, at: 'x', ...more })
+const LED = (rounds, more = {}) => ({ asset: ASSET, rounds, important: false, passed: rounds.some((r) => r.pass), director: null, card: null, picture: null, waived: null, ...more })
+const FOUR = [row(1, 3), row(2, 4.8), row(3, 4.7), row(4, 4.7, { head: A })]
+function at(stub, rounds, more) {
+  const s = session('sonnet-test', [], 'Tester', stub?.env), led = join(s.dir, 'gate')
+  writeLedger(led, LED(rounds, more))
+  return Object.assign(s, { led, say: (body) => s.hook('mcp__github__add_issue_comment', { ...PR, body }), rounds: () => readLedger(led, ASSET).rounds })
+}
+const R5 = 'Gate 4.70/5 (M, round 5, short) - head bbb2222'
 
-test('a re-gate that only moved main in is no fix round, anything else is (stub gh, #152 shape: fail, pass, pass, pass, round 5)', () => {
-  const play = (stub, body5) => {
-    const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: ghStub(stub) })
-    s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70')
-    return s.hook('mcp__github__add_issue_comment', { ...PR, body: body5 })
+test('at the limit a proven merge-only re-gate runs, everything else is refused with its own reason', () => {
+  const ok = at(ghStub(WORLD), FOUR)
+  assert.equal(ok.say(R5).status, 0, 'same own lines, only a context line moved')
+  assert.equal(ok.rounds().at(-1).head, B, 'the real head is recorded in full')
+  const no = (world, why, rounds = FOUR, body = R5) => {
+    const s = at(ghStub({ ...WORLD, ...world }), rounds), r = s.say(body)
+    assert.equal(r.status, 2); assert.match(r.stderr, /third fix round after a pass/); assert.match(r.stderr, why); assert.equal(s.rounds().length, rounds.length)
   }
-  const base = { head: FULL('bbb2222'), compare: { [FULL('aaa1111')]: own('x'), [FULL('bbb2222')]: own('x', 'moved') }, ahead: { [`${FULL('aaa1111')}...${FULL('bbb2222')}`]: 'ahead' },
-    comments: [{ user: { login: 'yskills' }, body: `Gate 4.70/5 (S, round 4)\nJudged head ${FULL('aaa1111')}` }] }
-  const post = 'Gate 4.70/5 (S, round 5)\nJudged head bbb2222'
-  assert.equal(play(base, post).status, 0, 'same own lines, context differs, the passed head from its own comment is inside the new head')
-  assert.match(play({ ...base, compare: { ...base.compare, [FULL('bbb2222')]: own('y') } }, post).stderr, /third fix round after a pass/, 'a changed line')
-  assert.match(play({ ...base, ahead: {} }, post).stderr, /third fix round after a pass/, 'a rebased twin: the passed head is not inside the new head')
-  assert.match(play({ ...base, head: FULL('ccc3333') }, post).stderr, /third fix round after a pass/, 'the judged head is not the real head of the PR')
-  assert.match(play({ ...base, comments: [] }, post).stderr, /third fix round after a pass/, 'no comment names the passed head')
-  assert.match(play(base, 'Gate 4.70/5 (S, round 5)').stderr, /third fix round after a pass/, 'no Judged head line')
+  no({ own: { ...WORLD.own, [B]: own('y') } }, /own lines of the PR differ/)
+  no({ after: { [B]: 'diverged' } }, /not inside this one/)
+  no({ base: 'stack' }, /not on main/)
+  no({ head: C }, /bbb2222 is not the head of the PR/)
+  no({}, /names no "Judged head/, FOUR, 'Gate 4.70/5 (M, round 5)')
+  no({}, /holds no head for round 4.*init .*--round 4 --head/, [...FOUR.slice(0, 3), row(4, 4.7)])
 })
 
-test('#152 end to end on its real comments: the passed head sits only in the headline of round 4, round 5 at 3f901b2 passes the counter', () => {
-  const head = '3f901b20292fbe1aa38d74c5d6e02e015c9a1e7d'
-  const comments = fx('pr152-comments.json')
-  const base = { head, compare: { c613b77: fx('pr152-old.json'), [head]: fx('pr152-new.json') }, ahead: { [`c613b77...${head}`]: 'ahead' }, comments }
-  const play = (stub) => {
-    const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: ghStub(stub) })
-    s.gate(1, '3.0'); s.gate(2, '4.80'); s.gate(3, '4.70'); s.gate(4, '4.70') // #152 as the ledger has it: no heads
-    return s.hook('mcp__github__add_issue_comment', { ...PR, body: 'Gate 4.70/5 (M, laptop gate, round 5, short) - head 3f901b2\nShort round after a main merge.' })
-  }
-  assert.equal(play(base).status, 0, 'headline head, same account, same round and score, ancestor, same own lines')
-  const other = comments.map((c) => ({ ...c, user: { login: 'someone-else' } }))
-  assert.match(play({ ...base, comments: other }).stderr, /third fix round/, 'a comment of another account does not name the passed head')
-  const wrong = comments.map((c) => ({ ...c, body: c.body.replace('Gate 4.70/5 (M, laptop gate, round 4', 'Gate 4.60/5 (M, laptop gate, round 4') }))
-  assert.match(play({ ...base, comments: wrong }).stderr, /third fix round/, 'a score that is not the passed round score')
+test('#152 on its real compare data: the head of round 4 imported once by a gate role, then round 5 at 3f901b2 runs', () => {
+  const old = FULL('c613b77'), head = '3f901b20292fbe1aa38d74c5d6e02e015c9a1e7d'
+  const s = at(ghStub({ head, own: { [old]: fx('pr152-old.json'), [head]: fx('pr152-new.json') }, after: { [head]: 'ahead' } }), [...FOUR.slice(0, 3), row(4, 4.7)])
+  const body = 'Gate 4.70/5 (M, laptop gate, round 5, short) - head 3f901b2'
+  assert.equal(s.say(body).status, 2)
+  const cmd = { command: `node ~/.claude/claude-setup/gate-rounds.mjs init ${ASSET} --round 4 --head ${old}` }
+  assert.match(session('sonnet-test', [], 'Programmer').hook('Bash', cmd).stderr, /only a gate role/)
+  assert.equal(s.hook('Bash', cmd).status, 0)
+  assert.equal(s.run('init', ASSET, '--round', '3', '--head', old).code, 2, 'only the last round')
+  assert.equal(s.run('init', ASSET, '--round', '4', '--head', 'c613b77').code, 2, 'the whole sha')
+  assert.equal(s.run('init', ASSET, '--round', '4', '--head', old).code, 0)
+  assert.equal(s.run('init', ASSET, '--round', '4', '--head', head).code, 2, 'once')
+  assert.equal(s.say(body).status, 0)
 })
 
-test('a merge-only round is not counted against the 2 fix rounds, the next real fix still is, and a head is recorded only when it is the real one', () => {
-  const [a, b, c, d, e] = ['aaa1111', 'bbb2222', 'ccc3333', 'ddd4444', 'eee5555'].map(FULL)
-  const stub = ghStub({ head: a, compare: { [a]: own('x'), [b]: own('x', 'moved'), [c]: own('y'), [d]: own('z'), [e]: own('w') },
-    ahead: { [`${a}...${b}`]: 'ahead', [`${b}...${c}`]: 'ahead', [`${c}...${d}`]: 'ahead', [`${d}...${e}`]: 'ahead' } })
-  const s = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: stub })
-  const post = (n, sha, real = sha) => { stub.setHead(real); return s.hook('mcp__github__add_issue_comment', { ...PR, body: `Gate 4.70/5 (S, round ${n})\nJudged head ${sha.slice(0, 7)}` }) }
-  assert.equal(post(1, a).status, 0)
-  assert.equal(post(2, b).status, 0, 'merge only')
-  assert.equal(post(3, c).status, 0, 'fix round 1')
-  assert.equal(post(4, d).status, 0, 'fix round 2')
-  assert.match(post(5, e).stderr, /third fix round/, 'a third real change')
-  assert.deepEqual(readLedger(join(s.dir, 'gate'), ASSET).rounds.map((r) => !!r.mergeOnly), [false, true, false, false])
-  const t = session('sonnet-test', [], 'Tester', { CLAUDE_SETUP_GH: stub })
-  stub.setHead(b); t.hook('mcp__github__add_issue_comment', { ...PR, body: `Gate 4.70/5 (S, round 1)\nJudged head ${a.slice(0, 7)}` })
-  assert.equal(readLedger(join(t.dir, 'gate'), ASSET).rounds[0].head, undefined, 'the judged head is not the head of the PR: not recorded')
+test('judgedHead: the real headline of #152 round 4, a Judged head line first, never a quoted or later one', () => {
+  assert.equal(judgedHead(fx('pr152-comments.json').at(-1).body), 'c613b77')
+  assert.equal(judgedHead('Gate 5/5 (S, round 2)\n**Judged head** `ABCDEF1`'), 'abcdef1')
+  assert.equal(judgedHead('Gate 5/5 (S, round 2) - head bbb2222\n> Judged head aaa1111\nx\ny\nJudged head aaa1111'), 'bbb2222')
 })
 
-test('pass, fail, pass, fail, pass: the limit holds, round 6 is refused (item 7 picks the version)', () => {
-  const led = (rounds) => ({ asset: ASSET, rounds: rounds.map(([n, pass]) => ({ n, score: pass ? 4.6 : 3, pass, at: 'x' })), director: null, card: null })
-  assert.match(roundProblem(led([[1, 1], [2, 0], [3, 1], [4, 0], [5, 1]]), 6), /third fix round after a pass/)
-  assert.equal(roundProblem(led([[1, 1], [2, 0], [3, 1], [4, 0]]), 5), null, 'after a fail the round may run, the pass at its end then meets the limit')
-  assert.match(roundProblem(led([[1, 1], [2, 1], [3, 1]]), 4), /third fix round/, 'two fix rounds after the first pass, whatever they scored')
-  assert.equal(roundProblem({ ...led([[1, 1], [2, 1]]), rounds: [{ n: 1, pass: true }, { n: 2, pass: true, mergeOnly: true }, { n: 3, pass: true }, { n: 4, pass: true, mergeOnly: true }] }, 5), null, 'merge-only rounds are not counted')
+test('time: a hanging gh never blocks an ordinary round, at the limit it refuses with that reason, and each question is asked once', () => {
+  const slow = ghStub({ ...WORLD, wait: 20 })
+  const timed = (f) => { const t = Date.now(), r = f(); assert.ok(Date.now() - t < 5000, `inside the 5 s of the hook: ${Date.now() - t} ms`); return r }
+  const first = at(slow, [])
+  assert.equal(timed(() => first.say('Gate 4.60/5 (S, round 1) - head bbb2222')).status, 0)
+  assert.equal(first.rounds()[0].head, undefined, 'not confirmed, not recorded')
+  const late = at(slow, FOUR)
+  assert.match(timed(() => late.say(R5)).stderr, /GitHub was not reached in time/)
+  const fast = ghStub(WORLD)
+  assert.equal(at(fast, FOUR).say(R5).status, 0)
+  assert.equal(fast.calls().length, 4, 'the pull and three compares, shared by the dry and the counting check')
+  const plain = ghStub(WORLD)
+  assert.equal(at(plain, FOUR.slice(0, 2)).say('Gate 4.70/5 (S, round 3) - head bbb2222').status, 0)
+  assert.equal(plain.calls().length, 1, 'under the limit nothing is compared')
 })
 
-test('the director and card walls count failed rounds since the last pass, not the round number', () => {
-  const led = { asset: ASSET, rounds: [1, 2, 3, 4, 5, 6].map((n) => ({ n, score: 4.6, pass: true, at: 'x' })).concat({ n: 7, score: 2, pass: false, at: 'x' }), director: null, card: null }
-  assert.equal(roundProblem(led, 8), null, 'one fail after six passes is not seven failed rounds')
-  assert.match(roundProblem({ ...led, rounds: [...led.rounds, { n: 8, score: 2, pass: false }, { n: 9, score: 2, pass: false }] }, 10), /Fable director: the last 3 rounds/)
-  const t = session(); t.gate(1, '4.60'); for (const n of [2, 3, 4]) t.gate(n, '2.0')
-  assert.match(t.gate(5, '4.60').stderr, /Fable director: the last 3 rounds in a row failed/)
+test('a head is recorded only when it is the real one', () => {
+  const s = at(ghStub(WORLD), [])
+  assert.equal(s.say('Gate 4.70/5 (S, round 1)\nJudged head aaa1111').status, 0)
+  assert.equal(s.rounds()[0].head, undefined)
 })
 
-test('three rounds without a pass still need the director, the seventh a card (unchanged)', () => {
-  const s = session(); s.gate(1, '3.0'); s.gate(2, '3.0'); s.gate(3, '3.0')
-  assert.match(s.gate(4, '4.60').stderr, /Fable director/)
+test('a FAIL is always counted, also at the limit, and it blocks the merge', () => {
+  const s = at(null, [row(1, 4.6), row(2, 4.6), row(3, 4.6)])
+  assert.equal(s.gate(4, '4.70').status, 2, 'a third polish round')
+  assert.equal(s.gate(4, '2.0').status, 0)
+  assert.equal(s.hook('mcp__github__merge_pull_request', MERGE).status, 2)
+  assert.equal(s.gate(5, '4.70').status, 0, 'the way back to a pass is open')
+  assert.equal(s.gate(6, '4.70').status, 2, 'and the limit holds after it')
+  assert.equal(at(null, FOUR, { card: { ref: 'cmsg_1', round: 4, at: 'x' } }).gate(5, '4.70').status, 0, 'a card to yskills opens it')
+})
+
+test('the walls count failed rounds in a row, and a director counts only when recorded after the last pass', () => {
+  assert.equal(roundProblem(LED([1, 2, 3, 4, 5, 6].map((n) => row(n, 4.6)).concat(row(7, 2))), 8), null, 'one fail after six passes')
+  const run = [row(1, 3), row(2, 3), row(3, 3), row(4, 4.6), row(5, 3), row(6, 3), row(7, 3)], director = { model: 'fable', plan: 'p', round: 3, at: 'x' }
+  assert.equal(roundProblem(LED(run.slice(0, 3), { director }), 4), null)
+  assert.match(roundProblem(LED(run, { director }), 8), /Fable director: the last 3 rounds in a row failed/, 'his plan was for the fails before the pass')
+  assert.equal(roundProblem(LED(run, { director: { ...director, round: 7 } }), 8), null)
+  const s = at(null, run.slice(0, 6), { director }), plan = join(s.dir, 'plan.md')
+  writeFileSync(plan, 'x'.repeat(300))
+  assert.equal(s.run('direct', ASSET, '--plan', plan).code, 2, 'two fails in a row are not three')
+  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, LED(run, { director }))
+  assert.equal(gateBrief(`Role: Reviewer\nRound: 8\nAsset: ${ASSET}`, { dir, model: 'fable-test' }), '', 'the next director may start')
+})
+
+test('seven rounds without a pass: round 4 needs the director, round 7 a card', () => {
+  const s = session(); for (const n of [1, 2, 3]) assert.equal(s.gate(n, '3.0').status, 0)
+  assert.match(s.gate(4, '3.0').stderr, /Fable director/)
+  const plan = join(s.dir, 'plan.md'); writeFileSync(plan, 'x'.repeat(300))
+  assert.equal(s.run('direct', ASSET, '--plan', plan).code, 0)
+  for (const n of [4, 5, 6]) assert.equal(s.gate(n, '3.0').status, 0, `round ${n}`)
+  assert.match(s.gate(7, '4.60').stderr, /round 7 .* needs a card to yskills/)
+})
+
+test('a brief for the round after the limit is not refused, the verdict decides', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-')); writeLedger(dir, LED(FOUR))
+  assert.equal(gateBrief(`Role: Reviewer\nRound: 5\nAsset: ${ASSET}`, { dir, model: 'sonnet-test' }), '')
+  assert.match(gateBrief(`Role: Reviewer\nRound: 6\nAsset: ${ASSET}`, { dir, model: 'sonnet-test' }), /skips ahead/)
+})
+
+test('the same round posted again passes, keeps its head and takes no other', () => {
+  const stub = ghStub(WORLD), s = at(stub, FOUR)
+  assert.equal(s.say('Gate 4.70/5 (M, round 4) - head aaa1111').status, 0, 'at the limit too')
+  assert.match(s.say('Gate 4.70/5 (M, round 4) - head bbb2222').stderr, /judged head aaa1111, not bbb2222; a new head is a new round/)
+  assert.match(s.say('Gate 4.60/5 (M, round 4)').stderr, /scored once/)
+  assert.equal(s.rounds()[3].head, A)
+  assert.deepEqual(stub.calls(), [], 'nothing to ask')
+})
+
+test('cli post: a round that cannot be counted after the comment is said, with an error', () => {
+  const s = at(null, [row(1, 3)]), body = join(s.dir, 'v.md')
+  writeFileSync(body, 'Gate 4.70/5 (S, round 2)\n')
+  const stub = ghStub({ ...WORLD, onPost: [join(s.led, 'yverse-studio_vacation-game_13.json'), JSON.stringify(LED([row(1, 3), row(2, 3)]))] }) // another session counts round 2 meanwhile
+  issueGrant(s.led, 'post', ASSET, body, Date.now(), readFileSync(body, 'utf8'))
+  const r = cli(['post', ASSET, '--body-file', body], { ...s.env, ...stub.env })
+  assert.equal(r.code, 2); assert.match(r.text, /comment is on the PR but the round is NOT counted: .*scored once/)
 })
 
 test('a post that another guard refuses is not counted', () => {
