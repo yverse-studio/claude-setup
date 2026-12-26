@@ -3,12 +3,12 @@
   "compact-guard.mjs": "d205955275dd",
   "attempt-guard.mjs": "e742561a253a",
   "team-guard.mjs": "1f98cc4de34b",
-  "rule-guard.mjs": "58ab9e76e062",
-  "gate-rounds.mjs": "9577b7879e8b",
+  "rule-guard.mjs": "ca1a87b59c5f",
+  "gate-rounds.mjs": "b0d6d7cec87b",
   "card-render.mjs": "9e21e148aeae",
   "git-hooks/pre-push": "bec289c12648",
   "agents-sync.sh": "1c8a4e4190cd",
-  "hooks/hooks.json": "a40100af0f86",
+  "hooks/hooks.json": "57c6885168bd",
   "plugins-refresh.sh": "cb6ee12840ed",
   "permissions-sync.sh": "a6cc24c924c4"
 }

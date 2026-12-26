@@ -410,7 +410,7 @@ function ghProblem(s, ctx = {}) {
 // The literal ledger or guard path only: a word that holds the ledger dir (or .claude/claude-setup/gate, project-files/gate) or an installed
 // guard file, as a redirect target or an argument of a writer. Shell tricks around it are a named Limit (gate.md, Rounds).
 // The session stamps the guards write in the temp dir: the role (who may post a verdict, hands-off) and the brief lock.
-const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|calls)-/ // calls: the cloud call log rule-guard keeps (callLogFile)
+const STAMP = /claude-setup-(?:role|spawnrole|badbrief|model|brief|artifacts|calls|owner)-/ // calls, owner: the cloud logs rule-guard keeps (callLogFile, ownerFile)
 // The session transcripts (M53): every origin proof reads them, so a thread never writes one by hand.
 const TRANSCRIPT = /\.claude[\\/]projects[\\/](?:.*[\\/])?[^\\/]*\.jsonl$/
 // A path compared lexically (security review 2026-11-12, round 2, finding 1): .., ./ and // collapse and backslashes read as slashes, so
@@ -447,6 +447,7 @@ function bashProblem(cmd, dir, ctx) {
   // Finding 1: the counter is run as `node <path>/gate-rounds.mjs <verb>` and nothing else. Any other command that names the file and is
   // not a plain read (a copy, node -e, an import, a symlink) is refused, so the proofs cannot be walked around by renaming the script.
   if (/gate-rounds\.mjs/.test(cmd) && !list.every((s) => isCounterCall(s) || readsOnly(s))) return 'gate ledger: gate-rounds.mjs is run only as "node ~/.claude/claude-setup/gate-rounds.mjs <verb> <asset> ..." (gate.md, Rounds); copying it, importing it or running it through node -e is refused, because the proofs live in this hook and in the CLI. To read the file use the Read or Grep tool.'
+  if (list.some((s) => s.a0 === 'node' && s.args.some((a) => base(a) === 'rule-guard.mjs') && s.args[s.args.findIndex((a) => base(a) === 'rule-guard.mjs') + 1] !== 'read')) return 'gate ledger: rule-guard.mjs runs only as the hook (and its "read" mode); calling its prompt or calls mode by hand would write the logs the gate trusts (gate.md, Rounds). To read the file use the Read tool.'
   const home = ctx.home ?? (process.env.CLAUDE_SETUP_HOME || homedir())
   let cwd = ctx.cwd ?? process.cwd() // #946: moved by every cd before a command of this call
   for (const s of list) {
@@ -467,8 +468,10 @@ function bashProblem(cmd, dir, ctx) {
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
       const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
       if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt named neither the plan file nor its first line.'}`
-      if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
-      if (verb === 'waive' && !(ctx.humanAfter?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
+      const asset = String(s.args[at + 2] ?? '').toLowerCase(), tap = () => ['card', 'waive'].includes(verb) && ctx.ownerTap?.(ref, asset) // an owner tap frees only card and waive, for the PR the card names
+      if (['card', 'picture', 'waive'].includes(verb) && !(ref && (cardProof(ref, ctx.calls ?? []) || tap()))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
+      if (verb === 'waive' && !(ctx.humanAfter?.(ref) || tap())) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card (the card lists the option that frees the gate first and names this PR as owner/repo#n). In a cloud thread the server relays his tap once per PR; none arrived yet, or he tapped another option, or the card does not name this PR, or its labels repeat or hold a quote.'
+      if (['card', 'waive'].includes(verb) && !ctx.dry && ref && tap()) ctx.useOwnerTap?.(ref, asset) // the tap is spent on this PR
       if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
       let body = null // the content this check read: a record grant carries its digest (finding 2)
       if (verb === 'post' || verb === 'record') {
@@ -595,7 +598,7 @@ const assetOf = (input) => {
   return input.owner && input.repo && Number.isInteger(pr) && pr > 0 ? `${String(input.owner).toLowerCase()}/${String(input.repo).toLowerCase()}#${pr}` : null
 }
 
-// PreToolUse. ctx: { dir, model, calls (the session's tool calls), humanAfter(ref), dry }. Returns a reason or null. dry: check only; the
+// PreToolUse. ctx: { dir, model, calls (the session's tool calls), humanAfter(ref), ownerTap(ref) (cloud: the owner's answer to a card another session posted), dry }. Returns a reason or null. dry: check only; the
 // hook runs it first and commits (dry false) only when no other guard refused, so a refused post is never counted.
 // A Write or Edit target that is the ledger: a file directly in the ledger dir (or the project-files/gate folder) or under grants/.
 // The path is read lexically first (finding 1): <dir>/x/../ledger.json, <dir>/./l.json and <dir>//l.json are the ledger, not a file below x/.

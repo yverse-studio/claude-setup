@@ -267,9 +267,9 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
      posted that card. The card opens 3 more rounds; the thread goes on with the recommended option. Money, secrets, public
      posts and deleting a live project or database still wait for his tap (operator `SKILL.md`, Cards).
-  4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
+  4. **A merge needs a counted pass** (fail closed) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
      ledger or its last round is not a pass (4.5, 4.8 important). Only yskills' answer on a card frees a version under the threshold
-     (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first).
+     (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, naming the PR as `owner/repo#n`; a cloud thread's relay of his tap counts, once per PR).
   5. **Two doors for gh**, because the hook reads no gh comment text [guard: hook global/gate-rounds.mjs]: a merge is `mcp__github__merge_pull_request` or
      `node ~/.claude/claude-setup/gate-rounds.mjs merge <owner/repo#n> [--squash|--merge|--rebase] [--auto] [--delete-branch]`;
      a verdict is the comment tool or `gate-rounds.mjs post <owner/repo#n> --body-file <f>`; a named asset without a PR (a plan, a video, an
