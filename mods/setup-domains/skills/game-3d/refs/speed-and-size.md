@@ -37,7 +37,7 @@ Skip: 1.4 MB as a target. Repeating blocks fit a seed; characters, photos and re
 `WebGLRenderer` has no switch for it (`occlusionTest` lives only in the shared renderer behind `WebGPURenderer`). On WebGL do it by hand:
 
 1. Group scenery by block or room: one `Group` per block, `userData.bounds` as a `Box3`.
-2. Each frame (or every 100 ms), decide per block whether the camera can see it. Cheap test: the block is in the camera's room or in a listed neighbour (portals). Ray test: cast rays from the camera to the centre and the 8 corners of `userData.bounds` against low-poly wall boxes, leaving out the block's own walls, with `raycaster.far` set to the distance to the point and wall boxes about 1 m smaller per side than the real walls. Hide only if every ray is blocked (one centre ray hid blocks in plain view in a test city).
+2. Each frame (or every 100 ms), decide per block whether the camera can see it. Cheap test: the block is in the camera's room or in a listed neighbour (portals). Ray test: cast rays from the camera to the centre and the 8 corners of `userData.bounds` against low-poly wall boxes, leaving out the block's own walls, with `raycaster.far` set to the distance to the point and wall boxes about 1 m smaller per side for buildings (for rooms use the portal test). Hide only if every ray is blocked (one centre ray hid blocks in plain view in a test city).
 3. Set `group.visible = false` for the hidden blocks. Keep a block visible if any test is unsure. Keep lights and visible shadow casters outside the group (a hidden group loses its shadow, and a hidden lamp changes the light count and recompiles shaders).
 4. Measure `renderer.info.render.calls` before and after. For pop-in, render the same camera at several spots of a walk with hiding on and with every group visible; the two pictures must match. `npm run play` only proves the round still works (it keeps three screenshots, it cannot see pop-in).
 
@@ -45,10 +45,10 @@ Skip: 1.4 MB as a target. Repeating blocks fit a seed; characters, photos and re
 
 For trees, far buildings and far stalls, replace the full mesh beyond a distance with one textured quad.
 
-1. Render the object once from the side into a `WebGLRenderTarget` (`renderer.setClearAlpha(0)`, orthographic camera), or bake it in Blender; keep 128 to 256 px.
+1. Render the object once from the side into a `WebGLRenderTarget` (`renderer.setClearAlpha(0)` (restore the old alpha and call `setRenderTarget(null)` afterwards), orthographic camera), or bake it in Blender; keep 128 to 256 px.
 2. Build a `PlaneGeometry` with that texture on one shared `MeshBasicMaterial` with `alphaTest: 0.5` (no `transparent`: a cutout stays opaque and draws correctly in any order, see [`threejs-materials`](threejs-api/threejs-materials/SKILL.md)). Lit materials light the baked picture twice.
-3. Face the camera about the vertical axis only: yaw = `Math.atan2(dx, dz)` with `dx`, `dz` = camera minus quad in world space, no rotated parent. For many quads write each instance's own yaw and position with `setMatrixAt` and set `instanceMatrix.needsUpdate = true`; `rotation.y` on an `InstancedMesh` turns the whole set about its origin.
-4. Switch full model and quad by distance with a margin so it does not flicker. `THREE.LOD` is for single objects only (over instances it switches all at once). For many, sort instances by distance into one mesh of full models and one of quads, or use `@three.ez/instanced-mesh` ([`crowds-and-lod.md`](crowds-and-lod.md)).
+3. Face the camera about the vertical axis only: yaw = `Math.atan2(dx, dz)` with `dx`, `dz` = camera minus quad in world space, no rotated parent. For many quads write each instance's own yaw and position with `setMatrixAt` , set `instanceMatrix.needsUpdate = true` and call `computeBoundingSphere()` after every refill ([`threejs-performance`](threejs-api/threejs-performance/SKILL.md)), or the mesh is culled at its old place; `rotation.y` on an `InstancedMesh` turns the whole set about its origin.
+4. Switch full model and quad by distance with a margin so it does not flicker. `THREE.LOD` is for single objects only (over instances it switches all at once). For many, sort instances by distance into one mesh of full models and one of quads (set `mesh.count` on both, then refresh both as in step 3), or use `@three.ez/instanced-mesh` ([`crowds-and-lod.md`](crowds-and-lod.md)).
 5. Check from the far camera that the swap does not show; far humans stay silhouette cards.
 
 ## Seeded procedural scenery

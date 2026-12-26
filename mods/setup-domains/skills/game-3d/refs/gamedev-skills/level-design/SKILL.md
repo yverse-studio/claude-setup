@@ -25,7 +25,7 @@ lay out 2D grids and gridmaps for 3D.
 - Use to derive level **metrics** from the character's movement so geometry is
   reachable and fair.
 
-**When *not* to use:** to *generate* levels algorithmically, use the seeded-scenery steps in [`speed-and-size.md`](../../speed-and-size.md)
+**When *not* to use:** to *generate* repeating scenery, use the seeded-scenery steps in [`speed-and-size.md`](../../speed-and-size.md)
 (authored and procedural design are complementary). For the engine's tile/grid
 painting tools, use `godot-tilemap` / `unity-tilemap-2d`. For the movement
 abilities the metrics come from, that's the engine movement skill + `input-systems`.
