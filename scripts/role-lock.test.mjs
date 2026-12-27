@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 import { fileURLToPath } from 'node:url'
 import { TEMPLATE_HASHES } from '../global/team-guard.mjs'
-import { authorProblem } from '../global/gate-rounds.mjs'
+import { cli, issueGrant } from '../global/gate-rounds.mjs'
 sweepGuardLogs()
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
@@ -138,9 +138,9 @@ test('hands off: a Social Lead does not write the script or the hook itself, the
 
 // Security review 2026-11-12 (re-land of #450): the gate role is the exact Roster name from the role stamp, never a prefix.
 test('only an exact gate role counts as the verdict author', async () => {
-  const { authorProblem } = await import('../global/gate-rounds.mjs')
-  for (const role of ['Reviewer', 'tester', 'Evaluator']) assert.equal(authorProblem('Gate 5/5 (S, round 1)', { role }), null, role)
-  for (const role of ['Reviewer-ish', 'Testers', 'gate', 'Reviewer · x', 'Programmer']) assert.match(authorProblem('Gate 5/5 (S, round 1)', { role }) ?? '', /builder cannot pass/, role)
+  const { GATE_ROLE } = await import('../global/gate-rounds.mjs')
+  for (const role of ['Reviewer', 'tester', 'Evaluator']) assert.ok(GATE_ROLE.test(role), role)
+  for (const role of ['Reviewer-ish', 'Testers', 'gate', 'Reviewer · x', 'Programmer']) assert.ok(!GATE_ROLE.test(role), role)
 })
 
 // Reviewer thread 2026-11-12: a subagent hand-back mid-work fired the brief lookup, which found only the bare spawn wake (the brief
@@ -823,12 +823,13 @@ test('#1069: a cloud thread whose spawn the hook never saw takes its role from t
 })
 
 test('#1069: a relay never gives a gate role, so a brief sent to the wrong thread opens no gate', () => {
-  const verdict = 'Gate 5/5 (S, round 1)\nall good'
+  const dir = mkdtempSync(join(tmpdir(), 'rl-gate-')), file = join(dir, 'v.md'); writeFileSync(file, 'Gate 5/5 (S, round 1)\nall good')
+  const pass = (id) => { const env = { ...cloudEnv, CLAUDE_CODE_SESSION_ID: id, CLAUDE_SETUP_GATE_DIR: join(dir, id) }, call = ['record', 'devlog-01', '--body-file', file]; issueGrant(call, id, env); return cli(call, env).text }
   for (const [label, body] of [['a Reviewer brief', REVIEW], ['a Tester brief', asRole('Tester')], ['a fenced quote', `\`\`\`\n${REVIEW}\n\`\`\`\nDas ging an den anderen Thread, du baust weiter.`], ['a quote with a comment', `${REVIEW}\n\nThat is what the other thread got.`]]) {
     const { id, out } = after(STATUS, note(body))
     assert.equal(roleIn(id), null, `${label}: no stamp`)
     assert.match(out, /takes no gate role from a relay/, `${label}: and the thread hears the way that works`)
-    assert.match(authorProblem(verdict, { role: roleIn(id) ?? '', calls: [] }), /counts only from a gate session/, `${label}: its own verdict does not count`)
+    assert.match(pass(id), /a pass counts from a gate role/, `${label}: its own verdict does not count`)
     say(id, note(BUILD))
     assert.equal(roleIn(id), 'Programmer', `${label}: the coordinator's correction holds`)
     assert.equal(roleIn(after(STATUS, note(body), spawn(BUILD)).id), 'Programmer', `${label}: and so does a new start`)

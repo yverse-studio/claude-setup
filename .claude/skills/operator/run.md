@@ -85,9 +85,9 @@ before each step; builder, gate and fix threads read their `roles/<role>.md` ins
    claude-setup), **change** (one new offer or channel, one more probe) or **build anyway**.
    Never move the go number after the probe started. A small site meant to earn is its own
    probe; one not meant to earn skips it.
-6. **Gate.** (site, app, game, story, setup; video: its Critic gate) A gate per PR (size S and M in the author thread, L a fresh gate thread) runs `gate.md` and either posts the 5/5 table and merges
-   the PR (after pulling main into the branch when another PR merged since) or one review with
-   the blocking findings, which the builder fixes. Round limit and the summary to yskills: `gate.md` (Rounds).
+6. **Gate.** (site, app, game, story, setup; video: its Critic gate) A gate per PR (size S and M in the author thread, L a fresh gate thread) runs `gate.md`, its verdicts are posted with `gate-rounds.mjs post`; a pass merges the PR
+   (after pulling main into the branch when another PR merged since), a fail lists the blocking
+   findings, which the builder fixes. Round limit and the summary to yskills: `gate.md` (Rounds).
    **The whole journey, once.** After the last slice merges, one `evaluator` run walks the full
    first visit on live (or main's preview) along the journey criteria in `features.json` (one
    criterion per user journey that crosses slices) before yskills hears "ready to test". Test run

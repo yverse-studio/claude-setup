@@ -10,15 +10,15 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // rule-guard sits beside this file (GUARD_FILES); without it only the model-tier check is skipped.
 let roleOf = () => null
 let openThreads = () => []
 let toolCalls = () => []
-let roleAgain, personaReset
-try { ({ roleOf, openThreads, toolCalls, roleAgain, personaReset } = await import('./rule-guard.mjs')) } catch { /* no rule-guard here */ }
+let roleAgain, personaReset, sessionFile
+try { ({ roleOf, openThreads, toolCalls, roleAgain, personaReset, sessionFile } = await import('./rule-guard.mjs')) } catch { /* no rule-guard here */ }
 
 export const POINTER = 'Team rule (claude-setup docs/TEAMS.md): route every task on its own (task picks the kit, not the project; then size S/M/L), call only the roles it needs, as thread or subagent as the roster says, and pass `model` from the role\'s row on every thread start and Agent call.'
 export const PM_FILE = '.claude/skills/operator/roles/project-manager.md'
@@ -162,8 +162,6 @@ export function guardVersion(dir) {
   const off = Object.keys(set).length ? have.filter((f) => setHash(text(join(dir, f))) !== set[f]) : []
   return `Guards in this session: ${hash.digest('hex').slice(0, 8)} (${have.length}/${GUARD_FILES.length} installed${off.length ? `, MIXED install: ${off.join(', ')} differ from guards.json: tell the coordinator` : ''}${missing.length ? `, MISSING ${missing.join(', ')}: tell the coordinator` : ''}).`
 }
-
-export const modelFile = (session) => join(tmpdir(), `claude-setup-model-${String(session).replace(/[^A-Za-z0-9]/g, '')}`)
 
 export const BOOT_MAX = 9800 // hook context over 10,000 characters is cut to a preview; scripts/check.mjs keeps the CLAUDE.md card under this
 // Cached per document: ROSTER.md and the brief files ask the same few sections thousands of times (M50 slice B: 5 s uncached, a thread start has 5).
@@ -675,7 +673,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       const say = (context) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [context, source === 'compact' ? roleAgain?.(session, cwd) : ''].filter(Boolean).join('\n') } })) // #728: a compaction drops the role card, so it comes back
       if (mode === 'start') {
         // SessionStart names the session's model; rule-guard's brief check reads it before the first reply.
-        if (session && typeof model === 'string' && model) writeFileSync(modelFile(session), model)
+        if (session && typeof model === 'string' && model && sessionFile) writeFileSync(sessionFile('model', session), model)
         if (process.env.CLAUDE_SETUP_BOOT_FETCH !== 'off') {
           // S10 (a): this copy may be a cached image's old one, and the hook runs the installed file itself, so snapshot the running text before refresh replaces it.
           const before = text(fileURLToPath(import.meta.url))

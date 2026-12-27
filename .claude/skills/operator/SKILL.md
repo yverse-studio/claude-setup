@@ -82,9 +82,7 @@ effort** medium (more where `docs/TEAMS.md` says so), and `templates/project-ins
   (multi-select when several answers fit) plus the fixed text card (`Card: <question>`, then one line
   per option `A label: consequence`, the recommended one first, starred, with its reason); where
   `request_decision` exists, use it, not `Card:` text. The card's thread goes on with
-  the recommendation; a card that waives a gate (`gate-rounds.mjs waive`) puts the option that frees
-  the gate FIRST whatever the recommendation, because the hook reads only a tap on option 1 (`gate.md`,
-  Rounds); the tap comes back as a wake (or relayed by the coordinator), and a tap against
+  the recommendation; the tap comes back as a wake (or relayed by the coordinator), and a tap against
   the recommendation means change course. Only the ask-first items wait for the tap. Visual choices
   (2026-10-18) are normal cards with screenshots from a Designer thread, saved in
   `/mnt/project-files/<project>/votes/` and posted with the card (`designer.md`, Vote cards); never an

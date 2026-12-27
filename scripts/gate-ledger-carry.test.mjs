@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mergeProblem, otherLedgerNote } from '../global/gate-rounds.mjs'
+import { lastRound, otherLedgerNote } from '../global/gate-rounds.mjs'
 import { mergeFolders, mergeLedgers } from './gate-ledger-carry.mjs'
 
 const real = (n, score, pass, at = `2026-12-25T1${n}:00:00Z`) => ({ n, score, pass, at })
@@ -39,7 +39,7 @@ test('a FAIL counted later under the same number is the last round, so it still 
   const fail = { n: 1, score: null, pass: false, at: '2026-12-26T12:00:00Z' } // "Gate fail" without a number is a counted round too
   const m = mergeLedgers(led('a', [OLD]), led('a', [fail]))
   assert.deepEqual(m.rounds.map((r) => [r.n, r.pass]), [[1, true], [2, false]])
-  assert.match(mergeProblem(m), /last gate round \(2\)/)
+  assert.equal(lastRound(m), 2); assert.equal(m.rounds.at(-1).pass, false, 'the last round of a named asset decides')
 })
 
 test('a side that started again at 1 goes behind the rounds of the other, imported rounds are not taken twice', () => {

@@ -1,15 +1,15 @@
-// `card --round` (#1068): one extra round on yskills' own typed yes, read from the row the app wrote for the message that started the session.
+// `card --round` (#1068): one extra round on yskills' own typed yes. Here: what the hook takes for that yes, read from the row the app wrote for the message
+// that started the session. That it opens one round, and only the next one, is in gate-rounds.test.mjs ("#1068 rounds").
 // Fixture scripts/fixtures/typed-yes/real-rows.jsonl: real laptop rows of 2026-12-26 (texts cut, ids scrubbed): the human start wake, a
 // coordinator note that starts a turn, one that arrives mid-turn. A row with another text is synthetic: real metadata, swapped text.
 // Run: node --test scripts/typed-yes.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { cli, mergeProblem, readLedger, recordRound, roundProblem, writeLedger } from '../global/gate-rounds.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const [START, NOTE, QUEUED_NOTE] = readFileSync(join(root, 'scripts/fixtures/typed-yes/real-rows.jsonl'), 'utf8').trim().split('\n').map((l) => { const { _label, _row, ...r } = JSON.parse(l); return r })
@@ -20,34 +20,44 @@ const content = (row, text) => ({ ...row, message: { role: 'user', content: text
 const says = (text, row = START) => content(row, START.message.content.replace('[cut]', text))
 const later = (text) => ({ ...says(text), turnPosition: { promptIndex: 1, turnIndex: 5 }, message: { role: 'user', content: START.message.content.replace('[cut]', text).replace(REF, 'cmsg_LATER') } })
 
+// One laptop session: its transcript and the real hook as a child process. A call that the hook lets through leaves one grant.
 let n = 0
-function session(rows, { rounds = 6, guard = join(root, 'global/rule-guard.mjs') } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'yes-')), gate = join(dir, 'gate'), transcript = join(dir, 't.jsonl')
-  let l = readLedger(gate, ASSET)
-  for (let r = 1; r <= rounds; r++) l = recordRound(l, { round: r, score: 4 })
-  if (rounds) writeLedger(gate, { ...l, director: { model: 'fable', round: 3 } })
-  writeFileSync(transcript, [{ type: 'assistant', message: { model: 'sonnet-test', content: [] } }, ...rows].map((r) => JSON.stringify(r)).join('\n'))
-  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: gate, CLAUDE_SETUP_PROJECT_FILES: dir, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
-  const id = `typedyes${process.pid}x${++n}`
-  writeFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'Tester')
-  const hook = (args) => spawnSync(process.execPath, [guard, 'pre'], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: transcript, tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs ${args}` } }), encoding: 'utf8', env })
-  return { hook, cli: (...a) => cli(a, env), ledger: () => readLedger(gate, ASSET) }
+function session(rows, { guard = join(root, 'global/rule-guard.mjs'), file = 't.jsonl' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'yes-')), id = `typedyes${process.pid}x${++n}`
+  writeFileSync(join(dir, 't.jsonl'), [{ type: 'assistant', message: { model: 'sonnet-test', content: [] } }, ...rows].map((r) => JSON.stringify(r)).join('\n'))
+  const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: dir, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_TMP: dir }
+  const hook = (args) => spawnSync(process.execPath, [guard, 'pre'], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: file && join(dir, file), tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs ${args}` } }), encoding: 'utf8', env })
+  return { hook, grants: () => readdirSync(dir).filter((f) => f.startsWith('claude-setup-grant-')) }
 }
 const CARD = (round = 7, ref = REF, asset = ASSET) => `card ${asset} --ref ${ref} --round ${round}`
-const passes = (rows, opt = {}) => session(rows, opt).hook(CARD(opt.round, opt.ref, opt.asset)).status === 0
+function passes(rows, opt = {}) {
+  const s = session(rows, opt), out = s.hook(CARD(opt.round, opt.ref, opt.asset))
+  assert.equal(s.grants().length, out.status === 0 ? 1 : 0, out.stderr)
+  return out.status === 0
+}
 
-test('the real start wake with the exact line opens round 7, only round 7, and only once', () => {
-  const s = session([says(YES), NOTE, QUEUED_NOTE])
-  assert.match(roundProblem(s.ledger(), 7), /needs a card/)
-  const out = s.hook(CARD())
-  assert.equal(out.status, 0, out.stderr)
-  assert.equal(s.cli('card', ASSET, '--ref', REF, '--round', '7').code, 0)
-  assert.deepEqual([s.ledger().card.ref, s.ledger().card.round, s.ledger().card.rounds], [REF, 6, 1])
-  assert.equal(roundProblem(s.ledger(), 7), null)
-  const failed = recordRound(s.ledger(), { round: 7, score: 4 })
-  assert.match(roundProblem(failed, 8), /needs a card/, 'one yes is one round, not the three of a card')
-  assert.ok(mergeProblem(failed), 'the yes frees no merge')
-  for (const round of [7, 8]) assert.equal(s.hook(CARD(round)).status, 2, `used up: ${round}`)
+test('the real start wake with the exact line is a yes to round 7 of that PR and to nothing else', () => {
+  assert.equal(passes([says(YES), NOTE, QUEUED_NOTE]), true)
+  for (const round of [6, 8, 17, '', 'x', '7.5']) assert.equal(passes([says(YES)], { round }), false, `--round ${round}`)
+  assert.equal(session([says(YES)]).hook(`card ${ASSET} --ref ${REF} --round=7`).status, 2)
+  assert.equal(passes([says(YES)], { asset: 'no_such_owner/vacation-game#153' }), false, 'another PR')
+})
+
+test('the typed message is no card: without --round it would open three rounds', () => {
+  const s = session([says(YES)]), out = s.hook(`card ${ASSET} --ref ${REF}`)
+  assert.equal(out.status, 2)
+  assert.match(out.stderr, /a message by yskills, not a card.*--round/)
+  assert.deepEqual(s.grants(), [])
+  assert.equal(s.hook(`card ${ASSET} --ref cmsg_ACARD`).status, 0, 'a card is recorded as before')
+})
+
+test('without a transcript, as in the cloud, no yes can be checked: refused, and the laptop is named', () => {
+  for (const file of ['', 'none.jsonl']) {
+    const s = session([says(YES)], { file }), out = s.hook(CARD())
+    assert.equal(out.status, 2)
+    assert.match(out.stderr, /on the laptop/)
+    assert.deepEqual(s.grants(), [])
+  }
 })
 
 test('the wording: the whole message is the line, nothing around it', () => {
@@ -82,22 +92,6 @@ test('anything yskills writes after the yes takes it back; a Claude\'s note afte
   assert.equal(passes([says(YES), NOTE, QUEUED_NOTE]), true)
 })
 
-test('only the next round that waits for a card: no skipping, no earlier round, no other PR', () => {
-  for (const [rounds, round] of [[0, 1], [3, 4], [5, 7], [6, 8], [6, 6]]) assert.equal(passes([says(`Runde ${round} für vacation-game#152`)], { rounds, round }), false, `${round} at ${rounds}`)
-  assert.equal(passes([says(YES)], { asset: 'no_such_owner/vacation-game#153' }), false)
-  for (const bad of ['', 'x', '7.5']) assert.equal(session([says(YES)]).hook(`card ${ASSET} --ref ${REF} --round ${bad}`).status, 2, `--round ${bad}`)
-})
-
-test('the grant is bound to the one round: it never opens a full card, and nothing opens without the hook', () => {
-  const s = session([says(YES)])
-  assert.equal(s.cli('card', ASSET, '--ref', REF, '--round', '7').code, 2, 'the CLI alone')
-  assert.equal(s.hook(`card ${ASSET} --ref ${REF}`).status, 2, 'the typed message is no card of this session')
-  assert.equal(s.hook(CARD()).status, 0)
-  assert.equal(s.cli('card', ASSET, '--ref', REF).code, 2, 'without --round it would open three')
-  assert.equal(s.ledger().card, null)
-  assert.equal(s.hook(`waive ${ASSET} --ref ${REF}`).status, 2, 'no merge under the threshold from it')
-})
-
 // Each lock, broken once in a copy of global/, must let its forged row through.
 test('mutations: every lock of the typed yes is needed', () => {
   const WAKE = says(YES).message.content
@@ -105,10 +99,11 @@ test('mutations: every lock of the typed yes is needed', () => {
     ['if (r && fromHuman(r)) {', 'if (r) {', [{ ...says(YES), origin: undefined }]],
     ['r.projectsUserTurn === true && ', '', [{ ...says(YES), projectsUserTurn: undefined }]],
     ['r.turnPosition?.turnIndex === 1 && ', '', [{ ...says(YES), turnPosition: { turnIndex: 5 } }]],
-    ['m && m[1] === ref ?', 'm ?', [says(YES).message.content.includes(REF) && content(START, WAKE.replace(REF, 'cmsg_OTHER'))]],
+    ['r.isSidechain === false && ', '', [{ ...says(YES), isSidechain: true }]],
+    ['typed?.id === id ?', 'typed ?', [content(START, WAKE.replace(REF, 'cmsg_OTHER'))]],
     ["(\\d+)\\s+für\\s+([\\w.\\/-]+#\\d+)\\s*[.!]?\\s*$/i", "(\\d+)\\s+für\\s+([\\w.\\/-]+#\\d+)/i", [says(`${YES} aber erst morgen`)]],
-    ['Number(y[1]) === round && ', '', [says('Runde 8 für vacation-game#152')]],
-    ['const TYPED = /^\\s*<wake', 'const TYPED = /\\s*<wake', [content(START, `quoted: ${WAKE}`)]],
+    ['Number(yes[1]) === round && ', '', [says('Runde 8 für vacation-game#152')]],
+    ['const START = /^\\s*<wake', 'const START = /\\s*<wake', [content(START, `quoted: ${WAKE}`)]],
   ]) {
     const dir = mkdtempSync(join(tmpdir(), 'yes-mut-'))
     cpSync(join(root, 'global'), dir, { recursive: true })

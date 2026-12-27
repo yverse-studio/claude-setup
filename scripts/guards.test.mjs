@@ -83,6 +83,10 @@ function installedHooks() {
     for (let i = 0; i < 2; i++) {
       const r = spawnSync(process.execPath, [join(root, 'install.mjs'), '--skip-plugins', '--skip-hooks'], { env, encoding: 'utf8' })
       assert.equal(r.status, 0, r.stdout + r.stderr)
+      if (i) break
+      const file = join(home, '.claude', 'settings.json'), old = JSON.parse(readFileSync(file, 'utf8')) // PRs 1024 and 1027 left this entry on the laptop, the next install takes it out (#1013)
+      old.hooks.PostToolUse.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: `node "${join(home, '.claude', 'claude-setup', 'rule-guard.mjs')}" calls`, timeout: 5 }] })
+      writeFileSync(file, JSON.stringify(old))
     }
     const settings = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
     return { home, env, settings }
@@ -698,7 +702,7 @@ test('rule guard: a missing round counter is fetched on first use, a verdict pos
     if (process.platform === 'win32') return
     const { gateBlock } = await import(pathToFileURL(join(dir, 'rule-guard.mjs')).href)
     const post = { owner: 'o', repo: 'r', pullNumber: 1, body: 'Gate 5/5 (S, round 1)' }
-    assert.match(await gateBlock('mcp__github__add_issue_comment', post, () => '', 'sonnet', true), /counter says no/, 'the fetched counter judged the post')
+    assert.match(await gateBlock('mcp__github__add_issue_comment', post), /counter says no/, 'the fetched counter judged the post')
     assert.ok(existsSync(join(dir, 'gate-rounds.mjs')), 'the counter is installed')
   } finally { process.env.PATH = old; for (const d of [dir, bin]) rmSync(d, { recursive: true, force: true }) }
 })
@@ -1663,17 +1667,15 @@ test('team guard: a bad brief is refused once with every problem and a template 
   assert.equal(decide('mcp__hearthbot__start_thread', { title: 'Programmer · Fix it', instructions: filled, model: 'claude-x-1' }, [], [], teams).block, undefined, 'a filled template starts the thread')
 })
 
-// Gate counter follow-up (PR #444): the one brief template carries the Round / Asset / Picture card lines the gate hook reads, so a coordinator copies them instead of finding them out from a refusal.
+// Gate counter follow-up (PR #444): the one brief template carries the Picture card line the gate hook reads (and Round / Asset, which only the thread reads since #1013), so a coordinator copies them instead of finding them out from a refusal.
 test('the brief template carries the Round, Asset and Picture card lines the gate hook reads', async () => {
   const { gateBrief, namesLook } = await import('../global/gate-rounds.mjs')
   const block = readFileSync(join(root, 'docs/templates/thread-brief.md'), 'utf8').match(/```\n([\s\S]*?)```/)?.[1] ?? ''
   for (const key of ['Round', 'Asset', 'Picture card']) assert.match(block, new RegExp(`^${key}: <`, 'm'), `${key} is its own line`)
   assert.ok(!namesLook(block), 'the template text itself never trips the picture note')
-  const dir = mkdtempSync(join(tmpdir(), 'brief-gate-'))
   // Filled as laid out: the value and its hint swapped for the answer, the key at the start of its own line.
   const fill = (b, v) => b.replace(/^(Round|Asset|Picture card): .*$/gm, (_, k) => `${k}: ${v[k]}`)
-  assert.equal(gateBrief(fill(block, { Round: '1', Asset: 'o/r#1', 'Picture card': 'none, because this builds no screen or look' }), { dir }), '', 'a template filled as laid out passes the gate check')
-  assert.match(gateBrief(block, { dir }), /Round/, 'an unfilled Round line is caught, not skipped')
+  assert.equal(gateBrief(fill(block, { Round: '1', Asset: 'o/r#1', 'Picture card': 'none, because this builds no screen or look' })), '', 'a template filled as laid out passes the gate check')
 })
 
 // Companyxy report 2026-11-12, point 2: a Researcher opened the Claude app's built-in browser instead of yskills' own
@@ -1816,7 +1818,7 @@ test('team guard: a skill name as the Kit gets a hint and the valid kit list', a
 })
 
 // transition rule 6 (2026-11-12): gate images and PLAN-REVIEW.md live under gate/<asset>/, only the ledger itself is protected.
-test('gate folder: files under gate/<asset>/ are free to write, the ledger and grants are not', async () => {
+test('gate folder: files under gate/<asset>/ are free to write, the ledger is not', async () => {
   const { gateStep } = await import('../global/gate-rounds.mjs')
   const dir = '/tmp/ledger-x'
   const step = (tool, input) => gateStep(tool, input, { dir })
@@ -1825,7 +1827,6 @@ test('gate folder: files under gate/<asset>/ are free to write, the ledger and g
   assert.equal(step('Write', { file_path: `${dir}/o_r_7/r2/side.png` }), null)
   assert.match(step('Write', { file_path: '/mnt/project-files/gate/o_r_7.json' }) ?? '', /written only by gate-rounds/)
   assert.match(step('Write', { file_path: `${dir}/o_r_7.json` }) ?? '', /written only by gate-rounds/)
-  assert.match(step('Edit', { file_path: `${dir}/grants/card.o_r_7.json` }) ?? '', /written only by gate-rounds/)
   assert.equal(step('Bash', { command: 'mkdir -p /mnt/project-files/gate/o_r_7/r1 && cp /tmp/a.png /mnt/project-files/gate/o_r_7/r1/a.png' }), null)
   assert.match(step('Bash', { command: 'rm /mnt/project-files/gate/o_r_7.json' }) ?? '', /written only by gate-rounds/)
 })
@@ -2625,26 +2626,6 @@ test('split guard (#876): a rejected brief naming a real role gets no role stamp
       assert.equal(existsSync(files[0]) ? readFileSync(files[0], 'utf8').trim() : '', '', `${order}: a rejected brief gets no role stamp`)
     } finally { rmSync(dir, { recursive: true, force: true }); for (const f of files) rmSync(f, { force: true }) }
   }
-})
-
-test('split guard (#876): the gate probe: a raised timeout on a gate post is refused by pre-form and pre-safety issues no grant; without it the grant is issued', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'split-probe-'))
-  const id = `splitprobe${process.pid}`
-  const rolefile = join(tmpdir(), `claude-setup-role-${id}`)
-  try {
-    writeFileSync(rolefile, 'Reviewer')
-    const t = join(dir, 't.jsonl')
-    writeFileSync(t, JSON.stringify({ type: 'assistant', message: { model: 'sonnet-test', content: [] } }))
-    const body = join(dir, 'body.md'); writeFileSync(body, 'Gate 4/5 (S, round 1)\n1 CI pass\n')
-    const cmd = `node ~/.claude/claude-setup/gate-rounds.mjs record split_probe_asset --body-file ${body}`
-    const run = (mode, tool_input) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, transcript_path: t, tool_name: 'Bash', tool_input }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), OS: 'Windows_NT' } })
-    const grants = () => (existsSync(join(dir, 'gate', 'grants')) ? readdirSync(join(dir, 'gate', 'grants')) : [])
-    assert.equal(run('pre-form', { command: cmd, timeout: 300000 }).status, 2, 'long-timeout refuses in pre-form')
-    assert.equal(run('pre-safety', { command: cmd, timeout: 300000 }).status, 0, 'pre-safety passes the call')
-    assert.deepEqual(grants(), [], 'pre-safety asked the form checks (probe) and issued no grant for a call pre-form refuses')
-    assert.equal(run('pre-safety', { command: cmd }).status, 0)
-    assert.equal(grants().length, 1, 'the same call without the raised timeout issues the grant')
-  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(rolefile, { force: true }) }
 })
 
 test('split guard (#876): both modes are installed with the right onFailure', () => {

@@ -331,7 +331,6 @@ test('#631: the plan gate row names the old scene a plan copies, once, in the pa
 
 // #689: the pre-gate file check. Fixtures live in a temp project-files folder; every red case feeds one violation to a green file.
 import { pregateProblems, pregateCheck, pregateMissing, PREGATE_TOOL_NAMES } from '../global/rule-guard.mjs'
-import { tmpdir as osTmp } from 'node:os'
 
 const PG_DOCS = {
   'docs/recipe.md': 'Passed recipe: the real garment route with a fitted shell, scored 4.9 on Mira bikini.\nSecond line about fitting.',
@@ -509,7 +508,7 @@ test('#689 gate round 1: every tool the hook checks is in the installed PreToolU
   }
   const p = pgProject({ list: LIST })
   const script = join(root, 'global/rule-guard.mjs')
-  const stamp = (id, role) => writeFileSync(join(osTmp(), `claude-setup-role-${id}`), role)
+  const stamp = (id, role) => writeFileSync(sessionFile('role', id), role)
   const run = (id, tool, text) => spawnSync(process.execPath, [script, 'pre'], { input: JSON.stringify({ tool_name: tool, tool_input: { text }, session_id: id, cwd: root }), encoding: 'utf8', env: { ...process.env, CLAUDE_SETUP_PROJECT_FILES: p.root } })
   const td = `pg${process.pid}td`, prog = `pg${process.pid}prog`
   try {
@@ -523,11 +522,11 @@ test('#689 gate round 1: every tool the hook checks is in the installed PreToolU
       assert.equal(ok.status, 0, `${tool} with a passing plan file: ${ok.stderr}`)
       assert.equal(run(prog, tool, 'Gate request: build\nfront.png\nPre-gate: n/a, a code PR').status, 0, `${tool}: a Programmer passes the whole chain untouched`)
     }
-  } finally { p.done(); for (const id of [td, prog]) rmSync(join(osTmp(), `claude-setup-role-${id}`), { force: true }) }
+  } finally { p.done(); for (const id of [td, prog]) rmSync(sessionFile('role', id), { force: true }) }
 })
 
 // ---- #866 owner regression list: the shape check, the rows job, the rows block in the pre-gate check ----
-import { ownerRows, ownerRowProblems } from '../global/rule-guard.mjs'
+import { ownerRows, ownerRowProblems, sessionFile } from '../global/rule-guard.mjs'
 import { runOwnerRows } from './pipeline-gates.mjs'
 
 const H12 = 'a1b2c3d4e5f6'
