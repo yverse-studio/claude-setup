@@ -234,7 +234,7 @@ for (const f of anyText('.')) {
     for (const n of readdirSync(join(root, d)).filter((n) => n.endsWith('.md'))) {
       const row = teams.split('\n').find((l) => l.startsWith('|') && l.includes(`](../${d}/${n})`))
       if (!row) errors.push(`docs/TEAMS.md: no team row links ${d}/${n}`)
-      else if (!/\b(Haiku|Sonnet|Opus|Fable|as yskills sets it)\b[^|]*\|\s*$/.test(row)) errors.push(`docs/TEAMS.md: the row of ${d}/${n} names no model in its last column`)
+      else if (!/\b(Haiku|Sonnet|Opus|as yskills sets it)\b[^|]*\|\s*$/.test(row)) errors.push(`docs/TEAMS.md: the row of ${d}/${n} names no model in its last column`)
     }
   }
 }

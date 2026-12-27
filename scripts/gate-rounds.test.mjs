@@ -129,7 +129,8 @@ test('only an Opus session records the director; then rounds 4 to 6 run and roun
   assert.match(session('fable-test', [], 'Reviewer').hook('Bash', cmd).stderr, /only an Opus session records the director, this one runs on fable-test/, 'no Fable any more (yskills 2026-12-27)')
   // Builders run on Opus too, so the model alone no longer keeps them out: a session stamped with another role than the director's is refused.
   for (const role of ['Programmer', 'Animator', 'Planner', 'Tester']) assert.match(session('opus-test', [], role).hook('Bash', cmd).stderr, new RegExp(`Reviewer or Designer thread records the director, this one is the ${role}`), role)
-  for (const role of ['Reviewer', 'Designer', '']) assert.equal(session('opus-test', [], role).hook('Bash', cmd).status, 0, `an Opus session may (${role || 'no stamp: a cloud thread has none, #966'})`)
+  for (const role of ['Reviewer', 'Designer']) assert.equal(session('opus-test', [], role).hook('Bash', cmd).status, 0, `an Opus ${role} may`)
+  assert.match(session('opus-test', [], '').hook('Bash', cmd).stderr, /no role stamp[\s\S]*model "opus"/, 'no stamp and a plan of its own (scripts/gate-director.test.mjs)')
   assert.equal(s.run('direct', ASSET, '--plan', plan).code, 0)
   for (const n of [4, 5, 6]) assert.equal(s.gate(n, '4.0').status, 0, `round ${n}`)
   const r7 = s.gate(7, '4.0')
@@ -1167,7 +1168,7 @@ test('cloud: a handed-back report proves the verdict and the Opus plan; the hook
     const direct = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
     assert.match(pre('Bash', direct, { model: 'sonnet-test' }).stderr, /this one runs on sonnet-test/, 'the hook input names a non-Opus session')
     assert.match(pre('Bash', direct, { model: 'opus-test', agent_id: 'sub9' }).stderr, /unknown model/, 'an Opus subagent\'s own call is not the session')
-    assert.equal(pre('Bash', direct, { model: 'opus-test' }).status, 0, 'an Opus session records the director')
+    assert.match(pre('Bash', direct, { model: 'opus-test' }).stderr, /no role stamp/, 'an unstamped Opus session with a plan of its own')
     launch('a1', { subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, 'sonnet-test')
     back('a1', planText, 'sonnet-test')
     assert.equal(pre('Bash', direct).status, 2, 'asked for Opus, ran on Sonnet: no director')

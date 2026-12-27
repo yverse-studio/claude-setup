@@ -152,6 +152,35 @@ export function directorProof(plan, calls = [], file = '') {
   return text.length >= 200 && calls.some((c) => { const p = String(c.input?.prompt ?? ''); const ran = c.reportModel || c.resolvedModel || c.input?.model // the harness's model of the run first, the asked one only when it names none
     return /^(Agent|Task)$/.test(c.name) && !c.error && isDirector(ran) && [c.result, c.report].some((t) => norm(t ?? '').includes(text)) && !lines.some((l) => norm(p).includes(l)) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
 }
+// Who records the director. Builders run on Opus too (#1079), so the model alone proves nothing: a stamped Reviewer or Designer may; another stamp never; with no stamp
+// (most cloud threads, #966) the plan is an Opus agent's and the session worked on no part of the PR. An unknown model keeps its old rule, the agent plan.
+function directProblem(asset, plan, planFile, ctx) {
+  const opus = isDirector(ctx.model)
+  if (opus && ctx.role) return /^(designer|reviewer)$/i.test(ctx.role) ? null : `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
+  if ((opus || !ctx.model) && directorProof(plan, ctx.calls ?? [], planFile)) return opus ? workedOn(asset, ctx.env) : null
+  const door = ' the plan file must be the whole output of a foreground Agent call with model "opus" whose prompt named neither the plan file nor its first line.'
+  return opus ? `gate ledger: this session has no role stamp, so${door}` : `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ` With the model unknown${door}`}`
+}
+// The session ids in the PR's body and commits (Claude-Session lines) against this session's own; what cannot be compared is refused. Limit: a line somebody else's id was typed into.
+const compared = new Map() // the hook checks twice in one run
+export function workedOn(asset, env = process.env) {
+  if (!compared.has(asset)) compared.set(asset, worked(asset, env))
+  return compared.get(asset)
+}
+function worked(asset, env) {
+  const none = (why) => `gate ledger: the sessions that worked on ${asset} cannot be compared with this one (${why}), so a session with no role stamp is no director here (gate.md, Rounds).`
+  const me = String(env.CLAUDE_CODE_REMOTE_SESSION_ID ?? '').match(/^(?:cse|session)_(\w+)$/)?.[1]
+  const m = String(asset).match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
+  if (!me || !m) return none(me ? 'no PR' : 'no session id')
+  const ids = (t) => [...String(t ?? '').matchAll(/claude\.ai\/code\/(?:cse|session)_(\w+)/g)].map((x) => x[1])
+  try {
+    const get = (p) => JSON.parse(execFileSync('gh', ['api', `repos/${m[1]}/pulls/${m[2]}${p}`], { env, encoding: 'utf8', timeout: 1800, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 25 }))
+    const pr = get(''), commits = get('/commits?per_page=100')
+    if ([pr.body, ...commits.map((c) => c.commit.message)].some((t) => ids(t).includes(me))) return `gate ledger: this session worked on ${asset}, so it is not its director; a fresh thread is (gate.md, Rounds).`
+    if (!commits.length || commits.length !== pr.commits) return none('not every commit could be read')
+    return ids(pr.body).length && commits.every((c) => c.parents.length > 1 || ids(c.commit.message).length) ? null : none('a commit or the PR body has no Claude-Session line')
+  } catch { return none('GitHub gave no answer') }
+}
 export function authorProblem(body, ctx = {}) {
   if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
   const line = norm(leadLine(body))
@@ -184,7 +213,7 @@ export function roundProblem(l, round) {
   if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
   if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
   if (round <= FREE_ROUNDS) return null
-  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs an Opus director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Opus thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only an Opus session can record it, never the builder's). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
+  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs an Opus director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Opus thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (an Opus Reviewer or Designer; with no role stamp, a session that did not work on the PR, with a plan an Opus Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
   if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + (l.card.rounds ?? CARD_ROUNDS))) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
@@ -500,9 +529,7 @@ function bashProblem(cmd, dir, ctx) {
       const ref = s.args[s.args.indexOf('--ref') + 1]
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
       const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
-      // Builders run on Opus too, so a session known as another role is no director; a cloud thread often has no role stamp (#966) and passes on its model.
-      if (verb === 'direct' && isDirector(ctx.model) && ctx.role && !/^(designer|reviewer)$/i.test(ctx.role)) return `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
-      if (verb === 'direct' && !isDirector(ctx.model) && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "opus" whose prompt named neither the plan file nor its first line.'}`
+      if (verb === 'direct') { const why = directProblem(s.args[at + 2], plan, planFile, ctx); if (why) return why }
       const one = oneRound(verb, s.args)
       if (one !== null) {
         const why = oneRoundProblem(readLedger(dir, s.args[at + 2]), one)
