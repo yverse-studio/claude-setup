@@ -154,13 +154,14 @@ export function directorProof(plan, calls = [], file = '') {
 }
 // Who records the director. Builders run on Opus too (#1079), so the model alone proves nothing: a stamped Reviewer or Designer may; another stamp never; with no stamp
 // (most cloud threads, #966) the plan is an Opus agent's and the session worked on no part of the PR. An unknown model (a subagent's call has none) is held to the same.
+// With no transcript file (ctx.stampProven false) typed or relayed text can write the Designer stamp (#1069), so there these two stamps count as none.
 function directProblem(asset, plan, planFile, ctx) {
-  const opus = isDirector(ctx.model), known = !!ctx.model, may = /^(designer|reviewer)$/i.test(ctx.role ?? '')
-  if ((opus || !known) && ctx.role && !may) return `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
+  const opus = isDirector(ctx.model), known = !!ctx.model, named = /^(designer|reviewer)$/i.test(ctx.role ?? ''), may = named && ctx.stampProven === true
+  if ((opus || !known) && ctx.role && !named) return `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
   if (opus && may) return null
   if ((opus || !known) && directorProof(plan, ctx.calls ?? [], planFile)) return may ? null : workedOn(asset, ctx.env)
   const door = ' the plan file must be the whole output of a foreground Agent call with model "opus" whose prompt named neither the plan file nor its first line.'
-  return opus ? `gate ledger: this session has no role stamp, so${door}` : `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ` With the model unknown${door}`}`
+  return opus ? `gate ledger: this session has no role stamp a transcript proves, so${door}` : `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ` With the model unknown${door}`}`
 }
 // The session ids in the PR's body and commits (Claude-Session lines) against this session's own; what cannot be compared is refused. Limit: a line somebody else's id was typed into.
 const compared = new Map() // the hook checks twice in one run

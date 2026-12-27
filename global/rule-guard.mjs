@@ -1967,8 +1967,9 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), typedYes: (...a) => mod.typedYes(t, ...a) })
+    const onDisk = !!(t || (transcriptPath && existsSync(transcriptPath)))
+    const seen = () => (onDisk ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
+    const why = mod.gateStep(tool, input, { model, dry, role, stampProven: onDisk, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), typedYes: (...a) => mod.typedYes(t, ...a) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`

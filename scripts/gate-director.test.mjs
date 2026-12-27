@@ -3,7 +3,7 @@
 // on a PR it worked on: the session ids in the commits and the PR body are compared with its own, and what cannot be compared is refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
@@ -73,8 +73,25 @@ test('an unstamped Opus session directs only with an agent plan and only a PR it
     writeFileSync(stamp, 'Programmer')
     refused('a subagent of a stamped builder', /this one is the Programmer/, bySub())
     refused('a stamped builder, agent plan or not', /this one is the Programmer/)
+    // Round 3 of #1080: with no transcript, typed or relayed text stamps a Designer (#1069), so a builder could take the role and skip the comparison.
+    const brief = 'Role: Designer · Kit: game · Size: S\nRound: 4\nAsset: x'
+    for (const [how, prompt] of [['typed', brief], ['relayed', `<coordinator-relay>\n<relay from="coordinator" session="s">\n<note>\n${brief}\n</note>\n</relay>\n</coordinator-relay>`]]) {
+      rmSync(stamp, { force: true })
+      hook('prompt', { prompt })
+      assert.equal(readFileSync(stamp, 'utf8'), 'Designer', `a ${how} brief writes the stamp`)
+      pr([commit(line('01ME'))], line('01ME'))
+      refused(`a ${how} Designer stamp on its own PR`, /worked on/)
+      pr([commit(line('01OTHER'))], line('01OTHER'))
+      assert.equal(direct().status, 0, 'and it may still direct another session\'s PR')
+      writeFileSync(plan, `${planText}\nmine`)
+      refused(`a ${how} Designer stamp with a plan of its own`, /no role stamp a transcript proves/)
+      writeFileSync(plan, planText)
+    }
+    pr([commit(line('01ME'))], line('01ME'))
     writeFileSync(stamp, 'Reviewer')
-    pr([], '')
-    assert.equal(direct().status, 0, 'a stamped Reviewer needs no comparison')
+    refused('a Reviewer stamp without a transcript is no better', /worked on/)
+    const transcript = join(dir, 't.jsonl')
+    writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { model: 'opus-test', content: [] } }))
+    assert.equal(direct(env, ASSET, { transcript_path: transcript }).status, 0, 'a stamped Reviewer with a transcript needs no comparison')
   } finally { for (const f of [dir, log, stamp]) rmSync(f, { recursive: true, force: true }) }
 })
