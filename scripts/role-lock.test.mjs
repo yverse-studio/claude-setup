@@ -812,8 +812,43 @@ test('a cloud thread whose spawn the hook never saw takes its role from the coor
   guard('prompt', e, { prompt: `<wake reason="mention"><message from="agent" trust="relay">${bare}</message></wake>` })
   assert.equal(stampOf(e), null, 'a quoted relay sets no role')
   const f = fresh()
-  const bad = guard('prompt', f, { prompt: bare.replace(/Role: Reviewer[^\n]*/, 'Kit: setup · Size: S') })
+  const bad = guard('prompt', f, { prompt: bare.replace(/Role: Reviewer/, 'Role: Devlog Hero') })
   assert.match(bad.stdout, /Brief check/)
   assert.equal(stampOf(f), null, 'a rejected brief gets no stamp')
   assert.equal(tool(f, 'Bash', { command: 'ls' }).status, 2, 'and the lock holds')
+})
+
+// PR 1071 review round 1: the cloud relay start must not loosen the guard (#475, a builder never becomes the reviewer of its own work).
+test('cloud relay start: work the mark must see, quoted briefs, the mark itself, and an ordinary message', () => {
+  const brief = `Role: Reviewer · Kit: setup · Size: S\n${BLOCKS}`
+  const bare = (body) => `<relay from="coordinator" session="session_x" current-time="2026-12-27T06:35:54Z">\n  <note>\n${body}\n  </note>\n</relay>`
+  const stampOf = (id) => { try { return readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8') } catch { return null } }
+  const fresh = () => `rolelock${process.pid}x${++n}`
+  for (const command of ['git -C /tmp/x commit -m y', 'git -c user.name=x push origin main', 'gh -R o/r pr create --title t', 'sed -i s/a/b/ src/a.ts', 'printf x > src/a.ts', 'python3 gen.py']) {
+    const id = fresh()
+    guard('pre', id, { tool_name: 'Bash', tool_input: { command } })
+    guard('prompt', id, { prompt: bare(brief) })
+    assert.equal(stampOf(id), null, `${command}: the thread worked, so no role from a relay`)
+  }
+  const readOnly = fresh()
+  guard('pre', readOnly, { tool_name: 'Bash', tool_input: { command: 'ls -la && git -C /tmp/x log --oneline | head' } })
+  guard('prompt', readOnly, { prompt: bare(brief) })
+  assert.equal(stampOf(readOnly), 'Reviewer', 'reading is no work')
+  for (const [label, body] of [['a cited brief', `FYI, this went to the other thread:\n<cited author="Reviewer thread">\n${brief}\n</cited>`], ['a quoted brief', brief.split('\n').map((l) => `> ${l}`).join('\n')]]) {
+    const id = fresh()
+    guard('prompt', id, { prompt: bare(body) })
+    assert.equal(stampOf(id), null, `${label} sets no role`)
+  }
+  const w = fresh()
+  guard('pre', w, { tool_name: 'Write', tool_input: { file_path: join(tmpdir(), 'rl-w.txt'), content: 'x' } })
+  assert.equal(tool(w, 'Bash', { command: `rm ${join(tmpdir(), `claude-setup-worked-${w}`)}` }).status, 2, 'the work mark is not the thread\'s to delete')
+  const o = fresh()
+  guard('prompt', o, { prompt: bare('Bitte weitermachen, das Issue ist jetzt offen.') })
+  assert.equal(tool(o, 'Bash', { command: 'ls' }).status, 0, 'a message with no Role line locks nothing')
+  const bad = fresh()
+  guard('prompt', bad, { prompt: bare(`Role: Devlog Hero · Kit: setup · Size: S\n${BLOCKS}`) })
+  assert.equal(tool(bad, 'Bash', { command: 'ls' }).status, 2, 'an invented role locks')
+  guard('prompt', bad, { prompt: bare(brief) })
+  assert.equal(stampOf(bad), 'Reviewer', 'a corrected relay lifts the lock the relay start set and stamps')
+  assert.equal(tool(bad, 'Bash', { command: 'ls' }).status, 0)
 })

@@ -1783,15 +1783,23 @@ async function stampFromTranscript(session, transcript, cwd) {
 }
 // Cloud, no transcript (#960): the hook may see only the last wake, not the spawn (2026-12-27). A relay opening the prompt stamps a thread with no stamp, mark, lock or work (#475).
 const workMark = (session) => join(tmpdir(), `claude-setup-worked-${String(session).replace(/\W/g, '')}`)
+// Allow-list: only plain reading leaves no mark; every other call is work (a git -C commit, sed -i, a redirect, python, any tool of another server).
+const READ_ONLY = /^\s*(?:(?:ls|cat|head|tail|grep|rg|wc|pwd|cd|sleep|which|stat|file|diff|date|test|echo|printf)(?:\s[^|&;<>$`\n]*)?|git(?:\s+-C\s+\S+)?\s+(?:status|log|diff|show|branch|fetch|ls-files|rev-parse|remote)(?:\s[^|&;<>$`\n]*)?)\s*$/
+const QUIET = /^(WebFetch|Read|Glob|Grep|Artifact|mcp__hearthbot__(post_message|update_progress_checklist|message_coordinator|message_thread|no_reply_needed|react|edit_message))$|^mcp__.*(navigate|snapshot|screenshot)/
 export function markWork(tool, input, session) {
-  if (session && (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) || /^(Bash|PowerShell)$/.test(tool) && /\bgit\s+(commit|push)\b|\bgh\s+pr\s+(create|merge)\b/.test(String(input?.command ?? '')) || /^mcp__github__(create_pull_request|merge_pull_request|push_files|create_or_update_file)$/.test(tool))) writeFileSync(workMark(session), '')
+  if (!session || QUIET.test(tool)) return
+  if (/^(Bash|PowerShell)$/.test(tool) && String(input?.command ?? '').split(/&&|\|\||;|\||\n/).every((c) => !c.trim() || (READ_ONLY.test(c) && !/>/.test(c)))) return
+  writeFileSync(workMark(session), '')
 }
 async function relayStart(session, prompt, cwd, model) {
-  const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
-  if (!session || !(COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) || [stamp, startMark(session), lockFile(session), workMark(session)].some(existsSync)) return ''
-  const text = unfix(stripTags(prompt)), check = await briefCheck(text, cwd, model, true)
-  updateLock(session, check)
-  if (existsSync(lockFile(session))) return check
+  const id = String(session).replace(/\W/g, ''), stamp = join(tmpdir(), `claude-setup-role-${id}`), lockMark = join(tmpdir(), `claude-setup-relaylock-${id}`)
+  if (!session || !(COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) || [stamp, startMark(session), workMark(session)].some(existsSync) || (existsSync(lockFile(session)) && !existsSync(lockMark))) return ''
+  // Quoted material never names the role: cited blocks go with their content, and so does every `>` line.
+  const text = unfix(stripTags(prompt.replace(/<cited\b[\s\S]*?<\/cited>/g, '\n'))).replace(/^[ \t]*>.*$/gm, '')
+  if (!/^[ \t-]*Role:/im.test(text)) return '' // an ordinary message locks nothing
+  updateLock(session, await briefCheck(text, cwd, model, true))
+  if (existsSync(lockFile(session))) { writeFileSync(lockMark, ''); return read(lockFile(session)) }
+  rmSync(lockMark, { force: true })
   const root = setupRoot(cwd), role = roleOf(text, read(join(root, 'docs', 'TEAMS.md')))
   if (!role) return ''
   writeFileSync(stamp, role.name)
