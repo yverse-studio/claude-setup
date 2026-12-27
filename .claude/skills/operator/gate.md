@@ -267,7 +267,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
      posted that card. The card opens 3 more rounds; the thread goes on with the recommended option. Money, secrets, public
      posts and deleting a live project or database still wait for his tap (operator `SKILL.md`, Cards).
-     A yes given elsewhere: he writes only `Runde <n> für <repo>#<pr>`, a laptop thread starts on that message and runs `card <asset> --ref <its id> --round <n>`: that one round (#1068).
+     A yes given elsewhere: he writes only `Runde <n> für <repo>#<pr>`, a laptop thread starts on that message and runs `card <asset> --ref <its id> --round <n>`: that round (#1068).
   4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
      ledger or its last round is not a pass (4.5, 4.8 important). Only yskills' answer on a card frees a version under the threshold
      (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first).
