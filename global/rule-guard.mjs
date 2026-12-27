@@ -1790,7 +1790,7 @@ async function loadCounter() {
     return import(url)
   }
 }
-export async function gateBlock(tool, input, role = '', cwd, { agent, agentType, session } = {}) {
+export async function gateBlock(tool, input, role = '', cwd, { agent, agentType, session, transcript } = {}) {
   if (!/^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$|^mcp__github__/.test(tool)) return null
   let mod
   try { mod = await loadCounter() } catch (e) {
@@ -1799,7 +1799,7 @@ export async function gateBlock(tool, input, role = '', cwd, { agent, agentType,
     return shaped ? `rule-guard: the gate round counter (gate-rounds.mjs) could not load (${String(e.message).slice(0, 60)}); gate posts, merges and ledger calls are refused until it is installed (operator/gate.md, Rounds).` : null
   }
   try {
-    const why = mod.gateStep(tool, input, { role, cwd, agent, agentType, session })
+    const why = mod.gateStep(tool, input, { role, cwd, agent, agentType, session, transcript })
     return why ? `rule-guard: ${why}` : null
   } catch (e) { return `rule-guard: gate ledger check failed (${String(e.message).slice(0, 80)}); refused, fail closed (operator/gate.md, Rounds).` }
 }
@@ -2007,7 +2007,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           ['lock', () => lockBlock(tool, session)],
           ['neverpush', () => neverPushBlock(tool, input ?? {}, cwd)],
           ['hands-off', () => handsOff(tool, input ?? {}, gateRole, setupRoot(cwd))],
-          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd, { agent: agentId, agentType, session })],
+          ['gate', () => gateBlock(tool, input ?? {}, gateRole, cwd, { agent: agentId, agentType, session, transcript })],
           ...DECIDE_IDS.map((id) => [id, () => { decided ??= decideRule(tool, input ?? {}, process.env, session ? read(shipped).split('\n') : [], () => threadBoard(toolCalls(transcript()))) ?? []; return decided[0] === id ? decided[1] : null }]),
           ['plan-item-open', () => planItemOpen(tool, input ?? {}, session, transcript, cwd)],
           ['receipt', () => receipt.block ?? null],

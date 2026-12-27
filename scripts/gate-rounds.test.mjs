@@ -8,7 +8,7 @@ import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ownerRows, sessionFile } from '../global/rule-guard.mjs'
-import { answered, cli, gateStep, gateBrief, ledgerDir, namesLook, otherLedgerNote, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
+import { answered, cli, gateStep, gateBrief, ledgerDir, namesLook, otherLedgerNote, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, roundProblem, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
@@ -1022,6 +1022,24 @@ test('#1013 rounds: from round 7 on each card opens three rounds, a card id coun
   const again = 'Card cmsg_A1 after round 9, in session_X'; g.say(`${again}, sum ${sumOf(g.ref, again)}`)
   refused(tryNext(), /round 10 .*card/, 'nor does the same card a second time')
   ok(t.run(g, 'card', '--ref', 'cmsg_B2')); ok(tryNext())
+})
+test('#1068 rounds: a yes that yskills typed opens the one round it names, from the hook to the count', () => {
+  const REF = 'cmsg_Y7', wake = (text) => JSON.stringify({ type: 'user', isSidechain: false, origin: { kind: 'human' }, turnOrigin: 'human', turnPosition: { turnIndex: 1 }, projectsUserTurn: true, message: { role: 'user', content: `<wake reason="mention"><message from="human" trust="principal" id="${REF}">${text}</message></wake>` } }) // the shape of the real row in typed-yes.test.mjs
+  const g = hub(), t = thread(OTHER, { model: 'fable-test' }), tryNext = () => { g.push(nextSha(), [change(`+${made}`)]); return t.post(g, verdict('4.90', { head: g.pr.head.sha })) }
+  const hook = (round) => assert.equal(t.typed(`node ${P} card o/r#7 --ref ${REF} --round ${round}`, { transcript: () => wake(`Runde ${round} für r#7`) }), null)
+  const say = (round) => { hook(round); return t.bare(g, 'card', '--ref', REF, '--round', String(round)) }
+  lose(g, 3); refused(say(4), /not due/); ok(t.run(g, 'replan', '--plan', t.file(PLAN))); lose(g, 2)
+  refused(say(7), /not due/); lose(g, 1)
+  for (const round of [6, 8]) refused(say(round), /the next round of o\/r#7 is 7/, 'his yes, but to a round that is over or not next')
+  hook(7) // its grant holds for the round that the hook read
+  refused(t.bare(g, 'card', '--ref', REF), NO_GRANT, 'never the three of a card'); refused(t.bare(g, 'card', '--ref', REF, '--round', '8'), NO_GRANT)
+  ok(t.bare(g, 'card', '--ref', REF, '--round', '7')); assert.match(g.comments.at(-1).body, /^Card cmsg_Y7 after round 6, for one round, in session/)
+  assert.match(status(g), /round 7 may run/); lose(g, 1)
+  refused(tryNext(), /round 8 .*card o\/r#7 --ref/); refused(say(8), /already/)
+  ok(t.run(g, 'card', '--ref', 'cmsg_B2')); lose(g, 3); refused(tryNext(), /round 11 .*card/, 'a card still opens three')
+  // the file of a named asset, also one from before a card said how many
+  const six = [1, 2, 3, 4, 5, 6].map((n) => ({ n, score: 4, pass: false })), at = (n, card) => roundProblem({ asset: 'clip', director: {}, card: { ref: 'cmsg_A', round: 6, ...card }, rounds: [...six, { n: 7, score: 4, pass: false }] }, n)
+  assert.equal(at(8), null); assert.match(at(8, { rounds: 1 }), /needs a card/)
 })
 test('#1013 rounds: after a pass two more rounds are free, counted from the first pass of the run; a fall below the bar ends that', () => {
   const next = (g, score) => { g.push(nextSha(), [change(`+${made}`)]); return judge().post(g, verdict(score, { head: g.pr.head.sha })) }

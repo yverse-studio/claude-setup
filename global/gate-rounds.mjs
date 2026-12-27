@@ -11,7 +11,7 @@ import { homedir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
 import * as rules from './rule-guard.mjs' // a namespace, so an older rule-guard without a name still loads and the CLI refuses with a reason
 
-export const SINCE = '2026-12-27T16:21:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
+export const SINCE = '2026-12-27T16:35:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
 export const FREE_ROUNDS = 3 // rounds 1-3 need nothing
@@ -62,8 +62,29 @@ export const fromProjects = (r) => {
   const o = r?.type === 'attachment' ? r.attachment?.origin : r?.origin
   return o?.kind === 'task-notification' && o?.subkind === 'projects-relay' && !selfScheduled(r)
 }
+// yskills' own message: the app writes it with the origin human; one that arrives while a turn runs is a queued_command attachment (real row 2026-12-20).
+const fromHuman = (r) => !selfScheduled(r) && (r?.type === 'user'
+  ? r.origin?.kind === 'human' && r.turnOrigin === 'human'
+  : r?.type === 'attachment' && r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human')
 // yskills' "stop", "stopp", "pause", "halt" (the stop note of the prompt hook, and no answer to a card).
 export const STOP_WORD = /^\W*(stop+|stopp+|pause|halt)\W*$/i
+// The message by yskills that started this session, { id, text }, while it is still their newest here: whatever they wrote after it takes it back. Alone in its wake
+// (what they type arrives escaped), and only the row the app wrote for a start counts (scripts/fixtures/typed-yes): turn 1, projectsUserTurn. Else null.
+const START = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\sfrom="human")(?=[^>]*\strust="principal")(?=[^>]*\sid="(cmsg_\w+)")[^>]*>([^<]*)<\/message>\s*(?:<\/thread>\s*)?(?:<\/project>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*<\/wake>\s*$/
+function startMessage(transcript) {
+  const t = String(transcript)
+  for (let i = t.lastIndexOf('"human"'); i >= 0;) {
+    const a = t.lastIndexOf('\n', i) + 1, b = t.indexOf('\n', i)
+    let r = null
+    try { r = JSON.parse(t.slice(a, b < 0 ? t.length : b)) } catch { /* not a row */ }
+    if (r && fromHuman(r)) {
+      const m = r.type === 'user' && r.projectsUserTurn === true && r.turnPosition?.turnIndex === 1 && r.isSidechain === false && typeof r.message?.content === 'string' ? r.message.content.match(START) : null
+      return m && { id: m[1], text: m[2].normalize('NFC') }
+    }
+    i = a > 0 ? t.lastIndexOf('"human"', a - 1) : -1
+  }
+  return null
+}
 
 // A named asset is plain word characters: no slash, space or #, so it cannot spell a PR.
 export const namedProblem = (asset) => /^[\w.-]+$/.test(String(asset)) && !/_\d+$/.test(String(asset)) ? null : 'record: only a plain named asset (letters, digits, - . _; not ending in _<number>, no owner/repo#n); a PR verdict goes through "post" (gate.md, Rounds)'
@@ -102,7 +123,7 @@ export const POLISH_ROUNDS = 2 // after a PASS at most 2 more rounds toward 5/5 
 function due(l, round = lastRound(l) + 1) {
   if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
   if (round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && !l.director) return 'replan'
-  return round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS) ? 'card' : null
+  return round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + (l.card.rounds ?? CARD_ROUNDS)) ? 'card' : null
 }
 // null = the round may happen; else the reason.
 export function roundProblem(l, round) {
@@ -159,7 +180,7 @@ const fits = (ref, text) => { const m = text.match(/^([^]*), sum ([0-9a-f]{12})$
 const SUMMED = /^Judged head\b.*\bsum [0-9a-f]{12}$/i
 const JUDGED = /^Judged head ([0-9a-f]{40}) into (\S+), by (.+?) in session[_ ]\w+(?:, answers (\d+(?: \d+)*))?, sum [0-9a-f]{12}$/
 const REPLAN = /^Re-plan after round (\d+), on (.+?) in session[_ ]\w+(?:, because .+)?, sum [0-9a-f]{12}$/
-const CARD = /^Card (cmsg_\w+) after round (\d+), in session[_ ]\w+, sum [0-9a-f]{12}$/
+const CARD = /^Card (cmsg_\w+) after round (\d+)(, for one round)?, in session[_ ]\w+, sum [0-9a-f]{12}$/
 
 // One comment as a verdict, or null when it is none.
 function verdictOf(ref, c, lines) {
@@ -181,7 +202,7 @@ export function prLedger(ref, comments, writes, touches = false) {
       l.rounds = roundsOf(verdicts, touches)
       if (!fits(ref, lines[0]) || due(l) !== (replan ? 'replan' : 'card') || Number(replan ? replan[1] : card[2]) !== lastRound(l)) continue
       if (replan) l.director = { model: replan[2], round: lastRound(l), at: c.created_at }
-      else if (!cards.has(card[1])) { cards.add(card[1]); l.card = { ref: card[1], round: lastRound(l), at: c.created_at } }
+      else if (!cards.has(card[1])) { cards.add(card[1]); l.card = { ref: card[1], round: lastRound(l), rounds: card[3] ? 1 : CARD_ROUNDS, at: c.created_at } }
     }
   }
   return { ...l, rounds: roundsOf(verdicts, touches), cards: [...cards] }
@@ -288,12 +309,17 @@ const asOf = (words) => {
   const at = words.flatMap((w, i) => (/^--as/.test(w) ? [i] : [])), type = words[at[0] + 1] ?? ''
   return !at.length ? null : at.length === 1 && words[at[0]] === '--as' && REVIEWER.test(type) ? type : ''
 }
+// What `card` names: the id, and the one round of a typed yes. round: null without --round, NaN when it is no number.
+const cardOf = (words) => {
+  const at = words.findIndex((w) => /^--round/.test(w))
+  return { id: words[words.indexOf('--ref') + 1]?.match(/cmsg_\w+/)?.[0], round: at < 0 ? null : words[at] === '--round' ? Number(words[at + 1]) : NaN }
+}
 
 // ---- the grant (security review 2026-11-12, #1013). Only the hook knows which agent calls, only the counter knows what the shell passed on. So the hook leaves one
-// small file for each call it let through, named by session, verb, asset and --as type, and the counter takes it before it does anything else. A call in a spelling
+// small file for each call it let through, named by session, verb, asset, --as type and --round, and the counter takes it before it does anything else. A call in a spelling
 // that hides it from the hook, or that the hook reads otherwise than the shell, writes nothing. Found another such spelling? It is one more row in the test, no code.
 const GRANTED = /^(?:post|record|replan|card)$/, GRANT_SECONDS = 120 // merge and status read everything from GitHub
-const grantFile = ([verb, asset, ...rest], session, env) => rules.sessionFile('grant', `${session}_${createHash('sha256').update(JSON.stringify([verb, String(asset).toLowerCase(), asOf(rest)])).digest('hex').slice(0, 16)}`, env)
+const grantFile = ([verb, asset, ...rest], session, env) => rules.sessionFile('grant', `${session}_${createHash('sha256').update(JSON.stringify([verb, String(asset).toLowerCase(), asOf(rest), cardOf(rest).round])).digest('hex').slice(0, 16)}`, env)
 export function issueGrant(argv, session, env = process.env) { if (session && GRANTED.test(argv[0])) writeFileSync(grantFile(argv, session, env), String(Date.now())) }
 function takeGrant(argv, env) {
   if (!rules.sessionFile) return false
@@ -527,6 +553,14 @@ function asProblem(verb, words, { agent, agentType }) {
   if (!agentType) return `gate ledger: this hook does not say which agent calls, so --as cannot be checked here: a ${verb === 'record' ? 'Reviewer thread on the laptop records' : 'separate Reviewer thread posts'} the verdict; ask the coordinator for one (gate.md, Rounds).`
   return agentType === as ? null : `gate ledger: this call comes from a ${agentType}, not from a ${as}: an agent posts only its own verdict (gate.md, Rounds).`
 }
+// yskills' typed yes to one extra round (#1068): the message that started this session, whose whole text is "Runde <n> für <repo>#<pr>". It is no card, which opens three.
+const YES = /^\s*(?:ja,?\s+)?runde\s+(\d+)\s+für\s+([\w.\/-]+#\d+)\s*[.!]?\s*$/i
+function cardProblem([, asset, ...rest], transcript) {
+  const { id, round } = cardOf(rest), typed = startMessage(transcript), yes = typed?.id === id ? typed.text.match(YES) : null
+  if (round === null) return typed && typed.id === id ? `gate ledger: ${id} is a message by yskills, not a card: a yes they typed opens one round, with "--round <n>" (gate.md, Rounds).` : null
+  if (yes && Number(yes[1]) === round && `/${asset.toLowerCase()}`.endsWith(`/${yes[2].toLowerCase()}`)) return null
+  return `gate ledger: "card --round <n>" needs --ref <cmsg id> of the message by yskills that started this session, on the laptop, whose whole text is "Runde <n> für <repo>#<pr>" with this round and PR, and none of theirs after it. A relay, a note, a quote or another wording does not count (gate.md, Rounds).`
+}
 // `node <script>` whose first non-flag argument is gate-rounds.mjs (in any letters: Windows opens the same file), with no flag that runs other code first.
 const isCounter = (a) => base(a).toLowerCase() === 'gate-rounds.mjs'
 const isCounterCall = (s) => s.a0 === 'node' && !s.args.some((a) => /^(-e|-p|--eval|--print|--import|-r|--require|--input-type|--loader|--experimental-loader)/.test(a)) && isCounter(s.args.find((a) => !a.startsWith('-')) ?? '')
@@ -555,7 +589,7 @@ function bashProblem(cmd, dir, ctx) {
       const words = plainWords(cmd)
       if (!words) return `gate ledger: a call that runs the counter is one plain call, "${CLI} <verb> ...", so the hook reads exactly what the shell runs: plain words or text in straight quotes, a path with / (on the laptop too), no variable, backslash, brace, glob, comment, comma outside quotes, pipe, redirect or second command. Only "status" may stand beside other commands (gate.md, Rounds).`
       if (verb === 'merge' && finderProblem(ctx.role)) return finderProblem(ctx.role)
-      const who = asProblem(verb, words, ctx)
+      const who = asProblem(verb, words, ctx) ?? (verb === 'card' ? cardProblem(words, ctx.transcript?.() ?? '') : null)
       if (who) return who
       issueGrant(words, ctx.session)
       continue
@@ -677,7 +711,7 @@ const ledgerFile = (file, dir) => {
     return rel !== null && !rel.includes('/')
   })
 }
-// PreToolUse, without a network: the doors around the counter. ctx: { dir, role, cwd, home, agent, agentType, session }. Returns a reason or null.
+// PreToolUse, without a network: the doors around the counter. ctx: { dir, role, cwd, home, agent, agentType, session, transcript() }. Returns a reason or null.
 export function gateStep(tool, input = {}, ctx = {}) {
   const dir = ctx.dir ?? ledgerDir()
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
@@ -701,7 +735,7 @@ const USAGE = `usage: gate-rounds.mjs <cmd> <asset> [...]   asset = owner/repo#p
   post --body-file <f>        post the verdict <f> opens with on the PR; the round, the fails it answers and the sum are written for you
   merge [--squash|--merge|--rebase] [--delete-branch]   merge the PR if no fail is open and a pass fits the head
   replan --plan <file> [--why "<reason>"]   open rounds 4 to 6 with a new plan: on Fable, or on Opus with the reason
-  card --ref <cmsg id>        open three more rounds after a card to yskills
+  card --ref <cmsg id>        open three more rounds after a card to yskills; with --round <n> that one round, for the "Runde <n> für <repo>#<pr>" they typed
   record --body-file <f>      count the verdict <f> opens with for a named asset: a video, an image set
   --as <type>                 with post and record: the reviewer agent of that type posts its own verdict`
 const VERBS = ['status', 'post', 'merge', 'replan', 'card', 'record']
@@ -767,11 +801,12 @@ function mergePr(hub, flags) {
 function openRounds(cmd, l, rest, env, notJudge, save) {
   const need = due(l), last = lastRound(l), notDue = `${cmd}: not due: ${l.asset} stands at round ${last}. ${nextNote(l)}`
   if (cmd === 'card') {
-    const id = String(flag(rest, '--ref') ?? '').match(/cmsg_\w+/)?.[0]
+    const { id, round } = cardOf(rest), one = round !== null
     if (!id) return fail('card: --ref <cmsg id> of the card to yskills is required')
     if ((l.cards ?? []).includes(id)) return fail(`card: ${id} already opened rounds of ${l.asset}; a card counts once`)
     if (need !== 'card') return fail(notDue)
-    return save(`Card ${id} after round ${last}, in ${sessionText(env)}`, '', { ...l, cards: [...(l.cards ?? []), id], card: { ref: id, round: last, at: new Date().toISOString() } })
+    if (one && round !== last + 1) return fail(`card: the next round of ${l.asset} is ${last + 1}, so --round ${round} opens nothing`)
+    return save(`Card ${id} after round ${last}${one ? ', for one round' : ''}, in ${sessionText(env)}`, '', { ...l, cards: [...(l.cards ?? []), id], card: { ref: id, round: last, rounds: one ? 1 : CARD_ROUNDS, at: new Date().toISOString() } })
   }
   if (need !== 'replan') return fail(notDue)
   const plan = flag(rest, '--plan'), why = String(flag(rest, '--why') ?? '').replace(/\s+/g, ' ').trim().slice(0, 200), model = noted('model', env)
