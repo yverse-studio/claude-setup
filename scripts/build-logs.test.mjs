@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass } from './build-logs.mjs'
+import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass, limitsLine, monthCounts } from './build-logs.mjs'
 
 test('logLines keeps the tail and reads [time, text] pairs and plain strings', () => {
   const json = { result: { lines: [['t1', 'one'], ['t2', 'two'], 'three'] } }
@@ -183,4 +183,15 @@ test('FIX_TRIGGER wants a preview deploy command only for a game with D1', async
   for (const cfg of [{ kind: 'game', d1: false }, { kind: 'game' }, { kind: 'site', d1: true }, { kind: 'site', d1: false }, { kind: 'site', d1: true, preview: 'npx wrangler preview' }]) {
     assert.equal(wantedPreviewDeploy(projectConfig('p', cfg)), undefined, JSON.stringify(cfg))
   }
+})
+
+test('limitsLine prints the flag and refresh date, and says so when the plan reports none', () => {
+  assert.match(limitsLine({ result: { has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2027-01-01T00:00:00Z' } }), /reached true, refresh on 2027-01-01/)
+  assert.match(limitsLine({ result: {} }), /reached n\/a/)
+})
+
+test('monthCounts counts the builds of the current UTC month by outcome only', () => {
+  const now = new Date('2026-12-27T15:00:00Z')
+  const c = monthCounts([{ created_on: '2026-12-01T00:00:01Z', build_outcome: 'success' }, { created_on: '2026-12-27T14:04:45Z', build_outcome: 'skipped' }, { created_on: '2026-12-27T13:00:00Z', build_outcome: 'skipped' }, { created_on: '2026-11-30T23:59:59Z', build_outcome: 'success' }], now)
+  assert.deepEqual(c, { total: 3, success: 1, skipped: 2 })
 })

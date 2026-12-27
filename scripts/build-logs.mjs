@@ -137,6 +137,26 @@ export function triggerLine(t) {
   return scrub(`[build-logs] trigger: name ${t?.trigger_name || '?'}, build "${cmd(t?.build_command)}", deploy "${cmd(t?.deploy_command)}", branches [${list(t?.branch_includes)}], excluded [${list(t?.branch_excludes)}]`)
 }
 
+// LIMITS=true: the account's build-minute state (read only) and how many builds each Worker had this month, so a run of "skipped" builds can be told
+// from a used-up allowance. Numbers and flags only, never ids.
+export function limitsLine(json) {
+  const r = json?.result || {}
+  return `[build-logs] limits: reached ${r.has_reached_build_minutes_limit ?? 'n/a (paid plan or not reported)'}, refresh on ${scrub(String(r.build_minutes_refresh_on ?? 'n/a'))}`
+}
+
+// Builds per outcome among those created in the month of `now` (UTC), newest-first lists in any order.
+export function monthCounts(builds, now = new Date()) {
+  const month = now.toISOString().slice(0, 7)
+  const out = { total: 0 }
+  for (const b of builds || []) {
+    if (!String(b.created_on).startsWith(month)) continue
+    out.total++
+    const k = String(b.build_outcome ?? b.status ?? '?')
+    out[k] = (out[k] || 0) + 1
+  }
+  return out
+}
+
 async function main() {
   const name = process.env.NAME || ''
   if (!validName(name)) throw new Error(`name "${name}" must be lowercase letters, digits and dashes`)
@@ -164,6 +184,18 @@ async function main() {
   if (wantedId && !validBuildId(wantedId)) throw new Error('BUILD_ID is not a build uuid')
   let mine = null
   if (branch) mine = await triggerBuild(cf, worker.id, branch, async (uuid) => (await cf(`/builds/builds/${uuid}`)).json?.result)
+  if (process.env.LIMITS === 'true') {
+    console.log(limitsLine((await cf('/builds/account/limits')).json))
+    for (const w of workers) {
+      const all = []
+      for (let page = 1; page <= 40; page++) {
+        const part = (await cf(`/builds/workers/${w.id}/builds?per_page=50&page=${page}`).catch(() => null))?.json?.result || []
+        all.push(...part)
+        if (part.length < 50) break
+      }
+      console.log(scrub(`[build-logs] month builds ${w.name}: ${JSON.stringify(monthCounts(all))}`))
+    }
+  }
   const builds = await listBuilds()
   const wanted = wantedId ? pickWanted((await cf(`/builds/builds/${wantedId}`)).json?.result, worker.id, workers) : null
   const build = wanted ? wanted : mine ? builds.find((b) => b.build_uuid === mine.uuid) || { build_uuid: mine.uuid, status: mine.finished ? 'stopped' : 'running', build_outcome: mine.outcome, created_on: new Date().toISOString() } : latestBuild(builds)
