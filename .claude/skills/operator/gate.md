@@ -250,7 +250,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
 | `post --body-file <f>` | posts the report ([`reviewer.md`](roles/reviewer.md), Report) and writes the round, the fails it answers and a check sum; `[important]` for auth, payments, data or launch; an agent adds `--as <its type>` |
 | `merge [--squash, --merge or --rebase] [--delete-branch]` | merges when no fail is open and a pass fits the head |
 | `replan --plan <file>` | opens rounds 4 to 6: goal, what changes with numbers, what to stop. From a gate role, a Planner or a Designer that did not build the PR; with `--why "<reason>"` on Opus or an unknown model, else on Fable |
-| `card --ref <cmsg id>` | opens three more rounds after ONE card to yskills: why it fails, 2 or 3 ideas, one recommended, which the work goes on with |
+| `card --ref <cmsg id>` | opens three more rounds after ONE card to yskills: why it fails, 2 or 3 ideas, one recommended, which the work goes on with. A yes he typed elsewhere (`Runde <n> für <repo>#<pr>`) is recorded the same way, with that message's id, and allows that one round (#1068) |
 | `record --body-file <f>` | the same count for a named asset (a video, an image set), where the last round decides; an agent adds `--as <its type>` |
 
 **Important or hard PRs** (auth, payments, migrations, secrets, the last one before launch, a second round) come with three plain lines for yskills to read afterwards: what changed, what could break, how to undo it.

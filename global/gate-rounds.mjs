@@ -6,12 +6,12 @@
 // Fail closed: a gate-shaped call whose check throws is refused, no answer from GitHub is no merge. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, posix } from 'node:path'
+import { join, posix, resolve } from 'node:path'
 import * as rules from './rule-guard.mjs' // a namespace, so an older rule-guard without a name still loads and the CLI refuses with a reason
 
-export const SINCE = '2026-12-26T13:36:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
+export const SINCE = '2026-12-27T16:21:00Z' // #1013: verdicts from before the counter read comments are not read, so they use up no round
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
 export const FREE_ROUNDS = 3 // rounds 1-3 need nothing
@@ -22,9 +22,19 @@ const CLI = 'node ~/.claude/claude-setup/gate-rounds.mjs'
 const read = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 export const threshold = (important) => (important ? IMPORTANT_THRESHOLD : THRESHOLD)
 
-export function ledgerDir(env = process.env) {
+// /mnt/project-files is the cloud container path. On Windows it is a folder on the system drive that anything can create, and the ledger must not move when it appears (#1056).
+const homeGate = (env) => join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
+export function ledgerDir(env = process.env, platform = process.platform) {
   if (env.CLAUDE_SETUP_GATE_DIR) return env.CLAUDE_SETUP_GATE_DIR
-  return existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : join(env.CLAUDE_SETUP_HOME || homedir(), '.claude', 'claude-setup', 'gate')
+  return platform !== 'win32' && existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : homeGate(env)
+}
+// A second ledger folder that holds rounds the counter does not read: a loud line for status, or null.
+export function otherLedgerNote(env = process.env, platform = process.platform, cloud = resolve('/mnt/project-files/gate')) {
+  if (env.CLAUDE_SETUP_GATE_DIR) return null
+  const here = ledgerDir(env, platform)
+  const other = here === homeGate(env) ? cloud : homeGate(env)
+  const count = (d) => { try { return readdirSync(d).filter((f) => f.endsWith('.json')).length } catch { return 0 } }
+  return other !== here && count(other) ? `WARNING: a second ledger folder exists, ${other} holds ${count(other)} ledger(s) and is NOT read; the counter reads ${here} (${count(here)}). Rounds counted there are invisible here: carry them over with node scripts/gate-ledger-carry.mjs --from <other> --into <this> (keeps every round).` : null
 }
 const fileOf = (dir, asset) => join(dir, `${String(asset).toLowerCase().replace(/[^\w.-]+/g, '_')}.json`)
 const blank = (asset) => ({ asset, rounds: [], important: false, passed: false, director: null, card: null })
@@ -777,7 +787,7 @@ function named(cmd, asset, rest, body, as, env) {
   const dir = ledgerDir(env), role = noted('role', env)
   let l
   try { l = readLedger(dir, asset) } catch (e) { return fail(`the ledger of ${asset} is unreadable (${e.message}) and is not reset: tell the coordinator, the count stays closed until the file is repaired`) }
-  if (cmd === 'status') return done(JSON.stringify(l, null, 2))
+  if (cmd === 'status') { const warn = otherLedgerNote(env); return done(JSON.stringify(warn ? { ...l, ledgerWarning: warn } : l, null, 2)) }
   if (cmd === 'post' || cmd === 'merge') return fail(`${cmd}: the asset must be owner/repo#n`)
   if (namedProblem(asset)) return fail(namedProblem(asset))
   if (cmd !== 'record') return openRounds(cmd, l, rest, env, !role || GATE_ROLE.test(role) || REPLANS.test(role) ? null : `this session is a ${role.slice(0, 30)}`, (line, more, next) => { writeLedger(dir, next); return done(`${line}${more}\n${nextNote(next)}`) })

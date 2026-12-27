@@ -1,3 +1,4 @@
+# Cost: in a private repo this workflow uses paid Actions minutes (the Windows job is the dearest); we keep Actions off there.
 # .github/workflows/steam-deploy.yml: build the Windows and Linux depots and upload them to the
 # Steam "beta" branch on every tag. Secrets (yskills sets them once, from the builder account):
 # STEAM_USERNAME, STEAM_CONFIG_VDF (Steam Guard login saved by steamcmd), STEAM_APP_ID.

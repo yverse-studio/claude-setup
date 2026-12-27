@@ -4,15 +4,26 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ownerRows, sessionFile } from '../global/rule-guard.mjs'
-import { answered, cli, gateStep, gateBrief, namesLook, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
+import { answered, cli, gateStep, gateBrief, ledgerDir, namesLook, otherLedgerNote, pictureOk, parseHeadline, issueGrant, prLedger, readLedger, standing, sumOf, GATE_ROLE, REVIEWER, SEPARATE, SINCE, THRESHOLD } from '../global/gate-rounds.mjs'
 import { sweepGuardLogs } from './guardlog-sweep.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const STAMPS = sweepGuardLogs() // the folder of the session files: roles, models, grants
+
+// No test here reaches the real GitHub, on any system (#1058: on Windows the stub gh was not found, so each run posted on a real PR).
+// Three locks on this process and every child: no real gh on PATH, no login and no route to a server, and a repo owner that cannot exist (GitHub allows no _).
+const WIN = process.platform === 'win32'
+const realGh = (process.env.PATH ?? '').split(delimiter).map((d) => join(d, WIN ? 'gh.exe' : 'gh')).filter((f) => existsSync(f))
+const noGh = mkdtempSync(join(tmpdir(), 'no-gh-'))
+writeFileSync(join(noGh, 'gh'), '#!/bin/sh\necho "a test called gh without a stub" >&2\nexit 97\n', { mode: 0o755 })
+process.env.PATH = [noGh, ...(process.env.PATH ?? '').split(delimiter).filter((d) => !WIN || !existsSync(join(d, 'gh.exe')))].join(delimiter)
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) process.env[k] = 'none' // a set token also beats the keyring
+for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'ALL_PROXY', 'all_proxy']) process.env[k] = 'http://127.0.0.1:9'
+Object.assign(process.env, { GH_CONFIG_DIR: noGh, NO_PROXY: '', no_proxy: '' })
 
 // #785: a Researcher that reaches a merge is told the next step (message_coordinator, a `Programmer · fix` thread at size S); a builder's merge is unchanged.
 test('a Researcher merge is refused with the path: coordinator starts a Programmer fix thread (#785)', () => {
@@ -35,7 +46,7 @@ test('a Researcher merge is refused with the path: coordinator starts a Programm
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 process.env.CLAUDE_SETUP_PROJECT_FILES = mkdtempSync(join(tmpdir(), 'gate-pf-')) // in-process calls too: the container's real OWNER-REGRESSIONS.md must not reach the tests
-const PR = { owner: 'yverse-studio', repo: 'vacation-game', issue_number: 13 }
+const PR = { owner: 'no_such_owner', repo: 'vacation-game', issue_number: 13 }
 
 // One session: a temp ledger dir, a transcript with the session's model, and the real hook as a child process. `say` counts a verdict for a named asset.
 let sessions = 0
@@ -54,6 +65,36 @@ function session(model = 'sonnet-test', role = 'Tester') {
   const rounds = (asset) => readLedger(join(dir, 'gate'), asset).rounds
   return { dir, env, hook, run, say, rounds, transcript, id }
 }
+
+test('without a stub no call reaches the real GitHub: no gh is found, and the real one has no login and no route', () => {
+  const s = session()
+  for (const verb of ['status', 'merge']) { const r = s.run(verb, 'no_such_owner/vacation-game#13'); assert.equal(r.code, 2); assert.match(r.text, /GitHub did not answer in full/) }
+  const found = s.env.PATH.split(delimiter).map((d) => join(d, WIN ? 'gh.exe' : 'gh')).find((x) => existsSync(x))
+  assert.equal(found, WIN ? undefined : join(noGh, 'gh'))
+  for (const gh of realGh) assert.notEqual(spawnSync(gh, ['api', 'rate_limit'], { env: s.env, encoding: 'utf8', timeout: 20000 }).status, 0, `${gh} cannot reach GitHub`)
+})
+
+// #1056: a /mnt/project-files folder appeared on the Windows laptop and moved the ledger; a Windows ledger home never flips, a second ledger is loud.
+test('ledger home: on Windows /mnt/project-files never counts, elsewhere it is the cloud folder when it exists', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gate-home-')), env = { CLAUDE_SETUP_HOME: home }
+  const mine = join(home, '.claude', 'claude-setup', 'gate')
+  assert.equal(ledgerDir(env, 'win32'), mine, 'a folder named /mnt/project-files on Windows must not move the ledger')
+  assert.equal(ledgerDir(env, 'linux'), existsSync('/mnt/project-files') ? '/mnt/project-files/gate' : mine)
+  assert.equal(ledgerDir({ ...env, CLAUDE_SETUP_GATE_DIR: '/x/y' }, 'win32'), '/x/y', 'an explicit folder wins')
+})
+
+test('a second ledger folder with rounds in it is named loudly by status, an empty or absent one is not', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gate-home-')), cloud = mkdtempSync(join(tmpdir(), 'gate-cloud-')), env = { CLAUDE_SETUP_HOME: home }
+  const mine = join(home, '.claude', 'claude-setup', 'gate')
+  mkdirSync(mine, { recursive: true })
+  assert.equal(otherLedgerNote(env, 'win32', cloud), null, 'the other folder is empty')
+  writeFileSync(join(cloud, 'devlog-01.json'), '{}')
+  assert.match(otherLedgerNote(env, 'win32', cloud), /WARNING: a second ledger folder exists, .* holds 1 ledger\(s\) and is NOT read/)
+  assert.equal(otherLedgerNote(env, 'win32', join(cloud, 'missing')), null, 'no such folder')
+  assert.equal(otherLedgerNote({ ...env, CLAUDE_SETUP_GATE_DIR: mine }, 'win32', cloud), null, 'an explicit folder is the one ledger')
+  const text = cli(['status', 'devlog-01'], env).text, note = otherLedgerNote(env)
+  assert.equal(JSON.parse(text).ledgerWarning, note ?? undefined, 'status carries the note of this machine')
+})
 
 test('headline: round, score and importance are read from the gate post', () => {
   assert.deepEqual(parseHeadline('Gate 4.2/5 (L, round 3) [important]'), { round: 3, score: 4.2, text: '4.2', important: true })
@@ -82,7 +123,7 @@ test('nobody skips ahead or starts over: round 2 right away, and round 1 again, 
 
 test('the installed guards and the ledger files cannot be written with Write or Edit', () => {
   const s = session()
-  assert.match(s.hook('Write', { file_path: `${s.dir}/gate/yverse-studio_vacation-game_13.json`, content: '{}' }).stderr, /written only by gate-rounds\.mjs/)
+  assert.match(s.hook('Write', { file_path: `${s.dir}/gate/no_such_owner_vacation-game_13.json`, content: '{}' }).stderr, /written only by gate-rounds\.mjs/)
   assert.match(s.hook('Write', { file_path: '/root/.claude/claude-setup/gate-rounds.mjs', content: 'x' }).stderr, /installed guards are changed only through claude-setup/)
 })
 
@@ -100,7 +141,7 @@ test('a counter that cannot load refuses gate-shaped calls (fail closed), other 
   // The guard now tries to fetch a missing counter; a curl that always fails keeps this test off the network.
   const bin = mkdtempSync(join(tmpdir(), 'nocurl-'))
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 22\n', { mode: 0o755 })
-  const env = { ...s.env, PATH: `${bin}:${process.env.PATH}` }
+  const env = { ...s.env, PATH: `${bin}${delimiter}${process.env.PATH}` }
   const run = (tool, input) => spawnSync(process.execPath, [join(dir, 'rule-guard.mjs'), 'pre'], { input: JSON.stringify({ cwd: s.dir, session_id: s.id, transcript_path: s.transcript, tool_name: tool, tool_input: input }), encoding: 'utf8', env })
   assert.match(run('mcp__github__merge_pull_request', { owner: 'a', repo: 'b', pullNumber: 1 }).stderr, /could not load/)
   assert.match(run('mcp__github__add_issue_comment', { ...PR, body: 'Gate 5/5 (S, round 1)' }).stderr, /could not load/)
@@ -126,7 +167,7 @@ test('only a real verdict line is one: a German headline is, talk about the gate
   const s = session()
   const post = (body, tool = 'mcp__github__add_issue_comment') => s.hook(tool, { ...PR, body })
   for (const talk of ['Fixed what the gate flagged in round 1, thanks', 'Gate fixes from round 7 are in', 'the gate round is next', '> Gate 3/5 (S, round 2)\n\nFixed the two findings above.']) assert.equal(post(talk).status, 0, talk)
-  for (const v of ['Gate 3/5 (L, Runde 1)', 'Gate pass (S, round 1)', 'Gate 4.2/5 (L)']) assert.match(post(v).stderr, /gate-rounds\.mjs post yverse-studio\/vacation-game#13/, v)
+  for (const v of ['Gate 3/5 (L, Runde 1)', 'Gate pass (S, round 1)', 'Gate 4.2/5 (L)']) assert.match(post(v).stderr, /gate-rounds\.mjs post no_such_owner\/vacation-game#13/, v)
   assert.equal(post('Gate 3/5 (L, round 3)', 'mcp__github__add_reply_to_pull_request_comment').status, 2, 'replies too')
   assert.equal(parseHeadline('Gate 3/5 (L, Runde 1)').round, 1)
 })
@@ -284,7 +325,7 @@ test('the doors refuse what cannot be proven', () => {
   assert.match(s.run('post', 'o/r#7').text, /^post: --body-file <f> with the report is missing/)
   const pass = 'Gate 5/5 (S, round 1)'
   assert.match(cli(['merge', 'o/r#7'], s.env, () => { throw new Error('spawnSync gh ENOENT') }).text, /GitHub did not answer in full \(spawnSync gh ENOENT\)/, 'no gh')
-  assert.equal(s.hook('Bash', { command: `gh pr comment 13 -R yverse-studio/vacation-game --body "${pass}"` }).status, 0, 'a comment is never refused; typed by hand it is never a pass')
+  assert.equal(s.hook('Bash', { command: `gh pr comment 13 -R no_such_owner/vacation-game --body "${pass}"` }).status, 0, 'a comment is never refused; typed by hand it is never a pass')
 })
 
 // ---- security review 2026-11-12 (three bypasses), one test each
@@ -322,7 +363,7 @@ test('record: a Critic counts a verdict for a named asset (no PR), a PR asset is
   for (const n of [1, 2, 3]) assert.equal(critic.say('devlog-01', `Gate 3.0/5 (S, round ${n})\n1 frame check`).code, 0)
   assert.equal(critic.rounds('devlog-01').length, 3)
   // every spelling that shares a PR's name belongs to `post`
-  for (const a of ['yverse-studio/vacation-game#13', 'yverse-studio/vacation-game 13', 'yverse-studio/vacation-game#013', 'yverse-studio_vacation-game_13']) assert.match(critic.say(a, 'Gate 3/5 (S)').text, /only a plain named asset/, a)
+  for (const a of ['no_such_owner/vacation-game#13', 'no_such_owner/vacation-game 13', 'no_such_owner/vacation-game#013', 'no_such_owner_vacation-game_13']) assert.match(critic.say(a, 'Gate 3/5 (S)').text, /only a plain named asset/, a)
   assert.match(critic.say('devlog-01', 'no headline here').text, /must start with the verdict headline/)
 })
 
@@ -357,7 +398,7 @@ test('every gate role the hooks know may judge: gate-rounds uses the same list a
 test('finding 1: Write and Edit refuse every spelling of a ledger path (.., ./, //, backslashes), nested files stay free', () => {
   const s = session('sonnet-test')
   const D = join(s.dir, 'gate')
-  for (const f of [`${D}/sub/../yverse-studio_vacation-game_13.json`, `${D}/./x.json`, `${D}//x.json`, `${D}/grants/../x.json`, '/mnt/project-files/gate/x/../ledger.json', '/mnt/project-files/gate/a/b/../../ledger.json', `${D.replaceAll('/', '\\')}\\sub\\..\\x.json`]) {
+  for (const f of [`${D}/sub/../no_such_owner_vacation-game_13.json`, `${D}/./x.json`, `${D}//x.json`, `${D}/grants/../x.json`, '/mnt/project-files/gate/x/../ledger.json', '/mnt/project-files/gate/a/b/../../ledger.json', `${D.replaceAll('/', '\\')}\\sub\\..\\x.json`]) {
     for (const tool of ['Write', 'Edit']) assert.match(s.hook(tool, { file_path: f, content: '{}' }).stderr, /written only by gate-rounds\.mjs/, `${tool} ${f}`)
   }
   for (const f of [`${D}/airport/PLAN.md`, `${D}/airport/../devlog/a.png`, '/mnt/project-files/gate/airport/r1/a.png', '/mnt/project-files/PLAN.json', '/mnt/project-files/gate/../PLAN.json', `${D}-old/x.json`]) {
@@ -385,7 +426,7 @@ test('finding 4 (review): only the installed copy is the counter; HOME cannot mo
 
 test('finding 4: MultiEdit and NotebookEdit cannot write a ledger file either', () => {
   const s = session('sonnet-test')
-  const f = `${s.dir}/gate/yverse-studio_vacation-game_13.json`
+  const f = `${s.dir}/gate/no_such_owner_vacation-game_13.json`
   for (const tool of ['MultiEdit', 'NotebookEdit']) assert.match(s.hook(tool, { file_path: f }).stderr, /written only by gate-rounds\.mjs/, tool)
 })
 

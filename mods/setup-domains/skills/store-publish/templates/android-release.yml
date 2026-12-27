@@ -1,3 +1,4 @@
+# Cost: in a private repo this workflow uses paid Actions minutes; we keep Actions off there, so use it in a public repo only.
 # Copy to .github/workflows/android-release.yml in the app repo, with scripts/build-android.sh and sign-android.sh.
 # Tag v1.2.3 -> signed APK + AAB, APK attached to a GitHub Release, AAB to Google Play (internal track)
 # once the secret PLAY_SERVICE_ACCOUNT_JSON exists. Before that the tag still gives the APK.

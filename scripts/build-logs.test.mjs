@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass } from './build-logs.mjs'
 
 test('logLines keeps the tail and reads [time, text] pairs and plain strings', () => {
@@ -183,4 +185,40 @@ test('FIX_TRIGGER wants a preview deploy command only for a game with D1', async
   for (const cfg of [{ kind: 'game', d1: false }, { kind: 'game' }, { kind: 'site', d1: true }, { kind: 'site', d1: false }, { kind: 'site', d1: true, preview: 'npx wrangler preview' }]) {
     assert.equal(wantedPreviewDeploy(projectConfig('p', cfg)), undefined, JSON.stringify(cfg))
   }
+})
+
+test('limitLine says whether the free build minutes are used up, and never guesses', async () => {
+  const { limitLine } = await import('./build-logs.mjs')
+  const asked = []
+  const line = (result) => limitLine(async (path, method = 'GET') => { asked.push(`${method} ${path}`); return { json: { result } } })
+  const refresh = '2026-12-31T23:59:59.999Z'
+  assert.equal(await line({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: refresh }), `[build-logs] free build minutes: USED UP, they refresh on ${refresh}`)
+  assert.equal(await line({ has_reached_build_minutes_limit: false, build_minutes_refresh_on: refresh }), `[build-logs] free build minutes: not used up, they refresh on ${refresh}`)
+  // a paid plan answers null for both
+  assert.equal(await line({ has_reached_build_minutes_limit: null, build_minutes_refresh_on: null }), '[build-logs] free build minutes: unknown, Cloudflare answered {"has_reached_build_minutes_limit":null,"build_minutes_refresh_on":null}')
+  assert.equal(await line(undefined), '[build-logs] free build minutes: unknown, Cloudflare answered {}')
+  assert.deepEqual([...new Set(asked)], ['GET /builds/account/limits'])
+  const refused = await limitLine(async () => { throw new Error('/builds/account/limits → 403 for 764d0fbf-4683-4d83-8d3c-16b144363ff2, token abc123') })
+  assert.equal(refused, '[build-logs] free build minutes: unknown, Cloudflare answered /builds/account/limits → 403 for ***, token ***')
+})
+
+// The whole script against a pretend Cloudflare: the line comes before the builds, and a refused limits call stops nothing.
+test('a run says the build minutes first and then the builds, also when Cloudflare refuses the limits call', () => {
+  const run = (limits) => {
+    const stub = `globalThis.fetch = async (url) => {
+      const path = String(url).split('/accounts/acc')[1]
+      const answer = (result, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify({ result }) })
+      if (path.startsWith('/workers/workers')) return answer([{ id: 'w1', name: 'yland' }, { id: 'w2', name: 'a-private-worker' }])
+      if (path === '/builds/account/limits') return ${limits}
+      if (path.endsWith('/logs')) return answer({ lines: [['t', 'Initializing build environment...']] })
+      return answer([{ build_uuid: 'b1', status: 'stopped', build_outcome: 'skipped', created_on: '2026-12-27T13:47:40Z', build_trigger_metadata: { branch: 'x', commit_hash: '4ad6519a' } }])
+    }`
+    const env = { ...process.env, NAME: 'yland', CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'acc', BUILD_BRANCH: '', BUILD_ID: '', CANCEL: '', FIX_TRIGGER: '' }
+    return execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`, fileURLToPath(new URL('./build-logs.mjs', import.meta.url))], { cwd: fileURLToPath(new URL('..', import.meta.url)), env, encoding: 'utf8' }).trim().split('\n')
+  }
+  const rest = ['[build-logs] recent: 2026-12-27T13:47:40Z stopped/skipped x 4ad6519', '[build-logs] 0 of 1 builds are older than 10 min and not stopped', '[build-logs] yland: stopped, outcome skipped, branch x, commit 4ad6519, created 2026-12-27T13:47:40Z', 'Initializing build environment...']
+  assert.deepEqual(run("answer({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' })"), ['[build-logs] free build minutes: USED UP, they refresh on 2026-12-31T23:59:59.999Z', ...rest])
+  const [first, ...others] = run('answer(null, 403)')
+  assert.match(first, /^\[build-logs\] free build minutes: unknown, Cloudflare answered .*403/)
+  assert.deepEqual(others, rest)
 })

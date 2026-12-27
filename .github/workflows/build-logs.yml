@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       branch:
-        description: 'Start a Workers Builds build of this branch (a Worker Preview), for a push the webhook missed'
+        description: 'Start a Workers Builds build of this branch (a Worker Preview), for a push the webhook missed; refused unless one trigger builds all previews (yland)'
         required: false
         type: string
 
