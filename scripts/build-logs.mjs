@@ -46,51 +46,14 @@ export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
 }
 
-// The free plan's build minutes are one pot for every Worker of the account. Once it is empty Cloudflare stops each new build as
-// "skipped" and names no reason, neither in the log nor on the PR check (yland, 2026-12-27). A paid plan answers null for both fields.
-export function limitLine(limits) {
-  const reached = limits?.has_reached_build_minutes_limit
-  const state = reached === true ? 'USED UP, Cloudflare skips every new build' : reached === false ? 'not used up' : 'Cloudflare gives no answer'
-  return scrub(`[build-logs] free build minutes: ${state}; they refresh on ${limits?.build_minutes_refresh_on || '?'}`)
-}
-
-// Minutes the builds created since `from` ran. A skipped or still running build counts nothing.
-export function minutesSince(builds, from) {
-  return (builds || []).reduce((sum, b) => {
-    const ran = Date.parse(b.stopped_on) - Date.parse(b.running_on)
-    return Date.parse(b.created_on) >= from && ran > 0 ? sum + ran / 60000 : sum
-  }, 0)
-}
-
-// Who used the pot this month (UTC): every Worker's builds, page by page until a page is older than the month or brings nothing new.
-// A Worker the API refuses is marked, so the sum never looks complete when it is not.
-export const USAGE_PAGES = 20
-export async function minutesUsed(cf, workers, now = new Date()) {
-  const from = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-  const used = []
-  for (const { id, name } of workers) {
-    const seen = new Map()
-    let isRead = true
-    for (let page = 1; page <= USAGE_PAGES; page += 1) {
-      const answer = await cf(`/builds/workers/${id}/builds?per_page=50&page=${page}`).catch(() => null)
-      if (!answer) isRead = false
-      const fresh = (answer?.json?.result || []).filter((b) => !seen.has(b.build_uuid))
-      for (const b of fresh) seen.set(b.build_uuid, b)
-      if (!fresh.length || fresh.some((b) => Date.parse(b.created_on) < from)) break
-    }
-    used.push({ name, minutes: minutesSince([...seen.values()], from), isRead })
-  }
-  return used
-}
-
-// The Actions log is public: a Worker without a projects/<name>.json is counted, never named.
-export function usageLines(used, isRegistered) {
-  const total = (list) => Math.round(list.reduce((sum, u) => sum + u.minutes, 0))
-  const named = used.filter((u) => isRegistered(u.name) && u.minutes > 0).sort((a, b) => b.minutes - a.minutes).map((u) => `${u.name} ${Math.round(u.minutes)}`)
-  const others = total(used.filter((u) => !isRegistered(u.name)))
-  if (others > 0) named.push(`not registered ${others}`)
-  const unread = used.filter((u) => !u.isRead).length
-  return [`[build-logs] minutes this month: ${named.join(', ') || 'none'}`, `[build-logs] minutes this month, all: about ${total(used)}${unread ? `, without ${unread} of ${used.length} Workers the API did not answer for` : ''}`]
+// The free plan has 3,000 build minutes a month for all Workers of the account together. On 2026-12-27 every new build of two projects ended
+// as "skipped" with no reason in its log or on the PR check. An empty pot is the likely cause, and this line proves it or clears it.
+// Cloudflare says only whether the limit is reached and when it refreshes, no number; a paid plan has neither.
+export async function limitLine(cf) {
+  const answer = await cf('/builds/account/limits').then((r) => r.json?.result || {}, (e) => ({ refused: e.message }))
+  const reached = answer.has_reached_build_minutes_limit
+  const state = reached === true ? 'USED UP' : reached === false ? 'not used up' : `unknown, Cloudflare answered ${answer.refused || JSON.stringify(answer)}`
+  return scrub(`[build-logs] free build minutes: ${state}${answer.build_minutes_refresh_on ? `, they refresh on ${answer.build_minutes_refresh_on}` : ''}`)
 }
 
 // Branch names go into an API body, not a shell, but the Actions log is public: plain git ref characters only.
@@ -203,10 +166,7 @@ async function main() {
   const workers = (await cf('/workers/workers?per_page=100')).json?.result || []
   const worker = workers.find((w) => w.name === name)
   if (!worker) throw new Error(`no Worker named ${name} in this account`)
-  // Asked first: with no minutes left every build below is skipped, whatever its branch holds.
-  const limits = await cf('/builds/account/limits').then((r) => r.json?.result, (e) => console.log(`[build-logs] ${redact(e.message)}`))
-  console.log(limitLine(limits))
-  if (limits?.has_reached_build_minutes_limit) for (const line of usageLines(await minutesUsed(cf, workers), (n) => validName(n) && existsSync(`projects/${n}.json`))) console.log(line)
+  console.log(await limitLine(cf)) // before a build is started or listed: with no minutes left the rest is no surprise
   const listBuilds = async () => (await cf(`/builds/workers/${worker.id}/builds?per_page=50`)).json?.result || []
   const branch = process.env.BUILD_BRANCH || ''
   if (branch && !validBranch(branch)) throw new Error(`BUILD_BRANCH "${scrub(branch)}" is not a plain git branch name`)

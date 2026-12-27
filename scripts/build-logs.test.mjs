@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { logLines, latestBuild, recentLines, openBuilds, scrub, validBranch, isProduction, pickTrigger, triggerBuild, commandClass } from './build-logs.mjs'
 
 test('logLines keeps the tail and reads [time, text] pairs and plain strings', () => {
@@ -185,57 +187,38 @@ test('FIX_TRIGGER wants a preview deploy command only for a game with D1', async
   }
 })
 
-test('limitLine says whether the account can still build, and never guesses', async () => {
+test('limitLine says whether the free build minutes are used up, and never guesses', async () => {
   const { limitLine } = await import('./build-logs.mjs')
-  assert.equal(limitLine({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' }), '[build-logs] free build minutes: USED UP, Cloudflare skips every new build; they refresh on 2026-12-31T23:59:59.999Z')
-  assert.equal(limitLine({ has_reached_build_minutes_limit: false, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' }), '[build-logs] free build minutes: not used up; they refresh on 2026-12-31T23:59:59.999Z')
-  // a paid plan answers null for both, a refused call has no answer at all
-  assert.equal(limitLine({ has_reached_build_minutes_limit: null, build_minutes_refresh_on: null }), '[build-logs] free build minutes: Cloudflare gives no answer; they refresh on ?')
-  assert.equal(limitLine(undefined), '[build-logs] free build minutes: Cloudflare gives no answer; they refresh on ?')
+  const asked = []
+  const line = (result) => limitLine(async (path, method = 'GET') => { asked.push(`${method} ${path}`); return { json: { result } } })
+  const refresh = '2026-12-31T23:59:59.999Z'
+  assert.equal(await line({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: refresh }), `[build-logs] free build minutes: USED UP, they refresh on ${refresh}`)
+  assert.equal(await line({ has_reached_build_minutes_limit: false, build_minutes_refresh_on: refresh }), `[build-logs] free build minutes: not used up, they refresh on ${refresh}`)
+  // a paid plan answers null for both
+  assert.equal(await line({ has_reached_build_minutes_limit: null, build_minutes_refresh_on: null }), '[build-logs] free build minutes: unknown, Cloudflare answered {"has_reached_build_minutes_limit":null,"build_minutes_refresh_on":null}')
+  assert.equal(await line(undefined), '[build-logs] free build minutes: unknown, Cloudflare answered {}')
+  assert.deepEqual([...new Set(asked)], ['GET /builds/account/limits'])
+  const refused = await limitLine(async () => { throw new Error('/builds/account/limits → 403 for 764d0fbf-4683-4d83-8d3c-16b144363ff2') })
+  assert.equal(refused, '[build-logs] free build minutes: unknown, Cloudflare answered /builds/account/limits → 403 for ***')
 })
 
-test('minutesSince adds up what ran since the month began, and nothing for a build that never ran', async () => {
-  const { minutesSince } = await import('./build-logs.mjs')
-  const from = Date.parse('2026-12-01T00:00:00Z')
-  const builds = [
-    { created_on: '2026-12-27T13:47:40Z', running_on: null, stopped_on: '2026-12-27T13:47:50Z' }, // skipped
-    { created_on: '2026-12-27T13:36:21Z', running_on: '2026-12-27T13:36:42Z', stopped_on: '2026-12-27T13:39:42Z' },
-    { created_on: '2026-12-01T00:00:05Z', running_on: '2026-12-01T00:00:10Z', stopped_on: '2026-12-01T00:01:40Z' },
-    { created_on: '2026-12-02T00:00:00Z', running_on: '2026-12-02T00:00:10Z', stopped_on: null }, // still runs
-    { created_on: '2026-11-30T23:00:00Z', running_on: '2026-11-30T23:00:10Z', stopped_on: '2026-11-30T23:09:10Z' }, // the month before
-  ]
-  assert.equal(minutesSince(builds, from), 4.5)
-  assert.equal(minutesSince(undefined, from), 0)
-})
-
-test('usageLines names registered projects only, the most minutes first, and says what it could not read', async () => {
-  const { usageLines } = await import('./build-logs.mjs')
-  const isRegistered = (name) => ['yland', 'game', 'idle'].includes(name)
-  const used = [{ name: 'yland', minutes: 90.4 }, { name: 'private-thing', minutes: 20 }, { name: 'game', minutes: 2000 }, { name: 'other-thing', minutes: 1 }, { name: 'idle', minutes: 0 }].map((u) => ({ ...u, isRead: true }))
-  assert.deepEqual(usageLines(used, isRegistered), [
-    '[build-logs] minutes this month: game 2000, yland 90, not registered 21',
-    '[build-logs] minutes this month, all: about 2111',
-  ])
-  assert.equal(usageLines([...used, { name: 'broken', minutes: 0, isRead: false }], isRegistered)[1], '[build-logs] minutes this month, all: about 2111, without 1 of 6 Workers the API did not answer for')
-  assert.deepEqual(usageLines([], isRegistered), ['[build-logs] minutes this month: none', '[build-logs] minutes this month, all: about 0'])
-})
-
-test('minutesUsed reads every Worker back to the start of the month, reads only, and marks one it cannot read', async () => {
-  const { minutesUsed } = await import('./build-logs.mjs')
-  const build = (id, day, minutes) => ({ build_uuid: id, created_on: `${day}T10:00:00Z`, running_on: `${day}T10:00:00Z`, stopped_on: `${day}T10:0${minutes}:00Z` })
-  const pages = {
-    game: [[build('a', '2026-12-20', 5), build('b', '2026-12-10', 4)], [build('c', '2026-12-02', 3), build('d', '2026-11-30', 9)], [build('e', '2026-11-29', 9)]],
-    same: [[build('x', '2026-12-05', 2)], [build('x', '2026-12-05', 2)]], // an API that ignores the page
+// The whole script against a pretend Cloudflare: the line comes before the builds, and a refused limits call stops nothing.
+test('a run says the build minutes first and then the builds, also when Cloudflare refuses the limits call', () => {
+  const run = (limits) => {
+    const stub = `globalThis.fetch = async (url) => {
+      const path = String(url).split('/accounts/acc')[1]
+      const answer = (result, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify({ result }) })
+      if (path.startsWith('/workers/workers')) return answer([{ id: 'w1', name: 'yland' }, { id: 'w2', name: 'a-private-worker' }])
+      if (path === '/builds/account/limits') return ${limits}
+      if (path.endsWith('/logs')) return answer({ lines: [['t', 'Initializing build environment...']] })
+      return answer([{ build_uuid: 'b1', status: 'stopped', build_outcome: 'skipped', created_on: '2026-12-27T13:47:40Z', build_trigger_metadata: { branch: 'x', commit_hash: '4ad6519a' } }])
+    }`
+    const env = { ...process.env, NAME: 'yland', CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'acc', BUILD_BRANCH: '', BUILD_ID: '', CANCEL: '', FIX_TRIGGER: '' }
+    return execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`, fileURLToPath(new URL('./build-logs.mjs', import.meta.url))], { cwd: fileURLToPath(new URL('..', import.meta.url)), env, encoding: 'utf8' }).trim().split('\n')
   }
-  const calls = []
-  const cf = async (path, method = 'GET') => {
-    calls.push(`${method} ${path}`)
-    const [, id, page] = path.match(/^\/builds\/workers\/(\w+)\/builds\?per_page=50&page=(\d+)$/)
-    if (id === 'bare') throw new Error('429')
-    return { json: { result: pages[id][page - 1] || [] } }
-  }
-  const workers = ['game', 'same', 'bare'].map((id) => ({ id, name: `w-${id}` }))
-  assert.deepEqual(await minutesUsed(cf, workers, new Date('2026-12-27T14:00:00Z')), [{ name: 'w-game', minutes: 12, isRead: true }, { name: 'w-same', minutes: 2, isRead: true }, { name: 'w-bare', minutes: 0, isRead: false }])
-  assert.ok(calls.every((c) => c.startsWith('GET ')))
-  assert.ok(!calls.some((c) => c.includes('/game/builds?per_page=50&page=3')), 'a page older than the month ends the reading')
+  const rest = ['[build-logs] recent: 2026-12-27T13:47:40Z stopped/skipped x 4ad6519', '[build-logs] 0 of 1 builds are older than 10 min and not stopped', '[build-logs] yland: stopped, outcome skipped, branch x, commit 4ad6519, created 2026-12-27T13:47:40Z', 'Initializing build environment...']
+  assert.deepEqual(run("answer({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' })"), ['[build-logs] free build minutes: USED UP, they refresh on 2026-12-31T23:59:59.999Z', ...rest])
+  const [first, ...others] = run('answer(null, 403)')
+  assert.match(first, /^\[build-logs\] free build minutes: unknown, Cloudflare answered .*403/)
+  assert.deepEqual(others, rest)
 })
