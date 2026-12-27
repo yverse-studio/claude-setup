@@ -1,0 +1,36 @@
+name: build-minutes
+
+# Every 6 hours: how many of the 3,000 free Workers Builds minutes has this month used, per project?
+# From half on it keeps one `build-minutes: ...` issue open here; the new month closes it
+# (scripts/build-minutes.mjs). Read-only on Cloudflare; writes only this repo's issues.
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: build-minutes
+
+jobs:
+  count:
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node --test scripts/build-minutes.test.mjs
+      - run: node scripts/build-minutes.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}

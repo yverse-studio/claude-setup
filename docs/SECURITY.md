@@ -10,7 +10,7 @@ One person, yskills, and the Claude threads that work for him. There is no serve
 
 - every cloud thread of every project (`cloud/setup.sh` when the environment is built, the plugins in `mods/` and `global/` refreshed from `main` at each start);
 - the laptop (`install.mjs`, `scripts/`);
-- GitHub Actions (`.github/workflows/`), where some workflows hold the org keys (new-project, delete-project, build-logs, deploy-watch and the branch clean-up).
+- GitHub Actions (`.github/workflows/`), where some workflows hold the org keys (new-project, delete-project, build-logs, build-minutes, deploy-watch and the branch clean-up).
 
 ## What would hurt most
 

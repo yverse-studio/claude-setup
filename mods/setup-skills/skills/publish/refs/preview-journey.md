@@ -37,8 +37,12 @@ and sat behind the owner's passkey, so nobody clicked the real app.
 - **Builds run one at a time** on Workers Builds: every `claude/*` push queues in front of `main`'s
   deploy. Push once per finished round, at most three branches building at once; a stuck build is
   cancelled with `build-logs` (`cancel`). A branch push the webhook missed (no build in the list for
-  that branch, no check run on the PR) is started with `build-logs` (`branch`, never the production branch; the tip is built); it waits up to
-  4 minutes and prints the log tail with the preview URL. `deploy-watch.yml` catches what still slips. [advisory]
+  that branch, no check run on the PR) is started with `build-logs` (`branch`, never the production branch; the tip is built) only where one
+  trigger builds all previews (yland); it waits up to 4 minutes and prints the log tail with the preview URL. The input is refused for vacation-game,
+  anime-filter and tellmey, where each branch has its own Preview: there the next due push builds, and with none due the coordinator decides.
+  `deploy-watch.yml` catches what still slips. [advisory]
+- **Build minutes** (3,000 free a month, all projects together): `build-minutes.yml` adds them up every 6 hours and opens a `build-minutes: ...`
+  issue in claude-setup from half on; run it by hand to read the minutes per project. How to save them: `operator/roles/programmer.md`, Batch pushes. [advisory]
 - **Changing `build` in `projects/<name>.json`** (anime-filter, 2026-12-01): rerun `new-project` (token_free) so the
   production, preview and main settings follow. A branch pushed *before* the change keeps its own trigger with the old command
   (Cloudflare copies the command into a trigger per branch; new branches get the current one). For each such branch
