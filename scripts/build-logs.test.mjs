@@ -184,3 +184,58 @@ test('FIX_TRIGGER wants a preview deploy command only for a game with D1', async
     assert.equal(wantedPreviewDeploy(projectConfig('p', cfg)), undefined, JSON.stringify(cfg))
   }
 })
+
+test('limitLine says whether the account can still build, and never guesses', async () => {
+  const { limitLine } = await import('./build-logs.mjs')
+  assert.equal(limitLine({ has_reached_build_minutes_limit: true, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' }), '[build-logs] free build minutes: USED UP, Cloudflare skips every new build; they refresh on 2026-12-31T23:59:59.999Z')
+  assert.equal(limitLine({ has_reached_build_minutes_limit: false, build_minutes_refresh_on: '2026-12-31T23:59:59.999Z' }), '[build-logs] free build minutes: not used up; they refresh on 2026-12-31T23:59:59.999Z')
+  // a paid plan answers null for both, a refused call has no answer at all
+  assert.equal(limitLine({ has_reached_build_minutes_limit: null, build_minutes_refresh_on: null }), '[build-logs] free build minutes: Cloudflare gives no answer; they refresh on ?')
+  assert.equal(limitLine(undefined), '[build-logs] free build minutes: Cloudflare gives no answer; they refresh on ?')
+})
+
+test('minutesSince adds up what ran since the month began, and nothing for a build that never ran', async () => {
+  const { minutesSince } = await import('./build-logs.mjs')
+  const from = Date.parse('2026-12-01T00:00:00Z')
+  const builds = [
+    { created_on: '2026-12-27T13:47:40Z', running_on: null, stopped_on: '2026-12-27T13:47:50Z' }, // skipped
+    { created_on: '2026-12-27T13:36:21Z', running_on: '2026-12-27T13:36:42Z', stopped_on: '2026-12-27T13:39:42Z' },
+    { created_on: '2026-12-01T00:00:05Z', running_on: '2026-12-01T00:00:10Z', stopped_on: '2026-12-01T00:01:40Z' },
+    { created_on: '2026-12-02T00:00:00Z', running_on: '2026-12-02T00:00:10Z', stopped_on: null }, // still runs
+    { created_on: '2026-11-30T23:00:00Z', running_on: '2026-11-30T23:00:10Z', stopped_on: '2026-11-30T23:09:10Z' }, // the month before
+  ]
+  assert.equal(minutesSince(builds, from), 4.5)
+  assert.equal(minutesSince(undefined, from), 0)
+})
+
+test('usageLines names registered projects only, the most minutes first, and says what it could not read', async () => {
+  const { usageLines } = await import('./build-logs.mjs')
+  const isRegistered = (name) => ['yland', 'game', 'idle'].includes(name)
+  const used = [{ name: 'yland', minutes: 90.4 }, { name: 'private-thing', minutes: 20 }, { name: 'game', minutes: 2000 }, { name: 'other-thing', minutes: 1 }, { name: 'idle', minutes: 0 }].map((u) => ({ ...u, isRead: true }))
+  assert.deepEqual(usageLines(used, isRegistered), [
+    '[build-logs] minutes this month: game 2000, yland 90, not registered 21',
+    '[build-logs] minutes this month, all: about 2111',
+  ])
+  assert.equal(usageLines([...used, { name: 'broken', minutes: 0, isRead: false }], isRegistered)[1], '[build-logs] minutes this month, all: about 2111, without 1 of 6 Workers the API did not answer for')
+  assert.deepEqual(usageLines([], isRegistered), ['[build-logs] minutes this month: none', '[build-logs] minutes this month, all: about 0'])
+})
+
+test('minutesUsed reads every Worker back to the start of the month, reads only, and marks one it cannot read', async () => {
+  const { minutesUsed } = await import('./build-logs.mjs')
+  const build = (id, day, minutes) => ({ build_uuid: id, created_on: `${day}T10:00:00Z`, running_on: `${day}T10:00:00Z`, stopped_on: `${day}T10:0${minutes}:00Z` })
+  const pages = {
+    game: [[build('a', '2026-12-20', 5), build('b', '2026-12-10', 4)], [build('c', '2026-12-02', 3), build('d', '2026-11-30', 9)], [build('e', '2026-11-29', 9)]],
+    same: [[build('x', '2026-12-05', 2)], [build('x', '2026-12-05', 2)]], // an API that ignores the page
+  }
+  const calls = []
+  const cf = async (path, method = 'GET') => {
+    calls.push(`${method} ${path}`)
+    const [, id, page] = path.match(/^\/builds\/workers\/(\w+)\/builds\?per_page=50&page=(\d+)$/)
+    if (id === 'bare') throw new Error('429')
+    return { json: { result: pages[id][page - 1] || [] } }
+  }
+  const workers = ['game', 'same', 'bare'].map((id) => ({ id, name: `w-${id}` }))
+  assert.deepEqual(await minutesUsed(cf, workers, new Date('2026-12-27T14:00:00Z')), [{ name: 'w-game', minutes: 12, isRead: true }, { name: 'w-same', minutes: 2, isRead: true }, { name: 'w-bare', minutes: 0, isRead: false }])
+  assert.ok(calls.every((c) => c.startsWith('GET ')))
+  assert.ok(!calls.some((c) => c.includes('/game/builds?per_page=50&page=3')), 'a page older than the month ends the reading')
+})
