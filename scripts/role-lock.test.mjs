@@ -779,3 +779,41 @@ test('#712 gate round 3: three wrong-form gaps plus a wrong model at the start: 
   for (const key of ['Sheet', 'Tester', 'Level']) assert.match(out.stderr, new RegExp(`${key} is there but not in the asked form`))
   assert.match(out.stderr, /restart it on that model/)
 })
+
+// 2026-12-27 (thread "Tell Me Y Umzug prüfen"): a cloud thread has no transcript file and its prompt hook fired once, on the last queued wake, never on the spawn.
+// No start mark, no stamp, no role card; a re-sent brief lifted nothing because no lock existed. A coordinator relay that opens the prompt now stamps such a thread once.
+test('a cloud thread whose spawn the hook never saw takes its role from the coordinator relay that carries the brief', () => {
+  const brief = `Role: Reviewer · Kit: setup · Size: S\n${BLOCKS}`
+  const bare = `<relay from="coordinator" session="session_x" current-time="2026-12-27T06:35:54Z">\n  <note>\n${brief}\n  </note>\n</relay>`
+  const status = '<wake reason="thread-computer-status"><project id="c"><thread ts="t"></thread></project><system-note>status=not_linked</system-note></wake>'
+  const stampOf = (id) => { try { return readFileSync(join(tmpdir(), `claude-setup-role-${id}`), 'utf8') } catch { return null } }
+  const fresh = () => `rolelock${process.pid}x${++n}`
+  const a = fresh()
+  guard('prompt', a, { prompt: status })
+  assert.equal(stampOf(a), null, 'the last wake alone names no role')
+  const out = guard('prompt', a, { prompt: bare })
+  assert.equal(stampOf(a), 'Reviewer', 'the relay stamps the thread')
+  assert.match(out.stdout, /you are the Reviewer/)
+  assert.doesNotMatch(out.stdout, /Brief check/)
+  const b = fresh()
+  guard('prompt', b, { prompt: relay('coordinator', brief) })
+  assert.equal(stampOf(b), 'Reviewer', 'the harness lead-in form counts too')
+  // a thread that built something never changes role, and a stamp is never replaced
+  const c = fresh()
+  guard('pre', c, { tool_name: 'Write', tool_input: { file_path: join(tmpdir(), 'rl-work.txt'), content: 'x' } })
+  guard('prompt', c, { prompt: bare })
+  assert.equal(stampOf(c), null, 'a thread that wrote a file is no new reviewer')
+  const d = fresh()
+  guard('prompt', d, { prompt: spawn(`Role: Programmer · Kit: setup · Size: S\n${BLOCKS}`) })
+  guard('prompt', d, { prompt: bare })
+  assert.equal(stampOf(d), 'Programmer', 'a stamp is kept')
+  // a brief quoted inside a wake message, and a brief with no Role, set nothing
+  const e = fresh()
+  guard('prompt', e, { prompt: `<wake reason="mention"><message from="agent" trust="relay">${bare}</message></wake>` })
+  assert.equal(stampOf(e), null, 'a quoted relay sets no role')
+  const f = fresh()
+  const bad = guard('prompt', f, { prompt: bare.replace(/Role: Reviewer[^\n]*/, 'Kit: setup · Size: S') })
+  assert.match(bad.stdout, /Brief check/)
+  assert.equal(stampOf(f), null, 'a rejected brief gets no stamp')
+  assert.equal(tool(f, 'Bash', { command: 'ls' }).status, 2, 'and the lock holds')
+})

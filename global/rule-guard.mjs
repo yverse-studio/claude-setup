@@ -1781,6 +1781,24 @@ async function stampFromTranscript(session, transcript, cwd) {
   const role = roleOf(withoutOlderStamps(sources.map(stripTags)).join('\n'), read(join(setupRoot(cwd), 'docs', 'TEAMS.md')))
   if (role) writeFileSync(stamp, role.name)
 }
+// Cloud, no transcript (#960): the hook may see only the last wake, not the spawn (2026-12-27). A relay opening the prompt stamps a thread with no stamp, mark, lock or work (#475).
+const workMark = (session) => join(tmpdir(), `claude-setup-worked-${String(session).replace(/\W/g, '')}`)
+export function markWork(tool, input, session) {
+  if (session && (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) || /^(Bash|PowerShell)$/.test(tool) && /\bgit\s+(commit|push)\b|\bgh\s+pr\s+(create|merge)\b/.test(String(input?.command ?? '')) || /^mcp__github__(create_pull_request|merge_pull_request|push_files|create_or_update_file)$/.test(tool))) writeFileSync(workMark(session), '')
+}
+async function relayStart(session, prompt, cwd, model) {
+  const stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
+  if (!session || !(COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) || [stamp, startMark(session), lockFile(session), workMark(session)].some(existsSync)) return ''
+  const text = unfix(stripTags(prompt)), check = await briefCheck(text, cwd, model, true)
+  updateLock(session, check)
+  if (existsSync(lockFile(session))) return check
+  const root = setupRoot(cwd), role = roleOf(text, read(join(root, 'docs', 'TEAMS.md')))
+  if (!role) return ''
+  writeFileSync(stamp, role.name)
+  writeFileSync(startMark(session), '')
+  const book = role.path ? read(join(root, role.path)) : ''
+  return roleCard(role, book, wanted(root, book, text))
+}
 // #608: a prompt hook cancelled at its 5 s limit leaves the spawn only in the transcript: until the start mark exists, a thread with no lock
 // and no finished matched call gets its brief check and role card at its first matched call.
 export const PRE_MATCHER = 'Bash|PowerShell|Write|Edit|Artifact|WebFetch|mcp__github__.*|mcp__hearthbot__post_message|mcp__hearthbot__message_thread|mcp__hearthbot__message_coordinator|mcp__remote-devices__create_artifact|mcp__Blender__.*|mcp__.*Claude_Browser__.*|mcp__.*(navigate|browser_batch|tabs_create.*|preview_start)|propose_skills|mcp__.*propose_skills' // = install.mjs RULE_PRE, hooks.json (test)
@@ -2095,7 +2113,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (!midWork && !(transcriptPath && existsSync(transcriptPath))) relayNote = await lap('relayStart', () => relayStart(session, prompt, cwd, model))
+          if (!relayNote && !(spawned || (lookup && brief !== prompt)) && existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
@@ -2129,6 +2148,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
+        if (doSafety) markWork(tool, input, session)
         const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
         if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd)) // safety half only: it sets the brief lock first, so a rejected brief gets no role stamp (#876 gate round 2); a first reply before the stamp exists misses the receipt check: #894
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
