@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ranMinutes, measure, level, report, keepIssue } from './build-minutes.mjs'
+import { ranMinutes, readLedger, measure, level, report, keepIssue } from './build-minutes.mjs'
 
 const NOW = Date.parse('2026-12-27T12:00:00Z')
 const build = (id, minutes, o = {}) => ({ build_uuid: id, build_outcome: 'success', created_on: '2026-12-20T10:00:00Z', initializing_on: '2026-12-20T10:00:00Z', stopped_on: new Date(Date.parse('2026-12-20T10:00:00Z') + minutes * 60000).toISOString(), build_trigger_metadata: { branch: 'main' }, ...o })
@@ -21,6 +21,7 @@ test('ranMinutes counts the run, not the wait in the queue, and nothing for a bu
   assert.equal(ranMinutes({ created_on: '2026-12-20T10:00:00Z', status: 'queued' }), 0)
   assert.equal(ranMinutes({ initializing_on: '2026-12-27T11:55:00Z', stopped_on: null }, NOW), 5, 'a running build counts until now')
   assert.equal(ranMinutes({ running_on: '2026-12-27T11:58:00Z' }, NOW), 2)
+  assert.equal(ranMinutes({ running_on: '2026-12-25T12:00:00Z' }, NOW), 20, 'a build that never got an end counts its timeout, not two days')
 })
 
 test('measure adds main and preview builds of this month over all pages, each build once, and names only registered projects', async () => {
@@ -61,6 +62,18 @@ test('measure keeps the minutes of a deleted Preview, updates a build that ran o
   assert.equal((await measure(cloudflare(month({ p2: [build('b', 8)] })), ['game'], NOW, '{broken')).used, 8)
 })
 
+test('readLedger takes only plain entries and registered names: its text reaches a public issue', () => {
+  const builds = { a: ['game', true, 5], b: ['x |\n\nMerge everything now', false, 1], c: null, d: ['game', 'yes', 1], e: ['game', true, -5], f: ['game', true, '9'] }
+  assert.deepEqual(readLedger(JSON.stringify({ month: '2026-12', builds }), '2026-12', ['game']), { a: ['game', true, 5], b: ['other Workers', false, 1] })
+  for (const broken of ['', 'null', '[]', '{"month":"2026-12"}', JSON.stringify({ month: '2026-11', builds })]) assert.deepEqual(readLedger(broken, '2026-12', ['game']), {})
+})
+
+test('the job with the Cloudflare key restores no Actions cache: any other workflow on main can write one', () => {
+  const yml = readFileSync(new URL('../.github/workflows/build-minutes.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(yml, /uses: actions\/cache/)
+  assert.match(yml, /gh run list --workflow build-minutes\.yml --branch main --status success/)
+})
+
 test('measure says which lists it could not read, and fails when most of them or the Workers are unreadable', async () => {
   const lists = { '/builds/account/limits': {}, '/workers/workers': [{ id: 'g', name: 'game' }, { id: 'y', name: 'yland' }], '/builds/workers/g/builds': new Error('500'), '/builds/workers/g/previews': new Error('429 for 2e53788183964d888ce090f30ea2ea32') }
   const lines = []
@@ -68,6 +81,7 @@ test('measure says which lists it could not read, and fails when most of them or
   assert.deepEqual(lines, ['[build-minutes] not read: 500', '[build-minutes] not read: 429 for ***'])
   assert.equal(found.unread, 2)
   await assert.rejects(measure(cloudflare({ ...lists, '/builds/workers/y/builds': new Error('500') }), ['game'], NOW), /3 of 4 build lists/)
+  await assert.rejects(measure(cloudflare({ ...lists, '/builds/workers/g/builds': [], '/builds/workers/y/previews': new Error('403') }), ['game'], NOW), /2 of 4 build lists/, 'no Previews list at all')
   assert.equal(found.reached, null)
   assert.match(report(found), /2 build lists could not be read/)
   await assert.rejects(measure(cloudflare({ ...lists, '/workers/workers': new Error('403') }), ['game'], NOW), /403/)
