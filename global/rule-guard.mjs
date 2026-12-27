@@ -338,14 +338,19 @@ export function roleAgain(session, cwd) {
   return role ? roleCard(role, role.path ? read(join(root, role.path)) : '') : ''
 }
 
-export async function roleContext(prompt, cwd, session) {
+// cloud: '' with a transcript, else 'start' (the prompt opens as a start) or 'other' (it may quote a brief: a report, a wake).
+export async function roleContext(prompt, cwd, session, cloud = '') {
   const once = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)
   // Only a session's brief: a project wake that is not the spawn one quotes other threads' briefs.
   if (!session || existsSync(once) || (/<(wake|relay|coordinator-relay)\b/.test(prompt) && !/<(wake|relay)\b[^>]*reason="spawn"/.test(prompt))) return ''
   const root = setupRoot(cwd)
   const role = roleOf(prompt, read(join(root, 'docs', 'TEAMS.md')))
-  if (!role) return ''
+  if (!role || (cloud === 'other' && /^\s*[<[]|<(wake|relay|coordinator-relay)\b/.test(prompt))) return ''
+  if (cloud && GATE_ROLES.test(role.name) && await pastOf(session, true)) return noGate(role)
   writeFileSync(once, existsSync(lockFile(session)) ? '' : role.name) // a rejected brief gets its card once but an empty stamp (it could name a gate role); a coordinator re-brief stamps it (relayRebrief)
+  return cardOf(role, prompt, root)
+}
+async function cardOf(role, prompt, root) {
   const topic = role.name === 'Reviewer' ? await topicPlaybook(prompt, root) : null
   if (topic) return roleCard({ ...role, path: `${'.claude/skills/operator/checklists.md'} (${topic.name}) and gate.md, Scored gates` }, topic.text)
   const playbook = role.path ? read(join(root, role.path)) : ''
@@ -1781,31 +1786,72 @@ async function stampFromTranscript(session, transcript, cwd) {
   const role = roleOf(withoutOlderStamps(sources.map(stripTags)).join('\n'), read(join(setupRoot(cwd), 'docs', 'TEAMS.md')))
   if (role) writeFileSync(stamp, role.name)
 }
-// Cloud, no transcript (#960): the hook may see only the last wake, not the spawn (2026-12-27). A relay opening the prompt stamps a thread with no stamp, mark, lock or work (#475).
+// #1069: a cloud thread has no transcript (#960) and its prompt hook may see only the last wake, never the spawn. There the coordinator relay that opens a prompt names
+// the role (relayStart), and a gate role, which may pass and merge, goes only to a thread that has only read so far (#475). Every call that is not plain reading leaves
+// a mark in the temp dir and a row in the project folder's guard-log, which outlives the container.
 const workMark = (session) => join(tmpdir(), `claude-setup-worked-${String(session).replace(/\W/g, '')}`)
-// Allow-list: only plain reading leaves no mark; every other call is work (a git -C commit, sed -i, a redirect, python, any tool of another server).
-const READ_ONLY = /^\s*(?:(?:ls|cat|head|tail|grep|rg|wc|pwd|cd|sleep|which|stat|file|diff|date|test|echo|printf)(?:\s[^|&;<>$`\n]*)?|git(?:\s+-C\s+\S+)?\s+(?:status|log|diff|show|branch|fetch|ls-files|rev-parse|remote)(?:\s[^|&;<>$`\n]*)?)\s*$/
-const QUIET = /^(WebFetch|Read|Glob|Grep|Artifact|mcp__hearthbot__(post_message|update_progress_checklist|message_coordinator|message_thread|no_reply_needed|react|edit_message))$|^mcp__.*(navigate|snapshot|screenshot)/
-export function markWork(tool, input, session) {
-  if (!session || QUIET.test(tool)) return
-  if (/^(Bash|PowerShell)$/.test(tool) && String(input?.command ?? '').split(/&&|\|\||;|\||\n/).every((c) => !c.trim() || (READ_ONLY.test(c) && !/>/.test(c)))) return
-  writeFileSync(workMark(session), '')
+const TALKS = /^(?:WebFetch|WebSearch|Skill|mcp__hearthbot__(?:react|unreact|edit_message|read_project_chat)|mcp__memory__memory_(?:list|read))$/ // beside LOCK_FREE
+const NO_PROMPTS = /^(?:Bash|PowerShell|Write|\w*Edit|Agent|Task|mcp__(?:github|hearthbot)__.*)$/ // cannot put a raw prompt into a session, so a relay in their input is only text
+// Every command on a short list, written plainly: no command inside a command, no heredoc or $'' quote, no path, wrapper or NAME= in front, no redirect into a file.
+export async function plainRead(command) {
+  if (/`|<<|\$['"(]|[<>]\(/.test(command)) return false
+  let shell
+  try { shell = (await loadCounter()).parseShell(command) } catch { return false }
+  return !shell.bad && shell.cmds.length > 0 && shell.cmds.every(({ argv: [c, ...a], redirs }) => {
+    if (redirs.some((r) => r !== '/dev/null')) return false
+    if (c === 'git') return /^(?:status|log|diff|show|rev-parse|ls-files|blame)$/.test(a[a[0] === '-C' ? 2 : 0]) && !a.some((x) => /^--(?:ou|ext|te)/.test(x)) // --output, --ext-diff, --textconv, also cut short
+    if (c === 'gh') return a[0] === 'api' && a.every((x) => !x.startsWith('-') || /^(?:-q|--jq(?:=.*)?|--paginate)$/.test(x))
+    if (c === 'sed') return a[0] === '-n' && /^\d+(?:,(?:\d+|\$))?p$/.test(a[1]) && !a.slice(2).some((x) => x.startsWith('-'))
+    return /^(?:ls|cat|head|tail|grep|wc|pwd|cd|stat|echo|printf|sleep|cut|tr|jq|which)$/.test(c)
+  })
+}
+export async function markWork(tool, input, session) {
+  if (!session || LOCK_FREE.test(tool) || TALKS.test(tool)) return
+  // M53: a thread can send itself a prompt (send_later, a cron) and no transcript shows who wrote it, so one that holds a start or a relay ends its trust in both.
+  const forged = !NO_PROMPTS.test(tool) && /<(?:wake|relay|coordinator-relay)\b|coordinator session/i.test(JSON.stringify(input ?? ''))
+  if ((!forged && existsSync(workMark(session))) || (tool === 'Bash' && await plainRead(String(input?.command ?? '')))) return
+  writeFileSync(workMark(session), forged ? 'forged' : '')
+  const { logDecision } = await import(new URL('./card-render.mjs', import.meta.url))
+  logDecision({ at: new Date().toISOString(), session: String(session), id: 'work', kind: 'mark', outcome: forged ? 'forged' : 'first' })
+}
+// '' (only read so far), 'worked' or 'forged'. An unknown history is 'worked': calls of a container this one does not know, or (not at a start) no project folder.
+async function pastOf(session, start = false) {
+  const id = String(session).replace(/\W/g, ''), mark = workMark(session), dir = (await import(new URL('./card-render.mjs', import.meta.url))).projectFolder()
+  const log = dir && join(dir, 'guard-log'), rows = log && existsSync(log) ? readdirSync(log).filter((f) => f.endsWith(`-${id.slice(0, 40)}.jsonl`)).map((f) => read(join(log, f))).join('\n') : ''
+  if (read(mark) === 'forged' || rows.includes('"outcome":"forged"')) return 'forged'
+  const calls = rows.split('"id":"transcript"').length - 1 // one row per container that made a call
+  return existsSync(mark) || rows.includes('"id":"work"') || (dir ? calls !== (read(join(tmpdir(), `claude-setup-tdiag-${id}`)) ? 1 : 0) : !start) ? 'worked' : ''
+}
+const noGate = (role) => `rule-guard: this thread takes no gate role (${role.name}): it already worked, or what it did before is unknown, and nobody reviews their own work (#475). Tell the coordinator (message_coordinator): a fresh thread judges, or a fresh reviewer subagent does (gate.md).`
+// Without a transcript a prompt is a start only when it opens as one (live 2026-12-27: a reviewer's report that quoted a spawn tag locked the thread for good).
+export function opensSpawn(prompt) {
+  let p = String(prompt)
+  for (let prev = ''; prev !== p;) { prev = p; p = p.replace(/^\s*<(session-context|system-note|system-reminder)\b[^>]*>(?!\s*(?:A message from this project|<(?:wake|relay)\b))[\s\S]*?<\/\1[^>]*>/, '') }
+  p = p.replace(/^\s*(?:<(?:system-reminder|project_claude_message)\b[^>]*>\s*)*/, '')
+  if (!/^(?:<(?:wake|relay|coordinator-relay)\b|A message from this project[’']s coordinator session)/.test(p)) return false
+  return /reason=\\?"spawn/.test(p.replace(/<session-context\b[\s\S]*?<\/session-context[^>]*>/g, '').match(/<(?:wake|relay)\b[^>]*>/)?.[0] ?? '')
 }
 async function relayStart(session, prompt, cwd, model) {
-  const id = String(session).replace(/\W/g, ''), stamp = join(tmpdir(), `claude-setup-role-${id}`), lockMark = join(tmpdir(), `claude-setup-relaylock-${id}`)
-  if (!session || !(COORDINATOR_RELAY.test(prompt) || BARE_RELAY.test(prompt)) || [stamp, startMark(session), workMark(session)].some(existsSync) || (existsSync(lockFile(session)) && !existsSync(lockMark))) return ''
-  // Quoted material never names the role: cited blocks go with their content, and so does every `>` line.
-  const text = unfix(stripTags(prompt.replace(/<cited\b[\s\S]*?<\/cited>/g, '\n'))).replace(/^[ \t]*>.*$/gm, '')
-  if (!/^[ \t-]*Role:/im.test(text)) return '' // an ordinary message locks nothing
-  updateLock(session, await briefCheck(text, cwd, model, true))
-  if (existsSync(lockFile(session))) { writeFileSync(lockMark, ''); return read(lockFile(session)) }
-  rmSync(lockMark, { force: true })
-  const root = setupRoot(cwd), role = roleOf(text, read(join(root, 'docs', 'TEAMS.md')))
-  if (!role) return ''
+  const opening = prompt.match(COORDINATOR_RELAY) ?? prompt.match(BARE_RELAY) ?? prompt.match(/^\s*<coordinator-relay>\s*<relay\b[^>]*\bfrom="coordinator"/)
+  if (!session || !opening) return ''
+  // The coordinator's own words: the first relay up to its first end tag, without its cited blocks (up to the last end tag: a cited text can hold one), then the note.
+  const [body, closed] = prompt.slice(opening[0].length).split('</relay>', 2), own = body.replace(/<cited\b[\s\S]*<\/cited>/, '')
+  if (closed === undefined || /<cited\b/.test(own)) return ''
+  const text = unfix(stripTags(own.match(/<note>([\s\S]*?)<\/note>/)?.[1] ?? '')).replace(/^[ \t]*>.*$/gm, '')
+  // The brief opens the note and names one role; in any other message a Role line is a quote, and that message changes nothing.
+  const lines = normStamp(text.replace(/[*_`]/g, '')).split('\n').filter((l) => l.trim())
+  if (!/^\s*Role:/i.test(lines[/^\s*Template:/i.test(lines[0] ?? '') ? 1 : 0] ?? '') || lines.filter((l) => /^[\s-]*Role:/i.test(l)).length > 1) return ''
+  const past = await pastOf(session), check = await briefCheck(text, cwd, model, true), wasLocked = existsSync(lockFile(session))
+  if (past === 'forged') return ''
+  if (BAD_BRIEF.test(check)) { if (wasLocked || !past) updateLock(session, check); return check } // a thread at work is told, never locked
+  updateLock(session, '')
+  if (wasLocked) await countRelay(session)
+  const lifted = wasLocked ? 'correction accepted, lock lifted\n' : '', stamp = join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`), root = setupRoot(cwd)
+  const role = roleOf(text, read(join(root, 'docs', 'TEAMS.md')))
+  if (!role || read(stamp).trim()) return lifted.trim()
+  if (GATE_ROLES.test(role.name) && past) return lifted + noGate(role)
   writeFileSync(stamp, role.name)
-  writeFileSync(startMark(session), '')
-  const book = role.path ? read(join(root, role.path)) : ''
-  return roleCard(role, book, wanted(root, book, text))
+  return lifted + await cardOf(role, text, root)
 }
 // #608: a prompt hook cancelled at its 5 s limit leaves the spawn only in the transcript: until the start mark exists, a thread with no lock
 // and no finished matched call gets its brief check and role card at its first matched call.
@@ -2107,29 +2153,30 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         if (mode === 'deferred') { await deferredStart(JSON.parse(raw || '{}')); return }
         const { tool_name: tool = '', tool_input: input = {}, prompt = '', cwd = process.cwd(), session_id: session, transcript_path: transcriptPath, agent_id: agentId, model: hookModel } = JSON.parse(raw || '{}')
         // #960 diagnostic: once per session the shared guard-log says whether the hook's transcript file exists (runtimes differ; the stamp and the reviewer proof read it)
-        try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, ''); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
+        try { const m = join(tmpdir(), `claude-setup-tdiag-${String(session).replace(/\W/g, '')}`); if (session && mode !== 'prompt' && !existsSync(m)) { writeFileSync(m, '1', { flag: 'wx' }); (await import(new URL('./card-render.mjs', import.meta.url))).logDecision({ at: new Date().toISOString(), session: String(session), id: 'transcript', kind: 'diag', mode, outcome: !transcriptPath ? 'no-path' : existsSync(transcriptPath) ? 'present' : 'missing', path: String(transcriptPath ?? '').replace(/^.*\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>'), dir: transcriptPath ? existsSync(dirname(String(transcriptPath))) : null }) } } catch { /* a diagnostic never stops a call */ }
         if (mode === 'prompt') {
           const briefOnce = join(tmpdir(), `claude-setup-brief-${String(session).replace(/\W/g, '')}`)
           // A thread that already answered is mid-work: a hand-back or a quoted spawn wake is no start, so it is never checked or
           // locked (Reviewer thread 2026-11-12: the lookup found only the bare spawn wake and locked a working thread).
           const midWork = transcriptPath && existsSync(transcriptPath) && /reason=\\?"spawn[\s\S]*"type":"assistant"/.test(read(transcriptPath)) // answered after its spawn
-          const spawned = !midWork && /reason=\\?"spawn/.test(prompt)
+          const hasTranscript = !!transcriptPath && existsSync(transcriptPath)
+          const spawned = !midWork && (hasTranscript ? /reason=\\?"spawn/.test(prompt) : opensSpawn(prompt) && !await pastOf(session, true))
           const lookup = session && !midWork && !spawned && !existsSync(briefOnce) && transcriptPath && existsSync(transcriptPath)
           const brief = lookup ? spawnPrompt(prompt, read(transcriptPath)) : prompt
           if (session && (spawned || (lookup && brief !== prompt))) writeFileSync(briefOnce, '')
           const model = knownModel(session, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
-          const checkNow = midWork ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
+          const checkNow = midWork || (!hasTranscript && !spawned) ? '' : await lap('briefCheck', () => briefCheck(brief, cwd, model))
           let relayNote = ''
           if (spawned || (lookup && brief !== prompt)) updateLock(session, checkNow)
-          else if (!midWork && !(transcriptPath && existsSync(transcriptPath))) relayNote = await lap('relayStart', () => relayStart(session, prompt, cwd, model))
-          if (!relayNote && !(spawned || (lookup && brief !== prompt)) && existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : '')
+          else if (!hasTranscript) relayNote = await lap('relayStart', () => relayStart(session, prompt, cwd, model))
+          else if (existsSync(lockFile(session)) && COORDINATOR_RELAY.test(prompt)) relayNote = await relayRebrief(session, prompt, cwd, model, read(transcriptPath))
           const isStart = spawned || (lookup && brief !== prompt)
           const modelNote = modelOnce(brief, transcriptPath, session)
           const guard = isStart ? await lap('guardLine', guardLine) : ''
           // #742: the start count and the card refresh write to the project mount (the refresh ~35 files, 2.1 s to 2.4 s measured; the hook is killed at 5 s, hook_cancelled
           // timedOut 5087 ms on 2026-11-22), so they run in a detached child after this hook returns. `ms` is the hook's age when the child was started.
           if (isStart) await lap('deferStart', () => deferStart({ session, brief, checkNow, modelNote, guard, ms: Math.round(performance.now()) }))
-          const roleCardText = await lap('roleContext', () => roleContext(brief, cwd, session))
+          const roleCardText = await lap('roleContext', () => roleContext(brief, cwd, session, hasTranscript ? '' : spawned ? 'start' : 'other'))
           await lap('stamp', () => stampFromTranscript(session, () => (transcriptPath && existsSync(transcriptPath) ? read(transcriptPath) : ''), cwd))
           const context = [checkNow, relayNote, isStart ? await lap('gateBrief', () => gateBriefContext(brief, model)) : '', guard, modelNote, roleCardText, await lap('itemContext', () => itemContext(brief, cwd, session)), await lap('stopNote', () => stopNote(prompt)), personaFor(setupRoot(cwd), session)].filter(Boolean).join('\n')
           if (isStart && session) writeFileSync(startMark(session), '')
@@ -2156,7 +2203,6 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
         const sessionTranscript = () => [transcriptPath, agentTranscript(transcriptPath, agentId)].filter((p) => p && existsSync(p)).map(read).join('\n')
         // #885: the steps below are notes, not checks: a crash in one of them must not block the call (the checks fail closed in runChecks).
         const soft = async (fn, dflt = '') => { try { return await fn() } catch { return dflt } }
-        if (doSafety) markWork(tool, input, session)
         const startNote = !doSafety || agentId ? '' : await startFromTranscript(session, transcript, cwd) // not soft: it sets the brief lock, a safety check (gate round 1) // a subagent's call must not spend the thread's once-mark
         if (doSafety) await soft(() => stampFromTranscript(session, transcript, cwd)) // safety half only: it sets the brief lock first, so a rejected brief gets no role stamp (#876 gate round 2); a first reply before the stamp exists misses the receipt check: #894
         const gateRole = session ? read(join(tmpdir(), `claude-setup-role-${String(session).replace(/\W/g, '')}`)).trim() : ''
@@ -2204,6 +2250,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
           const formRefuses = !doForm && /^(Bash|PowerShell)$|^mcp__github__/.test(tool) && /gate-rounds|\bGate\b/.test(JSON.stringify(input ?? {})) && await runChecks(probeSteps, { session, probe: true })
           if (!formRefuses) block = await gateBlock(tool, input ?? {}, transcript, runModel(), false, gateRole, transcriptPath, cwd, session)
         }
+        if (!block && doSafety && !(transcriptPath && existsSync(transcriptPath))) await markWork(tool, input, session) // #1069: a refused call is no work
         if (!block && doSafety && session && tool === 'Artifact' && input?.url && input.file_path) await soft(() => writeFileSync(shipped, `${input.file_path}\n`, { flag: 'a' })) // bookkeeping, not a check (#885)
         if (block) { process.stderr.write([block, receipt.note, rebriefNote, startNote].filter(Boolean).join('\n')); process.exitCode = 2 }
         else {
