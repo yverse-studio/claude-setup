@@ -1,0 +1,52 @@
+name: build-minutes
+
+# Every 2 hours: how many of the 3,000 free Workers Builds minutes has this month used, per project?
+# From half on it keeps one `build-minutes: ...` issue open here; the new month closes it
+# (scripts/build-minutes.mjs). Each run hands the builds it has seen to the next one as an artifact,
+# because Cloudflare forgets those of a deleted Preview (no Actions cache: other workflows can write it). Read-only on Cloudflare; writes only this repo's issues.
+on:
+  schedule:
+    - cron: '41 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: build-minutes
+
+jobs:
+  count:
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node --test scripts/build-minutes.test.mjs
+      # Only a scheduled run: a pull request from a fork's own main lists under this file and branch too.
+      - name: The ledger of the last green run this month
+        run: |
+          id="$(gh run list --workflow build-minutes.yml --branch main --event schedule --status success --created ">=$(date -u +%Y-%m-01)" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -n "$id" ]; then gh run download "$id" --name ledger --dir ledger; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: node scripts/build-minutes.mjs
+        env:
+          LEDGER: ledger/build-minutes.json
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ledger
+          path: ledger/build-minutes.json
+          if-no-files-found: error
+          retention-days: 35
