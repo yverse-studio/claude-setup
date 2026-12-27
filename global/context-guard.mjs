@@ -42,11 +42,10 @@ function tail(path) {
 let raw = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (c) => { raw += c })
-process.stdin.on('end', async () => {
+process.stdin.on('end', () => {
   try {
-    const { session_id: id = 'unknown', transcript_path: path, tool_name: tool = '', tool_input: input } = JSON.parse(raw || '{}')
-    // #1069: a cloud thread has no transcript; this hook sees every tool, so it marks the work the pre hooks never see.
-    if (!path || !existsSync(path)) return void await (await import('./rule-guard.mjs')).markWork(tool, input, id)
+    const { session_id: id = 'unknown', transcript_path: path } = JSON.parse(raw || '{}')
+    if (!path || !existsSync(path)) return
     const stateFile = join(tmpdir(), `claude-context-guard-${String(id).replace(/[^\w-]/g, '')}.json`)
     const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : { fired: [] }
     const seen = usages(tail(path))
