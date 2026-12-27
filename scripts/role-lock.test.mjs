@@ -814,6 +814,7 @@ test('#1069: a cloud thread whose spawn the hook never saw takes its role from t
     .replace('\n<coordinator-relay>', '\n\n<coordinator-relay>').replace('  <note>', '  The note below was written by the coordinator session.\n  <note>')
   assert.match(live, /\n\n<coordinator-relay>[\s\S]*coordinator session\.\n {2}<note>/, 'the fixture has the live shape')
   assert.equal(roleIn(after(STATUS, live).id), 'Programmer', 'the live shape')
+  assert.equal(roleIn(after(STATUS, note(BUILD, '<cited author="user">\nMach das bitte fertig.\n</cited>\n')).id), 'Programmer', 'a cited user message before the note changes nothing')
   assert.equal(roleIn(after(spawn(BUILD), note(asRole('Planner'))).id), 'Programmer', 'a stamp is never changed')
   const d = randomUUID()
   pre(d, 'Bash', { command: 'npm test' })
@@ -842,9 +843,15 @@ test('#1069: typed text gives no gate role without a transcript', () => {
 test('#1069: a relay sets and lifts no lock', () => {
   const judge = after(spawn(REVIEW), note('Role: Reviewer\nRound 2: please judge again.')).id
   assert.equal(pre(judge, 'Bash', { command: 'ls' }).status, 0, 'a short message that opens with the role locks nothing')
-  assert.equal(locked(after(note(BAD)).id), false, 'nor does a bad brief')
+  const bad = after(note(BAD)).id
+  assert.equal(locked(bad), false, 'nor does a bad brief')
+  assert.equal(roleIn(bad), null, 'and a role that is not on the Roster is no role')
   const id = randomUUID()
-  for (const [prompt, want] of [[spawn(BAD), true], [note(BUILD), true], [spawn(BUILD), false]]) { say(id, prompt); assert.equal(locked(id), want) }
+  for (const [step, prompt, lock, role] of [['a bad start', spawn(BAD), true, ''], ['a relay on a locked thread', note(BUILD), true, ''], ['a good start', spawn(BUILD), false, ''], ['a relay after the lock is gone', note(BUILD), false, 'Programmer']]) {
+    say(id, prompt)
+    assert.equal(locked(id), lock, `${step}: lock`)
+    assert.equal(roleIn(id), role, `${step}: role`)
+  }
   assert.equal(pre(id, 'Bash', { command: 'ls' }).status, 0, 'a new start lifts the lock of a bad start, as before')
 })
 
@@ -875,6 +882,7 @@ test('#1069: a prompt is a start when it opens as one, also after work; one that
   assert.equal(roleIn(worked(spawn(BUILD))), 'Programmer')
   assert.equal(roleIn(worked(spawn(REVIEW))), 'Reviewer', 'as on main')
   assert.equal(locked(after(`${STATUS}\n${spawn(BAD)}`).id), false, 'known limit: a start behind another wake in one prompt is missed')
+  assert.equal(roleIn(after(`${STATUS}\n${spawn(REVIEW)}`).id), null, 'and gives no gate role either')
 })
 
 test('#1069: only the coordinator\'s own brief, at the top of its own note, names a role', () => {

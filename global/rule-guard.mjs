@@ -1788,7 +1788,7 @@ async function stampFromTranscript(session, transcript, cwd) {
 // #1069: a cloud thread has no transcript (#960) and its prompt hook may see only the last wake, never the spawn. There the coordinator relay that opens a prompt names
 // the role (relayStart), but never a gate role, which may pass and merge: a relayed brief is not bound to its thread, and no rule here can tell a brief from a quote of
 // one, or a reviewer's test run from a builder's work (#475). A relay sets and lifts no lock. With a transcript nothing of this runs.
-const noGate = (role) => `rule-guard: this thread takes no gate role from a relay (${role.name}): a relayed brief is not bound to its thread. Post only the verdict of a fresh reviewer subagent (gate.md, Rounds), or ask the coordinator for a fresh thread.`
+const noGate = (role) => `rule-guard: this thread takes no gate role from a relay (${role.name}): a relayed brief is not bound to its thread. A verdict you type is not counted; post the verdict of a fresh reviewer subagent, which counts without a gate role (gate.md, Rounds). A fresh thread gets no gate role from a relay either.`
 // Without a transcript a prompt is a start only when it opens as one (live 2026-12-27: a reviewer's report that quoted a spawn tag locked the thread for good).
 export function opensSpawn(prompt) {
   let p = String(prompt)
