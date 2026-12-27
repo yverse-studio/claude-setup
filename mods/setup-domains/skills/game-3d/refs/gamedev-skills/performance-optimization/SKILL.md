@@ -156,5 +156,5 @@ void Update() {
 
 - `physics-tuning` — simulation cost, fixed-step budget, sleeping bodies, broadphase layers.
 - `godot-export` — release/build settings that affect measured performance.
-- `procedural-gen`, `game-ai` — common CPU hotspots (generation, pathfinding) to budget and defer.
+- `game-ai`, and generation ([`speed-and-size.md`](../../speed-and-size.md)) — common CPU hotspots (pathfinding, generation) to budget and defer.
 - `roguelike`, `tower-defense`, `survival-crafting` — entity-heavy genres that need pooling/budgets.
