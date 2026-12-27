@@ -153,11 +153,12 @@ export function directorProof(plan, calls = [], file = '') {
     return /^(Agent|Task)$/.test(c.name) && !c.error && isDirector(ran) && [c.result, c.report].some((t) => norm(t ?? '').includes(text)) && !lines.some((l) => norm(p).includes(l)) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
 }
 // Who records the director. Builders run on Opus too (#1079), so the model alone proves nothing: a stamped Reviewer or Designer may; another stamp never; with no stamp
-// (most cloud threads, #966) the plan is an Opus agent's and the session worked on no part of the PR. An unknown model keeps its old rule, the agent plan.
+// (most cloud threads, #966) the plan is an Opus agent's and the session worked on no part of the PR. An unknown model (a subagent's call has none) is held to the same.
 function directProblem(asset, plan, planFile, ctx) {
-  const opus = isDirector(ctx.model)
-  if (opus && ctx.role) return /^(designer|reviewer)$/i.test(ctx.role) ? null : `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
-  if ((opus || !ctx.model) && directorProof(plan, ctx.calls ?? [], planFile)) return opus ? workedOn(asset, ctx.env) : null
+  const opus = isDirector(ctx.model), known = !!ctx.model, may = /^(designer|reviewer)$/i.test(ctx.role ?? '')
+  if ((opus || !known) && ctx.role && !may) return `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
+  if (opus && may) return null
+  if ((opus || !known) && directorProof(plan, ctx.calls ?? [], planFile)) return may ? null : workedOn(asset, ctx.env)
   const door = ' the plan file must be the whole output of a foreground Agent call with model "opus" whose prompt named neither the plan file nor its first line.'
   return opus ? `gate ledger: this session has no role stamp, so${door}` : `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ` With the model unknown${door}`}`
 }
@@ -168,11 +169,11 @@ export function workedOn(asset, env = process.env) {
   return compared.get(asset)
 }
 function worked(asset, env) {
-  const none = (why) => `gate ledger: the sessions that worked on ${asset} cannot be compared with this one (${why}), so a session with no role stamp is no director here (gate.md, Rounds).`
+  const none = (why) => `gate ledger: the sessions that worked on ${asset} cannot be compared with this one (${why}), so a session with no role stamp is no director here. Ask the coordinator for a thread with the Reviewer stamp, on the laptop (gate.md, Rounds).`
   const me = String(env.CLAUDE_CODE_REMOTE_SESSION_ID ?? '').match(/^(?:cse|session)_(\w+)$/)?.[1]
   const m = String(asset).match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
   if (!me || !m) return none(me ? 'no PR' : 'no session id')
-  const ids = (t) => [...String(t ?? '').matchAll(/claude\.ai\/code\/(?:cse|session)_(\w+)/g)].map((x) => x[1])
+  const ids = (t) => [...String(t ?? '').matchAll(/claude\.ai\/code\/(?:cse|session)_([A-Za-z0-9]+)/g)].map((x) => x[1])
   try {
     const get = (p) => JSON.parse(execFileSync('gh', ['api', `repos/${m[1]}/pulls/${m[2]}${p}`], { env, encoding: 'utf8', timeout: 1800, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 25 }))
     const pr = get(''), commits = get('/commits?per_page=100')

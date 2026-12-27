@@ -29,7 +29,7 @@ test('an unstamped Opus session directs only with an agent plan and only a PR it
   const id = `gateindep${process.pid}`, log = join(tmpdir(), `claude-setup-calls-${id}`), stamp = join(tmpdir(), `claude-setup-role-${id}`)
   const hook = (mode, payload, e = env) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, ...payload }), encoding: 'utf8', env: e })
   const plan = join(dir, 'plan.md'), planText = `Round 4 plan: fix the ground shadow centre.\n${'Goal, constraints, files and the done-test. '.repeat(8)}`
-  const direct = (e = env, asset = ASSET) => hook('pre', { tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${asset} --plan ${plan}` }, model: 'opus-test' }, e)
+  const direct = (e = env, asset = ASSET, extra = {}) => hook('pre', { tool_name: 'Bash', tool_input: { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${asset} --plan ${plan}` }, model: 'opus-test', ...extra }, e)
   const refused = (why, re, r = direct()) => { assert.equal(r.status, 2, why); assert.match(r.stderr, re, why) }
   try {
     writeLedger(join(dir, 'gate'), { ...readLedger(join(dir, 'gate'), ASSET), rounds: [1, 2, 3].map((n) => ({ n, score: null, pass: false, at: 'imported' })) })
@@ -62,7 +62,16 @@ test('an unstamped Opus session directs only with an agent plan and only a PR it
     refused('a session with no id of its own', /cannot be compared/, direct({ ...env, CLAUDE_CODE_REMOTE_SESSION_ID: '' }))
     refused('a named asset has no commits', /cannot be compared/, direct(env, 'shell'))
 
+    // Round 2 of #1080: a subagent's call names no session model, and the session's builder must not get through by letting one run the command.
+    const bySub = (extra = { agent_id: 'sub1' }) => direct(env, ASSET, extra)
+    assert.equal(bySub().status, 0, 'a subagent of a session that did not work on the PR')
+    pr([commit(line('01ME'))], line('01ME'))
+    refused('a subagent of the builder', /worked on/, bySub())
+    refused('no model at all', /worked on/, bySub({ model: undefined }))
+    pr([commit(line('01OTHER'))], `_https://claude.ai/code/session_01ME_`)
+    refused('its id inside an italic link', /worked on/)
     writeFileSync(stamp, 'Programmer')
+    refused('a subagent of a stamped builder', /this one is the Programmer/, bySub())
     refused('a stamped builder, agent plan or not', /this one is the Programmer/)
     writeFileSync(stamp, 'Reviewer')
     pr([], '')
