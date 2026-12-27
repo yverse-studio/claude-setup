@@ -198,8 +198,8 @@ test('limitLine says whether the free build minutes are used up, and never guess
   assert.equal(await line({ has_reached_build_minutes_limit: null, build_minutes_refresh_on: null }), '[build-logs] free build minutes: unknown, Cloudflare answered {"has_reached_build_minutes_limit":null,"build_minutes_refresh_on":null}')
   assert.equal(await line(undefined), '[build-logs] free build minutes: unknown, Cloudflare answered {}')
   assert.deepEqual([...new Set(asked)], ['GET /builds/account/limits'])
-  const refused = await limitLine(async () => { throw new Error('/builds/account/limits → 403 for 764d0fbf-4683-4d83-8d3c-16b144363ff2') })
-  assert.equal(refused, '[build-logs] free build minutes: unknown, Cloudflare answered /builds/account/limits → 403 for ***')
+  const refused = await limitLine(async () => { throw new Error('/builds/account/limits → 403 for 764d0fbf-4683-4d83-8d3c-16b144363ff2, token abc123') })
+  assert.equal(refused, '[build-logs] free build minutes: unknown, Cloudflare answered /builds/account/limits → 403 for ***, token ***')
 })
 
 // The whole script against a pretend Cloudflare: the line comes before the builds, and a refused limits call stops nothing.

@@ -46,8 +46,8 @@ export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
 }
 
-// The free plan has 3,000 build minutes a month for all Workers of the account together. On 2026-12-27 every new build of two projects ended
-// as "skipped" with no reason in its log or on the PR check. An empty pot is the likely cause, and this line proves it or clears it.
+// The free plan has 3,000 build minutes a month for all Workers of the account together. After 13:38 UTC on 2026-12-27 every build of two
+// projects ended as "skipped" with no reason in its log or on the PR check. An empty pot is the likely cause; this line proves or clears it.
 // Cloudflare says only whether the limit is reached and when it refreshes, no number; a paid plan has neither.
 export async function limitLine(cf) {
   const answer = await cf('/builds/account/limits').then((r) => r.json?.result || {}, (e) => ({ refused: e.message }))
