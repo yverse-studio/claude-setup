@@ -522,7 +522,7 @@ export async function briefCheck(prompt, cwd, model = null, any = false) {
   const found = []
   const role = guard.stamped(brief) ? roleOf(brief, teams) : null
   // issue #479 part 1: a gate director round is no thread role of its own; the hint rides on a refusal that already exists (Director is a valid role on the video kit).
-  const director = /^[ \t>-]*Role:[ \t]*(Fable )?director\b/im.test(plain) ? '; a gate director round is `Role: Reviewer` (or Designer) on Fable (docs/TEAMS.md, Models; gate.md, Rounds)' : ''
+  const director = /^[ \t>-]*Role:[ \t]*(Fable )?director\b/im.test(plain) ? '; a gate director round is `Role: Reviewer` (or Designer) on Opus (docs/TEAMS.md, Models; gate.md, Rounds)' : ''
   const kit = plain.match(/\bKit:[ \t]*([\w-]+)/i)?.[1]?.toLowerCase()
   if (!guard.stamped(brief)) found.push('no `Role: · Kit: · Size:` stamp line')
   else if (!role?.row) found.push(`the Role line names no role of the Roster (docs/TEAMS.md); "none" or a role of your own is not allowed in a thread${kit && guard.rolesForKit(teams, kit).length ? `; on the \`${kit}\` kit pick one of ${guard.rolesForKit(teams, kit).join(', ')}` : ''}${director}`)
@@ -1967,8 +1967,9 @@ export async function gateBlock(tool, input, transcript, model, dry = false, rol
   }
   try {
     const t = transcript()
-    const seen = () => (t || (transcriptPath && existsSync(transcriptPath)) ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
-    const why = mod.gateStep(tool, input, { model, dry, role, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), typedYes: (...a) => mod.typedYes(t, ...a) })
+    const onDisk = !!(t || (transcriptPath && existsSync(transcriptPath)))
+    const seen = () => (onDisk ? toolCalls(t) : loggedCalls(session)) // no transcript file (cloud): the calls this hook logged
+    const why = mod.gateStep(tool, input, { model, dry, role, stampProven: onDisk, cwd, calls: /gate-rounds\.mjs|\bGate\b/.test(JSON.stringify(input)) ? withReports(seen(),transcriptPath, gateDeadline(), mod.REVIEWER) : [], humanAfter: (ref) => humanAfter(t, ref, mod), typedYes: (...a) => mod.typedYes(t, ...a) })
     return why ? `rule-guard: ${why}` : null
   } catch (e) {
     if (e?.code === 'GATE_SLOW') return `rule-guard: the gate call was refused, not passed: reading the newest ${REPORT_CALLS} reviewer reports took longer than the 3.3 s a gate call gets from the start of the hook (its limit is 5 s). Nothing is kept between runs, so run the same call again; a warm disk is faster.`

@@ -549,16 +549,16 @@ test('#621: a size corrected by a BRIEF-FIX line reaches the receipt, a stamp qu
   assert.match(said(tool(id, 'mcp__hearthbot__post_message', { text: 'hi' })), /Thread · Reviewer · setup · S · /, 'a quoted foreign stamp changes nothing')
 })
 
-// A5 replays (#618): #516 (gate director on Fable) and #503 part 1 (spawn inside the session-context row, hook cancelled), shapes from the issues.
+// A5 replays (#618): #516 (gate director, on Opus since 2026-12-27) and #503 part 1 (spawn inside the session-context row, hook cancelled), shapes from the issues.
 const runningOn = (id, model) => { const t = join(mkdtempSync(join(tmpdir(), 'rl-516-')), 't.jsonl'); writeFileSync(t, `${JSON.stringify({ type: 'assistant', message: { model, content: [] } })}\n`); sessionTranscripts.set(id, t) }
-test('#516 replay: a Reviewer brief on a Fable session with Round 4 and an Asset is stamped and not locked; on a Sonnet session the model check refuses it', () => {
-  const brief = `Role: Reviewer · Kit: setup · Size: M\nRound: 4\nAsset: yverse-studio/claude-setup#512\n${BLOCKS.replace('Model: sonnet', 'Model: fable')}`
-  const fable = `rolelock${process.pid}x${++n}`
-  runningOn(fable, 'fable-test')
-  const out = guard('prompt', fable, { prompt: spawn(brief) })
-  assert.doesNotMatch(out.stdout, /this thread runs on fable, but the Reviewer runs on/, 'Fable is a Reviewer model')
-  assert.equal(tool(fable, 'Bash', { command: 'ls' }).status, 0, 'not locked')
-  assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${fable}`), 'utf8'), 'Reviewer', 'stamped')
+test('#516 replay: a Reviewer brief on an Opus session with Round 4 and an Asset is stamped and not locked; on a Sonnet session the model check refuses it', () => {
+  const brief = `Role: Reviewer · Kit: setup · Size: M\nRound: 4\nAsset: yverse-studio/claude-setup#512\n${BLOCKS.replace('Model: sonnet', 'Model: opus')}`
+  const opus = `rolelock${process.pid}x${++n}`
+  runningOn(opus, 'opus-test')
+  const out = guard('prompt', opus, { prompt: spawn(brief) })
+  assert.doesNotMatch(out.stdout, /this thread runs on opus, but the Reviewer runs on/, 'Opus is the Reviewer model')
+  assert.equal(tool(opus, 'Bash', { command: 'ls' }).status, 0, 'not locked')
+  assert.equal(readFileSync(join(tmpdir(), `claude-setup-role-${opus}`), 'utf8'), 'Reviewer', 'stamped')
   const sonnet = `rolelock${process.pid}x${++n}`
   runningOn(sonnet, 'sonnet-test')
   assert.match(guard('prompt', sonnet, { prompt: spawn(brief) }).stdout, /this thread runs on sonnet, but the Reviewer runs on/, 'the counter case: the check runs')

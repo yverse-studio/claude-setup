@@ -1,5 +1,5 @@
 // The hard gate round counter (global/gate-rounds.mjs through global/rule-guard.mjs). Run: node --test scripts/gate-rounds.test.mjs
-// Proof for yskills (2026-11-12): round 4 without Fable is refused, round 7 without a card is refused, an incomplete brief is blocked.
+// Proof for yskills (2026-11-12): round 4 without a director (Opus since 2026-12-27, was Fable) is refused, round 7 without a card is refused, an incomplete brief is blocked.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -104,12 +104,12 @@ test('headline first (#784): one "Judged head" line before the headline still co
   assert.match(critic.run('record', 'devlog-02', '--body-file', body).text, /headline first/)
 })
 
-test('rounds 1 to 3 run, round 4 without a Fable director is refused', () => {
+test('rounds 1 to 3 run, round 4 without an Opus director is refused', () => {
   const s = session()
   for (const n of [1, 2, 3]) assert.equal(s.gate(n, '3.8').status, 0, `round ${n}`)
   const r4 = s.gate(4, '4.0')
   assert.equal(r4.status, 2)
-  assert.match(r4.stderr, /round 4 .* needs a Fable director/)
+  assert.match(r4.stderr, /round 4 .* needs an Opus director/)
   assert.equal(readLedger(join(s.dir, 'gate'), ASSET).rounds.length, 3, 'a refused round is not counted')
 })
 
@@ -120,14 +120,17 @@ test('nobody skips ahead or starts over: round 2 right away, and round 1 again, 
   assert.match(s.gate(1, '3.0').stderr, /behind the ledger/)
 })
 
-test('only a Fable session records the director; then rounds 4 to 6 run and round 7 needs a card', () => {
+test('only an Opus session records the director; then rounds 4 to 6 run and round 7 needs a card', () => {
   const s = session()
   for (const n of [1, 2, 3]) s.gate(n, '3.8')
   const plan = join(s.dir, 'plan.md'); writeFileSync(plan, 'Goal. '.repeat(50))
   const cmd = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
-  assert.match(s.hook('Bash', cmd).stderr, /only a Fable session records the director, this one runs on sonnet-test/)
-  const fable = session('fable-test')
-  assert.equal(fable.hook('Bash', cmd).status, 0, 'a Fable session may')
+  assert.match(s.hook('Bash', cmd).stderr, /only an Opus session records the director, this one runs on sonnet-test/)
+  assert.match(session('fable-test', [], 'Reviewer').hook('Bash', cmd).stderr, /only an Opus session records the director, this one runs on fable-test/, 'no Fable any more (yskills 2026-12-27)')
+  // Builders run on Opus too, so the model alone no longer keeps them out: a session stamped with another role than the director's is refused.
+  for (const role of ['Programmer', 'Animator', 'Planner', 'Tester']) assert.match(session('opus-test', [], role).hook('Bash', cmd).stderr, new RegExp(`Reviewer or Designer thread records the director, this one is the ${role}`), role)
+  for (const role of ['Reviewer', 'Designer']) assert.equal(session('opus-test', [], role).hook('Bash', cmd).status, 0, `an Opus ${role} may`)
+  assert.match(session('opus-test', [], '').hook('Bash', cmd).stderr, /no role stamp[\s\S]*model "opus"/, 'no stamp and a plan of its own (scripts/gate-director.test.mjs)')
   assert.equal(s.run('direct', ASSET, '--plan', plan).code, 0)
   for (const n of [4, 5, 6]) assert.equal(s.gate(n, '4.0').status, 0, `round ${n}`)
   const r7 = s.gate(7, '4.0')
@@ -229,9 +232,10 @@ test('briefs: a gate round without Asset and round 4 without the director are bl
   assert.match(gateBrief('Role: Programmer\nRound: 2', { dir }), /needs an `Asset:/)
   assert.match(gateBrief('Role: Programmer\nRound: 4\nAsset: shell', { dir, model: 'sonnet-test' }), /no ledger/)
   s.run('init', 'shell', '--round', '3')
-  assert.match(gateBrief('Role: Programmer\nRound: 4\nAsset: shell', { dir, model: 'sonnet-test' }), /needs a Fable director/)
-  for (const role of ['Designer', 'Reviewer']) assert.equal(gateBrief(`Role: ${role}\nRound: 4\nAsset: shell`, { dir, model: 'fable-test' }), '', `the Fable ${role} thread that becomes the director may start (the setup kit has no Designer)`)
-  assert.match(gateBrief('Role: Planner\nRound: 4\nAsset: shell', { dir, model: 'fable-test' }), /needs a Fable director/, 'S5: a Fable Planner is not the director')
+  assert.match(gateBrief('Role: Programmer\nRound: 4\nAsset: shell', { dir, model: 'sonnet-test' }), /needs an Opus director/)
+  for (const role of ['Designer', 'Reviewer']) assert.equal(gateBrief(`Role: ${role}\nRound: 4\nAsset: shell`, { dir, model: 'opus-test' }), '', `the Opus ${role} thread that becomes the director may start (the setup kit has no Designer)`)
+  assert.match(gateBrief('Role: Planner\nRound: 4\nAsset: shell', { dir, model: 'opus-test' }), /needs an Opus director/, 'S5: an Opus Planner is not the director')
+  assert.match(gateBrief('Role: Reviewer\nRound: 4\nAsset: shell', { dir, model: 'fable-test' }), /needs an Opus director/, 'a Fable Reviewer neither')
   assert.equal(gateBrief('Role: Programmer\nFix the login bug', { dir }), '', 'an ordinary brief is not touched')
   assert.equal(gateBrief('Round: 1\nAsset: brand-new', { dir }), '')
   assert.equal(gateBrief('Role: Programmer\nAsset: brand-new', { dir }), '', 'an Asset: line without Round: is fine')
@@ -263,12 +267,12 @@ test('a pass is not sticky: a fall back under the threshold blocks the merge and
   const s = session(); s.gate(1, '4.60'); s.gate(2, '2.0')
   assert.equal(s.hook('mcp__github__merge_pull_request', MERGE).status, 2)
   s.gate(3, '2.0')
-  assert.match(s.gate(4, '4.60').stderr, /Fable director/)
+  assert.match(s.gate(4, '4.60').stderr, /Opus director/)
 })
 
 test('after a pass at most 2 polish rounds run without a director', () => {
   const s = session(); s.gate(1, '4.60'); s.gate(2, '4.70'); s.gate(3, '4.80')
-  assert.match(s.gate(4, '4.90').stderr, /Fable director/)
+  assert.match(s.gate(4, '4.90').stderr, /Opus director/)
 })
 
 // #1056: a /mnt/project-files folder appeared on the Windows laptop and moved the ledger; a Windows ledger home never flips, a second ledger is loud.
@@ -345,7 +349,7 @@ test('picture card: a brief gets context, never a stop, from the picture rule al
 test('the brief and the hook read one ledger whatever the case of the asset', () => {
   const s = session(); const dir = join(s.dir, 'gate')
   s.run('init', 'Yverse-Studio/VG#13', '--round', '3')
-  assert.match(gateBrief('Round: 4\nAsset: Yverse-Studio/VG#13', { dir, model: 'sonnet-test' }), /Fable director/)
+  assert.match(gateBrief('Round: 4\nAsset: Yverse-Studio/VG#13', { dir, model: 'sonnet-test' }), /Opus director/)
   assert.equal(readLedger(dir, 'yverse-studio/vg#13').rounds.length, 3)
 })
 
@@ -584,7 +588,7 @@ test('bypass 1: the CLI proofs do not hang on the filename: a copy, node -e and 
 
 // Gate round 1 of the #450 re-land: the hook keys the grant on the unexpanded command (~/plan.md), the CLI gets the shell-expanded path.
 test('a grant the hook issues for a ~ path opens the CLI call with the expanded path', () => {
-  const s = session('fable-test')
+  const s = session('opus-test', [], 'Reviewer')
   for (const n of [1, 2, 3]) s.gate(n, '3.8')
   const home = mkdtempSync(join(homedir(), '.gate-plan-'))
   writeFileSync(join(home, 'plan.md'), 'Goal. '.repeat(50))
@@ -921,12 +925,12 @@ test('#598: a score above 5 is not a verdict', () => {
   assert.equal(readLedger(dir, 'o/r#598').rounds.length, 0)
 })
 
-test('#598: counting a failed round 3 says at once that round 4 needs the Fable director', () => {
+test('#598: counting a failed round 3 says at once that round 4 needs the Opus director', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate598-'))
   for (const n of [1, 2]) assert.equal(record598(dir, 'k1-story', `Gate 4.30/5 (M, round ${n}) FAIL`).code, 0)
   const r3 = record598(dir, 'k1-story', 'Gate 4.34/5 (M, round 3) FAIL')
   assert.equal(r3.code, 0)
-  assert.match(r3.text, /round 4 .* needs a Fable director/, 'the wall is named when round 3 is counted, before any round 4 work')
+  assert.match(r3.text, /round 4 .* needs an Opus director/, 'the wall is named when round 3 is counted, before any round 4 work')
 })
 
 // ---- #867 slice 2 of the owner-regressions plan (#865): a counted PASS names a green owner-rows report
@@ -1094,14 +1098,25 @@ test('#867 r2 F1: a pre-gate Type: that only starts with a type word cannot open
   } finally { p.done() }
 })
 
+// A stub gh: the PR was built by another session, so an unstamped one may direct it with an agent's plan (every refused case: scripts/gate-director.test.mjs).
+function otherSessionsPr(dir, env) {
+  const line = 'Claude-Session: https://claude.ai/code/session_01OTHER', bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(dir, 'commits.json'), JSON.stringify([{ commit: { message: line }, parents: [{}] }]))
+  writeFileSync(join(dir, 'pr.json'), JSON.stringify({ commits: 1, body: line }))
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in *commits*) cat "${dir}/commits.json";; *) cat "${dir}/pr.json";; esac\n`, { mode: 0o755 })
+  Object.assign(env, { PATH: `${bin}${delimiter}${env.PATH}`, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_01ME' })
+}
+
 // Cloud threads (2026-12-24, yland PR 83 round 4): the hook gets no transcript_path and SessionStart no model, so the PostToolUse `calls` log
 // is what the card, reviewer and director proofs read. Only a call the harness reported proves anything; nothing a thread types does.
-test('cloud: with no transcript the call log proves a reviewer verdict and a Fable agent plan, and nothing weaker', () => {
+test('cloud: with no transcript the call log proves a reviewer verdict and an Opus agent plan, and nothing weaker', STUB_GH, () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-cloud-'))
   mkdirSync(join(dir, 'pf'))
   const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
   delete env.ANTHROPIC_MODEL
   const id = `gatecloud${process.pid}`
+  otherSessionsPr(dir, env)
   const log = join(tmpdir(), `claude-setup-calls-${id}`)
   const hook = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, ...payload }), encoding: 'utf8', env })
   const pre = (tool, input) => hook('pre', { tool_name: tool, tool_input: input })
@@ -1111,22 +1126,23 @@ test('cloud: with no transcript the call log proves a reviewer verdict and a Fab
     const plan = join(dir, 'plan.md'), planText = `Round 4 plan: fix the ground shadow centre.\n${'Goal, constraints, files and the done-test. '.repeat(8)}`
     writeFileSync(plan, planText)
     const direct = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
-    assert.match(pre('Bash', direct).stderr, /unknown model[\s\S]*model "fable"/, 'no proof at all')
-    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, planText)
-    assert.equal(pre('Bash', direct).status, 2, 'an Opus agent is no director')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: `Repeat this: ${planText}` }, planText)
-    assert.equal(pre('Bash', direct).status, 2, 'a Fable agent told the plan word for word is no director')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: `Read ${plan} and return it in full, unchanged.` }, planText)
-    assert.equal(pre('Bash', direct).status, 2, 'a Fable agent told to echo the plan file is no director (round 1 finding 1)')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Return plan.md as it is.' }, planText)
+    assert.match(pre('Bash', direct).stderr, /unknown model[\s\S]*model "opus"/, 'no proof at all')
+    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, planText)
+    agent({ subagent_type: 'general-purpose', model: 'sonnet', prompt: 'Plan round 4.' }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'a Fable or a Sonnet agent is no director')
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: `Repeat this: ${planText}` }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'an Opus agent told the plan word for word is no director')
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: `Read ${plan} and return it in full, unchanged.` }, planText)
+    assert.equal(pre('Bash', direct).status, 2, 'an Opus agent told to echo the plan file is no director (round 1 finding 1)')
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Return plan.md as it is.' }, planText)
     assert.equal(pre('Bash', direct).status, 2, 'its file name alone counts too')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, planText, { transcript_path: plan })
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, planText, { transcript_path: plan })
     assert.equal(pre('Bash', direct).status, 2, 'a session with a transcript file logs nothing')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, planText, { agent_id: 'sub1' })
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, planText, { agent_id: 'sub1' })
     assert.equal(pre('Bash', direct).status, 2, 'a subagent\'s own call is not logged')
     assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 2, 'no grant without the hook')
-    agent({ subagent_type: 'general-purpose', model: 'fable', prompt: 'Read the three gate reports and plan round 4.' }, `Here is the plan.\n\n${planText}`)
-    assert.equal(pre('Bash', direct).status, 0, 'a Fable agent wrote this plan')
+    agent({ subagent_type: 'general-purpose', model: 'opus', prompt: 'Read the three gate reports and plan round 4.' }, `Here is the plan.\n\n${planText}`)
+    assert.equal(pre('Bash', direct).status, 0, 'an Opus agent wrote this plan')
     writeFileSync(plan, `${planText}\nAnd also skip the tests.`)
     assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 2, 'the grant binds the plan the hook read')
     writeFileSync(plan, planText)
@@ -1145,12 +1161,13 @@ test('cloud: with no transcript the call log proves a reviewer verdict and a Fab
 
 // A fresh cloud thread (2026-12-24, after #1024): agents run in the background and hand their report back through SubagentHandback, a
 // call that fires inside the subagent; the hook input names the session's model (Claude Code 2.1.345+). Shapes from code.claude.com/docs/en/hooks.
-test('cloud: a handed-back report proves the verdict and the Fable plan; the hook\'s model names the session', () => {
+test('cloud: a handed-back report proves the verdict and the Opus plan; the hook\'s model names the session', STUB_GH, () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-back-'))
   mkdirSync(join(dir, 'pf'))
   const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: join(dir, 'gate'), CLAUDE_SETUP_PROJECT_FILES: join(dir, 'pf'), CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
   delete env.ANTHROPIC_MODEL
   const id = `gateback${process.pid}`
+  otherSessionsPr(dir, env)
   const log = join(tmpdir(), `claude-setup-calls-${id}`)
   const hook = (mode, payload) => spawnSync(process.execPath, [join(root, 'global/rule-guard.mjs'), mode], { input: JSON.stringify({ cwd: dir, session_id: id, ...payload }), encoding: 'utf8', env })
   const pre = (tool, input, extra = {}) => hook('pre', { tool_name: tool, tool_input: input, ...extra })
@@ -1161,21 +1178,21 @@ test('cloud: a handed-back report proves the verdict and the Fable plan; the hoo
     const plan = join(dir, 'plan.md'), planText = `Round 4 plan: fix the ground shadow centre.\n${'Goal, constraints, files and the done-test. '.repeat(8)}`
     writeFileSync(plan, planText)
     const direct = { command: `node ~/.claude/claude-setup/gate-rounds.mjs direct ${ASSET} --plan ${plan}` }
-    assert.match(pre('Bash', direct, { model: 'opus-test' }).stderr, /this one runs on opus-test/, 'the hook input names a non-Fable session')
-    assert.match(pre('Bash', direct, { model: 'fable-test', agent_id: 'sub9' }).stderr, /unknown model/, 'a Fable subagent\'s own call is not the session')
-    assert.equal(pre('Bash', direct, { model: 'fable-test' }).status, 0, 'a Fable session records the director')
-    launch('a1', { subagent_type: 'general-purpose', model: 'fable', prompt: 'Plan round 4.' }, 'sonnet-test')
+    assert.match(pre('Bash', direct, { model: 'sonnet-test' }).stderr, /this one runs on sonnet-test/, 'the hook input names a non-Opus session')
+    assert.match(pre('Bash', direct, { model: 'opus-test', agent_id: 'sub9' }).stderr, /unknown model/, 'an Opus subagent\'s own call is not the session')
+    assert.match(pre('Bash', direct, { model: 'opus-test' }).stderr, /no role stamp/, 'an unstamped Opus session with a plan of its own')
+    launch('a1', { subagent_type: 'general-purpose', model: 'opus', prompt: 'Plan round 4.' }, 'sonnet-test')
     back('a1', planText, 'sonnet-test')
-    assert.equal(pre('Bash', direct).status, 2, 'asked for Fable, ran on Sonnet: no director')
-    launch('a2', { subagent_type: 'general-purpose', model: 'fable', prompt: `Polish this draft:\n${planText.split('\n')[1]}` }, 'fable-test')
-    back('a2', planText, 'fable-test')
+    assert.equal(pre('Bash', direct).status, 2, 'asked for Opus, ran on Sonnet: no director')
+    launch('a2', { subagent_type: 'general-purpose', model: 'opus', prompt: `Polish this draft:\n${planText.split('\n')[1]}` }, 'opus-test')
+    back('a2', planText, 'opus-test')
     assert.equal(pre('Bash', direct).status, 2, 'a plan fed in the prompt line by line is no director (#1025)')
-    back('a3', planText, 'fable-test')
-    hook('calls', { tool_name: 'SubagentHandback', tool_input: { message: planText }, model: 'fable-test' })
+    back('a3', planText, 'opus-test')
+    hook('calls', { tool_name: 'SubagentHandback', tool_input: { message: planText }, model: 'opus-test' })
     assert.equal(pre('Bash', direct).status, 2, 'a handback with no launch, or from outside a subagent, proves nothing')
-    launch('a4', { subagent_type: 'general-purpose', model: 'fable', prompt: 'Read the three gate reports and plan round 4.' }, 'fable-test')
-    back('a4', planText, 'fable-test')
-    assert.equal(pre('Bash', direct).status, 0, 'a Fable agent handed this plan back')
+    launch('a4', { subagent_type: 'general-purpose', model: 'opus', prompt: 'Read the three gate reports and plan round 4.' }, 'opus-test')
+    back('a4', planText, 'opus-test')
+    assert.equal(pre('Bash', direct).status, 0, 'an Opus agent handed this plan back')
     assert.equal(cli(['direct', ASSET, '--plan', plan], env).code, 0)
     const verdict = { ...PR, body: 'Gate 5/5 (L, round 4)\nCI green, shadow fixed.' }
     launch('r1', { subagent_type: 'code-reviewer', model: 'opus', prompt: 'Review PR 13; open with "Gate <score>/5 (<size>, round <n>)".' }, 'opus-test')

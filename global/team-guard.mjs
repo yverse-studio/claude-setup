@@ -238,7 +238,7 @@ export const hasOwnModel = (type, dirs) => Boolean(fileModel(type, dirs))
 
 // An Agent call whose `model` is a cheaper tier than its agent file's own `model:` (yskills 2026-11-03: gates
 // always Opus; the reviewer agent files say opus, and a `model: sonnet` on the call would override that).
-// Two exits the Models line allows pass: Opus for a Fable file (Fable out of credits) and a model yskills named.
+// Two exits the Models line allows pass: Opus for a Fable file (no file is on it now) and a model yskills named.
 const RANK = ['haiku', 'sonnet', 'opus', 'fable']
 const rankOf = (model) => RANK.findIndex((t) => String(model ?? '').toLowerCase().includes(t))
 export function downgraded(input, dirs) {
@@ -291,7 +291,7 @@ export function needsTester(text) {
 // the row names it, and a tier the row gives "on L" for a size L brief (`Sonnet; Opus on L`). A thread start whose `model` is another tier was a guess (yskills 2026-10-27); a model yskills named passes when the brief says so.
 const TIERS = ['fable', 'opus', 'sonnet', 'haiku']
 // The thread lead of a role at size M or L (docs/TEAMS.md, Spawn rule, Who builds and who judges): the Programmer lead runs on Opus
-// (yskills 2026-12-23), Sonnet builds as the lead's subagent. Another tier the row names needs the written why (`Model: fable (<why>)`), checked first below.
+// (yskills 2026-12-23), Sonnet builds as the lead's subagent. Another tier the row names needs the written why (`Model: sonnet (<why>)`), checked first below.
 export const LEAD_TIER = { Programmer: { S: 'sonnet', M: 'opus', L: 'opus' } }
 export function wrongModel(text, model, teams) {
   const role = teams && roleOf(text, teams)

@@ -234,7 +234,7 @@ for (const f of anyText('.')) {
     for (const n of readdirSync(join(root, d)).filter((n) => n.endsWith('.md'))) {
       const row = teams.split('\n').find((l) => l.startsWith('|') && l.includes(`](../${d}/${n})`))
       if (!row) errors.push(`docs/TEAMS.md: no team row links ${d}/${n}`)
-      else if (!/\b(Haiku|Sonnet|Opus|Fable|as yskills sets it)\b[^|]*\|\s*$/.test(row)) errors.push(`docs/TEAMS.md: the row of ${d}/${n} names no model in its last column`)
+      else if (!/\b(Haiku|Sonnet|Opus|as yskills sets it)\b[^|]*\|\s*$/.test(row)) errors.push(`docs/TEAMS.md: the row of ${d}/${n} names no model in its last column`)
     }
   }
 }
@@ -297,7 +297,7 @@ if (!budgetLine) errors.push('docs/WORKFLOW.md: the Budget line (Token budget) i
 else if (!/gate verdict tier is in the Models line/.test(budgetLine) || /gate verdict tier is (Opus|Sonnet|Haiku|Fable)/.test(budgetLine)) errors.push('docs/WORKFLOW.md: the Budget line must point to the Models line for the gate verdict tier and name no tier for it (yskills 2026-11-22)')
 else if (!/Opus \(claude-[\w.-]+\)[^\n]*Reviewer's verdict included[^\n]*Opus 5\.6 xhigh/.test(readFileSync(join(root, 'docs/TEAMS.md'), 'utf8'))) errors.push("docs/TEAMS.md: the Models line must say the Reviewer's verdict is Opus 5.6 xhigh (yskills 2026-12-23)")
 for (const f of ['.claude/skills/operator/gate.md', '.claude/skills/operator/roles/tester.md', '.claude/skills/operator/roles/reviewer.md', '.claude/skills/operator/roles/playtester.md', 'docs/WORKFLOW.md']) {
-  if (/\b(Sonnet|Haiku) (review|subagent of the gate|gate|verdict)|never for an S or M gate|Opus only on size L/i.test(readFileSync(join(root, f), 'utf8'))) errors.push(`${f}: runs a gate below Opus; gates are Opus or Fable (docs/TEAMS.md, Models line)`)
+  if (/\b(Sonnet|Haiku) (review|subagent of the gate|gate|verdict)|never for an S or M gate|Opus only on size L/i.test(readFileSync(join(root, f), 'utf8'))) errors.push(`${f}: runs a gate below Opus; gates are Opus (docs/TEAMS.md, Models line)`)
 }
 
 // Rule enforcement: a "never" or "always" rule that only lives in prose is advisory. Each such

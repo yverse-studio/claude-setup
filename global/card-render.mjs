@@ -21,7 +21,7 @@ const PREFLIGHT = `## Before every reply
 - Every ask or pointer carries its clickable link ([title](#cmsg_…), URL); every ask of yskills gets a thread, a PR or a \`Done:\` line the same turn; a skill idea is a PR (\`new-skill\`), no propose_skills card.
 - A PR whose \`Depends on: #n\` is parked or blocked: one chat line the same turn naming both PRs and the fix.
 - Ask yskills only the real moment (a level from his life), goal, taste and the ask-first list; you decide build details, process and order. Levels: Researcher, Planner, Game Designer, build; so is a new system the player sees.
-- Hard round counter (gate.md, Rounds): one Director thread per asset (message_thread, no thread per round); 4-6 Fable director, 7+ a card; you release none; no post per review round; a PASS needs no OK. 3 failed rounds on one asset: re-plan. Picture card, Controls and World life first.
+- Hard round counter (gate.md, Rounds): one Director thread per asset (message_thread, no thread per round); 4-6 Opus director, 7+ a card; you release none; no post per review round; a PASS needs no OK. 3 failed rounds on one asset: re-plan. Picture card, Controls and World life first.
 - He corrects a result: the fix brief gets \`Owner correction: <his message link>\`; no Done: before its row [guard: owner-correction].
 - A new rule is a PR to claude-setup, never only a Project settings edit.
 - A builder between plan gate and build gate is left alone: no relay, no resolve, no status post; one post per gate verdict.
@@ -56,7 +56,7 @@ export function compact(full) {
   const who = flat((part('## Spawn rule', '## Sizes').match(/\*\*Who builds and who judges\*\*[^\n]*/) ?? [''])[0]).replace(/^\*\*Who builds and who judges\*\* \([^)]*\)\. /, '')
   if (!who) throw new Error('coordinator card: docs/TEAMS.md has no "Who builds and who judges" paragraph')
   return [
-    `## Models (docs/TEAMS.md)\n\n${ids}. A model yskills names is used as named. A thread picks no Fable itself. ${who} Task first, then kit, then size; the thread's brief check refuses an unknown kit and a size or role that kit does not allow.`,
+    `## Models (docs/TEAMS.md)\n\n${ids}. A model yskills names is used as named. No Fable. ${who} Task first, then kit, then size; the thread's brief check refuses an unknown kit and a size or role that kit does not allow.`,
     `## Sizes\n\n${sizes.join('\n')}`, `## Roster (thread role: model, effort medium unless said; runs as; all: ROSTER.md)\n\n${roster.join('\n')}`, `## Kits (the team per kit, its roles and sizes: ROSTER.md)\n\n${kits.join(', ')}`,
   ].join('\n\n')
 }

@@ -1001,13 +1001,14 @@ test('team guard: a thread start runs its role on the tier its Roster row names'
   const brief = (role, size) => `Role: ${role} · Kit: setup · Size: ${size}${FULL}\nPrior art: claude-setup/global guards checked -> adapt, because they exist`
   assert.ok(wrongModel(brief('Planner', 'M'), 'sonnet', teams))
   assert.equal(wrongModel(brief('Planner', 'M'), 'opus', teams), null, 'yskills 2026-12-23: the Planner thread is Opus 5.6')
-  assert.equal(wrongModel(brief('Planner', 'M'), 'fable', teams), null, 'the row still names Fable for a hard task')
+  assert.ok(wrongModel(brief('Planner', 'M'), 'fable', teams), 'no Fable any more (yskills 2026-12-27)')
   assert.ok(wrongModel(brief('Programmer', 'M'), 'sonnet', teams), 'an M lead is not a Sonnet thread (yskills 2026-11-22)')
   assert.equal(wrongModel(brief('Programmer', 'M'), 'opus', teams), null, 'the M lead is Opus')
-  // gate.md Rounds 2: the Fable gate director runs as a Designer thread (11-12: that start was refused for lack of a row).
-  assert.equal(wrongModel(brief('Designer', 'S'), 'fable', teams), null, 'the Designer row names Fable for the gate director')
+  // gate.md Rounds 2: the gate director (Opus since 2026-12-27) may run as a Designer thread (11-12: that start was refused for lack of a row).
+  assert.equal(wrongModel(brief('Designer', 'S'), 'opus', teams), null, 'the gate director starts on Opus')
+  assert.ok(wrongModel(brief('Designer', 'S'), 'fable', teams), 'and not on Fable')
   assert.ok(wrongModel(brief('Designer', 'S'), 'sonnet', teams), 'a Designer is never Sonnet')
-  assert.match(teams, /\| Designer .*Fable: art direction, gate director/, 'the Designer row names the gate director')
+  assert.match(teams, /\| Designer .*Opus \(art direction and gate director too\)/, 'the Designer row names the gate director')
   // yskills 2026-11-03: the Tester gate is Opus at every size.
   for (const size of ['S', 'M', 'L']) {
     assert.equal(wrongModel(brief('Tester', size), 'opus', teams), null, `Tester ${size} on Opus`)
@@ -1165,7 +1166,7 @@ test('team guard #761: a loose stamp line passes, only judgment gaps block, the 
   const base = ['Item: M30', 'Plan: #714', 'Acceptance: node --test passes', 'Model: claude-x-1', 'Skills: roles/programmer.md', 'Done when: node --test passes', 'Stop when: two rounds',
     'Start: read MEMORY.md first', 'Threads: list_threads checked, none open on this topic', 'Gate: Reviewer · x before owner', 'Prior art: none, because a test brief']
   const without = (...keys) => base.filter((l) => !keys.some((k) => l.startsWith(`${k}:`)))
-  const dec = (stamp, lines, { role = 'Reviewer', model = 'fable' } = {}) => decide('mcp__hearthbot__start_thread', { title: `${role} · x`, instructions: [stamp, ...lines].join('\n'), model }, [], [], teams).block ?? ''
+  const dec = (stamp, lines, { role = 'Reviewer', model = 'opus' } = {}) => decide('mcp__hearthbot__start_thread', { title: `${role} · x`, instructions: [stamp, ...lines].join('\n'), model }, [], [], teams).block ?? ''
   // (a) the loose stamp line
   assert.equal(dec('Role: Reviewer · Kit: setup · Size: M', base), '', 'fixture: the canonical stamp passes')
   assert.equal(dec('Role · Kit · Size: Reviewer · setup · M', base), '', 'the loose stamp passes')
@@ -1830,7 +1831,7 @@ test('gate folder: files under gate/<asset>/ are free to write, the ledger and g
   assert.match(step('Bash', { command: 'rm /mnt/project-files/gate/o_r_7.json' }) ?? '', /written only by gate-rounds/)
 })
 
-// M30: a brief names its Masterplan item, its plan and what counts as accepted; the Planner of a size L task runs on Fable; Reviewer and Researcher serve every kit.
+// M30: a brief names its Masterplan item, its plan and what counts as accepted; the Planner of a size L task runs on Opus; Reviewer and Researcher serve every kit.
 test('team guard (M30): a brief without Item, Plan or Acceptance names each missing line', async () => {
   const { missingLines } = await import('../global/team-guard.mjs')
   const brief = `Role: Programmer · Kit: setup · Size: M${FULL}`
@@ -1844,29 +1845,31 @@ test('team guard (M30): a brief without Item, Plan or Acceptance names each miss
   assert.deepEqual(missingLines(brief.replace(/\nItem:[^\n]*/, '\nItem: new')), [])
 })
 
-test('team guard (M30): a Planner runs on Opus 5.6, Fable stays allowed for a hard task; Sonnet never', async () => {
+test('team guard (M30): a Planner runs on Opus 5.6, never on Fable or Sonnet', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const id = (tier) => teams.match(new RegExp(`${tier} \\((claude-[\\w.-]+)\\)`, 'i'))[1]
   const brief = (size) => `Role: Planner · Kit: setup · Size: ${size}`
   assert.equal(wrongModel(brief('L'), id('Opus'), teams), null, 'Opus 5.6 is the Planner at L (yskills 2026-12-23)')
-  assert.equal(wrongModel(brief('L'), id('Fable'), teams), null)
+  assert.ok(wrongModel(brief('L'), 'fable', teams))
+  assert.ok(wrongModel(`${brief('L')}\nModel: fable (a hard plan)`, 'fable', teams), 'a reason does not bring Fable back')
+  assert.equal(wrongModel(`${brief('L')}\nModel: fable (yskills named it)`, 'fable', teams), null, 'a model yskills names is used as named')
   assert.ok(wrongModel(brief('L'), id('Sonnet'), teams))
   assert.equal(wrongModel(brief('M'), id('Opus'), teams), null, 'M is Opus too')
   assert.equal(wrongModel(`${brief('M')}\nModel: opus (Fable unavailable)`, id('Opus'), teams), null, 'S5: the way out at M')
   assert.equal(wrongModel(`${brief('L')}\nModel: opus (Fable is out of credits)`, id('Opus'), teams), null, 'the Models line lets Opus take over, said in the brief')
 })
 
-// S5 (#546, yskills 2026-11-13, decision 3): Planner and Reviewer threads run on Fable, a Researcher on Opus, a Programmer on Sonnet; only the Model cells of the Roster changed.
+// S5 (#546, yskills 2026-11-13, decision 3): a Researcher runs on Opus, a Programmer on Sonnet; Planner and Reviewer on Opus, Fable refused everywhere since 2026-12-27.
 test('team guard (S5): the Roster model cells, table-driven', async () => {
   const { wrongModel } = await import('../global/team-guard.mjs')
   const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
   const brief = (role, size, extra = '') => `Role: ${role} · Kit: setup · Size: ${size}${extra}`
   const rows = [
-    ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', false], ['Planner', 'M', 'sonnet', '', true],
-    ['Reviewer', 'M', 'opus', '', false], ['Reviewer', 'M', 'fable', '', false], ['Reviewer', 'S', 'sonnet', '', true],
+    ['Planner', 'M', 'opus', '', false], ['Planner', 'M', 'fable', '', true], ['Planner', 'M', 'sonnet', '', true],
+    ['Reviewer', 'M', 'opus', '', false], ['Reviewer', 'M', 'fable', '', true], ['Reviewer', 'S', 'sonnet', '', true],
     ['Researcher', 'M', 'sonnet', '', true], ['Researcher', 'M', 'opus', '', false],
-    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', false], ['Programmer', 'L', 'fable', '', true], ['Programmer', 'L', 'fable', '\nModel: fable (stuck twice)', false], ['Programmer', 'L', 'fable', '\nModel: fable (xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (effort: xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (at effort xhigh)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (xhigh effort)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (effort medium)', true], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
+    ['Programmer', 'M', 'sonnet', '', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (a small mechanical slice)', false], ['Programmer', 'M', 'opus', '', false], ['Programmer', 'L', 'sonnet', '', true], ['Programmer', 'L', 'opus', '', false], ['Programmer', 'S', 'sonnet', '', false], ['Programmer', 'S', 'opus', '', true], ['Programmer', 'S', 'fable', '', true], ['Programmer', 'S', 'fable', '\nModel: fable (a hook change, hard)', true], ['Programmer', 'L', 'fable', '', true], ['Programmer', 'L', 'fable', '\nModel: fable (stuck twice)', true], ['Programmer', 'L', 'fable', '\nModel: fable (xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (effort: xhigh)', true], ['Programmer', 'L', 'fable', '\nModel: fable (at effort xhigh)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (xhigh effort)', true], ['Programmer', 'M', 'sonnet', '\nModel: sonnet (effort medium)', true], ['Programmer', 'M', 'opus', '\nModel: opus (M lead, not hard)', false],
   ]
   for (const [role, size, model, extra, refused] of rows) assert.equal(!!wrongModel(brief(role, size, extra), model, teams), refused, `${role} ${size} on ${model}${extra ? ' with a reason' : ''}`)
 })
@@ -2129,11 +2132,11 @@ test('gate.md: plan reviews are pass/fail, once; the score-rule pin in check.mjs
   assert.doesNotMatch(readFileSync(join(root, 'scripts/check.mjs'), 'utf8'), /Scored gates \(the score rule\)/)
 })
 
-// yskills 2026-12-01 (anime-filter: six threads ran one look; was #576, one reviewer thread up to 3 rounds): one Fable Director thread carries every gate round of an asset, fresh judges are its subagents.
+// yskills 2026-12-01 (anime-filter: six threads ran one look; was #576, one reviewer thread up to 3 rounds): one Director thread carries every gate round of an asset, fresh judges are its subagents.
 test('gate.md and the Reviewer role: one Director thread per asset carries all rounds', () => {
   const gate = readFileSync(join(root, '.claude/skills/operator/gate.md'), 'utf8')
   assert.match(gate, /One Director thread per asset[\s\S]*every gate round of the asset[\s\S]*no new reviewer thread per round[\s\S]*`Agent` subagents inside it[\s\S]*numbered fixes, each with tile and location/)
-  assert.match(readFileSync(join(root, '.claude/skills/operator/roles/reviewer.md'), 'utf8'), /asset's Director \(Fable[^)]*\), carries all gate rounds[^\n]*numbered fixes[^\n]*never a new reviewer thread per round/)
+  assert.match(readFileSync(join(root, '.claude/skills/operator/roles/reviewer.md'), 'utf8'), /asset's Director \(Opus[^)]*\), carries all gate rounds[^\n]*numbered fixes[^\n]*never a new reviewer thread per round/)
 })
 
 // yskills 2026-12-01: reverse-engineering, the lettered gallery and ungated design proposals are standing rules, in the role files, the gate and the rendered brief files.
