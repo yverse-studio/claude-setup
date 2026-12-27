@@ -41,7 +41,7 @@ and sat behind the owner's passkey, so nobody clicked the real app.
   trigger builds all previews (yland); it waits up to 4 minutes and prints the log tail with the preview URL. The input is refused for vacation-game,
   anime-filter and tellmey, where each branch has its own Preview: there the next due push builds, and with none due the coordinator decides.
   `deploy-watch.yml` catches what still slips. [advisory]
-- **Build minutes** (3,000 free a month, all projects together): `build-minutes.yml` adds them up every 6 hours and opens a `build-minutes: ...`
+- **Build minutes** (3,000 free a month, all projects together): `build-minutes.yml` adds them up every 2 hours and opens a `build-minutes: ...`
   issue in claude-setup from half on; run it by hand to read the minutes per project. How to save them: `operator/roles/programmer.md`, Batch pushes. [advisory]
 - **Changing `build` in `projects/<name>.json`** (anime-filter, 2026-12-01): rerun `new-project` (token_free) so the
   production, preview and main settings follow. A branch pushed *before* the change keeps its own trigger with the old command

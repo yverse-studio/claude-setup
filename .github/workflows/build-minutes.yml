@@ -1,11 +1,12 @@
 name: build-minutes
 
-# Every 6 hours: how many of the 3,000 free Workers Builds minutes has this month used, per project?
+# Every 2 hours: how many of the 3,000 free Workers Builds minutes has this month used, per project?
 # From half on it keeps one `build-minutes: ...` issue open here; the new month closes it
-# (scripts/build-minutes.mjs). Read-only on Cloudflare; writes only this repo's issues.
+# (scripts/build-minutes.mjs). The cache carries the builds already seen, because Cloudflare forgets
+# those of a deleted Preview. Read-only on Cloudflare; writes only this repo's issues.
 on:
   schedule:
-    - cron: '41 */6 * * *'
+    - cron: '41 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,8 +30,14 @@ jobs:
         with:
           node-version: 24
       - run: node --test scripts/build-minutes.test.mjs
+      - uses: actions/cache@v4
+        with:
+          path: build-minutes-ledger.json
+          key: build-minutes-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-minutes-
       - run: node scripts/build-minutes.mjs
         env:
+          LEDGER: build-minutes-ledger.json
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           GITHUB_TOKEN: ${{ github.token }}

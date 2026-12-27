@@ -2,17 +2,20 @@
 // build-minutes: warns before the account's free build minutes run out. The free plan has 3,000 a month for all Workers together, and on
 // 2026-12-27 they were gone with nobody warned (2,190 of the 2,599 minutes GitHub's check runs show came from one project). Cloudflare names
 // no number, only whether the limit is reached, so this adds up how long every build of the month ran: production builds are in a Worker's own
-// build list, builds of Previews only in each Preview's list. Run every 6 hours by .github/workflows/build-minutes.yml; from half of the
+// build list, builds of Previews only in each Preview's list. Run every 2 hours by .github/workflows/build-minutes.yml; from half of the
 // minutes on it keeps one `build-minutes: ...` issue open here, and closes it when the new month starts.
-// The sum is a minimum: Cloudflare drops the builds of a deleted Preview. The repo is public, so only registered projects are named.
-// Only reads Cloudflare; writes only this repo's issues. Reads CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, GITHUB_TOKEN, GITHUB_REPOSITORY.
+// Cloudflare drops the builds of a deleted Preview (about 1,200 of vacation-game's December minutes), so each run keeps what it has seen in a
+// ledger file (LEDGER, carried by the workflow's cache). A Preview made and deleted between two runs is still missed, so the sum stays a minimum
+// and the thresholds sit low. The repo is public, so only registered projects are named.
+// Only reads Cloudflare; writes only this repo's issues. Reads CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, GITHUB_TOKEN, GITHUB_REPOSITORY, LEDGER.
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { redact } from './new-project.mjs'
 import { BOT, readProjects } from './deploy-watch.mjs'
 
 export const FREE_MINUTES = 3000
 export const TITLE = 'build-minutes: '
-const LEVELS = [[0.8, 'almost used up'], [0.5, 'half used']]
+const LEVELS = [[0.7, 'almost used up'], [0.5, 'half used']]
 const PER_PAGE = 50
 const MAX_PAGES = 100
 const AT_ONCE = 4
@@ -41,36 +44,55 @@ async function eachOf(list, run) {
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (queue.length) await run(queue.shift()) }))
 }
 
-// { reached, rows: [{ name, builds, main, previews }], used, unread } for the UTC month of `now`. `cf(path)` answers the result, null on a 404.
-export async function measure(cf, names, now = Date.now()) {
+// The ledger of the last run: { month, builds: { <uuid>: [name, main?, minutes] } }. Another month, no file or a broken one starts empty.
+export function readLedger(text, month) {
+  try {
+    const old = JSON.parse(text)
+    return old.month === month && old.builds && typeof old.builds === 'object' ? old.builds : {}
+  } catch {
+    return {}
+  }
+}
+
+// { month, reached, rows: [{ name, builds, main, previews }], used, unread, ledger } for the UTC month of `now`. `cf(path)` answers the result, null on
+// a 404; `ledger` is the text of the last run's ledger file.
+export async function measure(cf, names, now = Date.now(), ledger = '', log = () => {}) {
   const month = new Date(now).toISOString().slice(0, 7)
   const old = (page) => page.every((b) => String(b.created_on).slice(0, 7) < month)
   const reached = (await cf('/builds/account/limits'))?.has_reached_build_minutes_limit ?? null
-  const rows = new Map()
+  const builds = readLedger(ledger, month)
   const seen = new Set()
+  let lists = 0
   let unread = 0
+  const read = (path, enough) => {
+    lists++
+    return all(cf, path, enough).catch((err) => { unread++; log(`[build-minutes] not read: ${redact(err.message)}`); return [] })
+  }
   const add = async (worker, kind, path) => {
-    const builds = await all(cf, path, old).catch(() => { unread++; return [] })
-    for (const b of builds) {
+    for (const b of await read(path, old)) {
       if (seen.has(b.build_uuid) || !String(b.created_on).startsWith(month)) continue
       seen.add(b.build_uuid)
       const name = names.includes(worker.name) ? worker.name : 'other Workers'
-      const row = rows.get(name) || { name, builds: 0, main: 0, previews: 0 }
       // a Worker with one trigger for all branches has its preview builds in its own list, so the branch decides there
       const isMain = kind === 'worker' && ['main', 'master'].includes(b.build_trigger_metadata?.branch)
-      row.builds++
-      row[isMain ? 'main' : 'previews'] += ranMinutes(b, now)
-      rows.set(name, row)
+      builds[b.build_uuid] = [name, isMain, ranMinutes(b, now)]
     }
   }
   const workers = await all(cf, '/workers/workers')
   await eachOf(workers, async (w) => {
     await add(w, 'worker', `/builds/workers/${w.id}/builds`)
-    const previews = await all(cf, `/builds/workers/${w.id}/previews`).catch(() => { unread++; return [] })
-    for (const p of previews) await add(w, 'preview', `/builds/workers/${w.id}/previews/${p.preview_id}/builds`)
+    for (const p of await read(`/builds/workers/${w.id}/previews`)) await add(w, 'preview', `/builds/workers/${w.id}/previews/${p.preview_id}/builds`)
   })
+  if (unread * 2 > lists) throw new Error(`${unread} of ${lists} build lists could not be read`)
+  const rows = new Map()
+  for (const [name, isMain, minutes] of Object.values(builds)) {
+    const row = rows.get(name) || { name, builds: 0, main: 0, previews: 0 }
+    row.builds++
+    row[isMain ? 'main' : 'previews'] += minutes
+    rows.set(name, row)
+  }
   const sorted = [...rows.values()].sort((a, b) => b.main + b.previews - a.main - a.previews)
-  return { month, reached, rows: sorted, used: sorted.reduce((sum, r) => sum + r.main + r.previews, 0), unread }
+  return { month, reached, rows: sorted, used: sorted.reduce((sum, r) => sum + r.main + r.previews, 0), unread, ledger: JSON.stringify({ month, builds }) }
 }
 
 export function level({ reached, used }) {
@@ -89,31 +111,26 @@ export function report({ month, reached, rows, used, unread }) {
   ].join('\n')
 }
 
-const NEXT = {
-  'half used': 'Next: only pushes that a gate waits for, one per fix round; name the project with the most minutes to the coordinator.',
-  'almost used up': 'Next: the coordinator holds every push that can wait until the 1st and keeps the rest for merges to main.',
-  'used up': 'Next: no build runs until the 1st, neither for a push nor for a merge. Work goes on locally; nothing merges that has to be live before then.',
-}
-
 // One open issue at a time, found by its title and only when this workflow opened it (deploy-watch does the same). A new level renames it and comments.
 export async function keepIssue(gh, self, found) {
   const open = (await gh(`repos/${self}/issues?state=open&creator=${encodeURIComponent(BOT)}&per_page=100`))
     .find((i) => !i.pull_request && i.user?.login === BOT && i.title.startsWith(TITLE))
   const now = level(found)
   const rank = (l) => ['half used', 'almost used up', 'used up'].findIndex((name) => name === l)
-  // Within a month the minutes only grow. A lower sum means a list was not read or a Preview was deleted, no reason to call the warning off.
+  // Within a month the minutes only grow: a lower sum (a lost ledger) calls no warning off. Only "used up" is Cloudflare's own word, so its no ends it.
   const said = open?.title.endsWith(`(${found.month})`) ? open.title.slice(TITLE.length).replace(/ \(.*$/, '') : null
-  if (said && rank(now) <= rank(said)) return `#${open.number} already says so`
+  const takenBack = said === 'used up' && found.reached === false
+  if (said && !takenBack && rank(now) <= rank(said)) return `#${open.number} already says so`
   if (!now) {
     if (!open) return 'nothing to do'
     await gh(`repos/${self}/issues/${open.number}`, 'PATCH', { state: 'closed', state_reason: 'completed' })
     return `closed #${open.number}`
   }
   const title = `${TITLE}${now} (${found.month})`
-  const body = `${report(found)}\n\n${NEXT[now]}\n\nThis issue closes by itself in the new month. Opened by \`.github/workflows/build-minutes.yml\` (\`scripts/build-minutes.mjs\`).`
+  const body = `${report(found)}\n\nWhat to do at each level: \`.claude/skills/operator/templates/loop/routine.md\`, step 8. This issue closes by itself in the new month. Opened by \`.github/workflows/build-minutes.yml\` (\`scripts/build-minutes.mjs\`).`
   if (!open) return `opened #${(await gh(`repos/${self}/issues`, 'POST', { title, body })).number}`
   await gh(`repos/${self}/issues/${open.number}`, 'PATCH', { title, body })
-  await gh(`repos/${self}/issues/${open.number}/comments`, 'POST', { body: `Now ${now}.\n\n${report(found)}\n\n${NEXT[now]}` })
+  await gh(`repos/${self}/issues/${open.number}/comments`, 'POST', { body: `Now ${now}.\n\n${report(found)}` })
   return `#${open.number} now says ${now}`
 }
 
@@ -135,7 +152,11 @@ async function main() {
     if (!res.ok) throw new Error(`GitHub ${method} ${path}: ${res.status}`)
     return res.json()
   }
-  const found = await measure(cf, readProjects().map((p) => p.name))
+  const file = process.env.LEDGER
+  let ledger = ''
+  try { ledger = readFileSync(file, 'utf8') } catch { console.log('[build-minutes] no ledger of an earlier run: builds of already deleted Previews are missing') }
+  const found = await measure(cf, readProjects().map((p) => p.name), Date.now(), ledger, console.log)
+  if (file) writeFileSync(file, found.ledger)
   console.log(report(found))
   console.log(`[build-minutes] issue: ${await keepIssue(gh, self, found)}`)
 }
