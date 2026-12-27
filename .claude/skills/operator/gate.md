@@ -259,7 +259,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   `Gate <score>/5 (<size>, round <n>)`, plus `[important]` for auth, payments, data or launch.
   1. **Rounds 1 to 3** (pictures, looks and code only) run at the score rule: pass at 4.5, at 4.8 when the PR is important (5/5 for the pass/fail checks).
   2. **Rounds 4 to 6** run only after a **Fable director** (`docs/TEAMS.md`, Models line) re-planned: the asset's Director thread (item 7); with no Director yet, the coordinator starts one Fable thread, which stays the Director. It runs `node ~/.claude/claude-setup/gate-rounds.mjs direct <asset> --plan <file>` (the hook records it only
-     from a Fable session; with no model known, a Fable `Agent`'s whole plan, #1023) and the builders follow its plan. A round 4 without it is refused.
+     from a Fable session; with no model known, a Fable `Agent`'s whole plan, #1023) and the builders follow its plan.
      The Director plans round 4 and then judges through fresh subagents (item 7), so no verdict is its own pass. A new Director's brief is `Role: Reviewer · Kit: <the project's kit> · Size: S` (a Designer on a kit that has one is also allowed) with the Fable `Model:` (`docs/TEAMS.md`, Roster and Models line), plus
      `Round: 4` and `Asset: <name>`; the Director reads the three gate reports and writes exact instructions: what to change, with
      numbers, and what to stop doing.
@@ -267,6 +267,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      `request_decision`), recorded with `gate-rounds.mjs card <asset> --ref <cmsg id>`; the hook checks that this session
      posted that card. The card opens 3 more rounds; the thread goes on with the recommended option. Money, secrets, public
      posts and deleting a live project or database still wait for his tap (operator `SKILL.md`, Cards).
+     A yes given elsewhere: he writes only `Runde <n> für <repo>#<pr>`, a laptop thread starts on that message and runs `card <asset> --ref <its id> --round <n>`: that one round (#1068).
   4. **A merge needs a counted pass** (fail closed; director ruling, PR #444 round 4) [guard: hook global/gate-rounds.mjs]: the merge is refused when the asset has no
      ledger or its last round is not a pass (4.5, 4.8 important). Only yskills' answer on a card frees a version under the threshold
      (`gate-rounds.mjs waive <asset> --ref <cmsg id>`; his tap on the **first** option of that `request_decision` card, so the card lists the option that frees the merge first).
@@ -280,7 +281,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
      ran rounds before the ledger existed is imported once: `gate-rounds.mjs init <asset> --round <n>`. A defect that fails the same check twice still gets a diagnosis before the next fix
      (`character-workflow.md`, step 4); three failed rounds on one asset still mean a re-plan, now the Fable director.
   7. **One Director thread per asset** (yskills 2026-12-01, anime-filter: six threads ran one look; was "one reviewer thread, up to 3 rounds", #576): for owner-facing results and named assets, ONE Reviewer thread, the Director (tier: Models line, `docs/TEAMS.md`), carries every gate round of the asset, from round 1 to the PASS; the coordinator reaches it with `message_thread` and starts no new reviewer thread per round, also not for rounds 4 to 6 (the Director records `gate-rounds.mjs direct` itself, round 2 above) [guard: hook global/gate-rounds.mjs]
-     and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location. Round 7 and later still need the card (item 3).
+     and not after 3 FAILs. Fresh judges come as `Agent` subagents inside it (a reviewer, evaluator or design-critic per round, given the rubric, the frames and the last table, never the earlier verdicts' prose, so habituation stays out). The ledger holds the round, so the thread counts up with no new brief. Every FAIL lists numbered fixes, each with tile and location.
      (Only the count and the round-4 director wall are enforced; one thread per asset and the numbered fixes are not.)
   Security review of 2026-11-12 (tests `bypass 1` to `bypass 3` in `scripts/gate-rounds.test.mjs`) closed the walk-arounds: the proofs sit in the CLI too, a counter call is only `node <path>/gate-rounds.mjs <verb>` or a plain read, and a verdict counts only from a gate role or a real reviewer agent of the session whose prompt did not already hold the gate headline (a builder cannot pass or merge its own work).
   Round 2 of that review (tests `finding 1` to `finding 4`): a path is compared with its `..`, `./` and `//` collapsed; a `record` grant carries the sha256 of the body the
@@ -290,8 +291,7 @@ How to undo a merge, by kind of change (write the line into the PR's "undo" line
   Limits, said plainly: the ledger lives in the project's shared folder (one project's threads share it); a session without
   hooks (the project chat) cannot be stopped itself, but every thread it starts checks its brief. `CLAUDE_SETUP_RULE_GUARD=off` is the one off switch; nobody sets it. It stops careless and honest-mistake
   releases, not an agent that writes its own script around the hook (shell writes other than the literal ledger path are not stopped); a new PR for the same work is a new asset and starts at round 1; the hook does not know who posts a verdict (rounds 1 to 3 are free, so a poster can claim a pass); a PR merged by
-  a person in the GitHub UI is outside it. The next step is a counter a CI workflow writes (a required status or label) that the
-  hook only reads.
+  a person in the GitHub UI is outside it.
 - **Picture card first** (vacation-game 2026-11-12: a hub nobody asked for was built and nearly merged) [guard: hook global/gate-rounds.mjs]: a new hub, start
   screen, main menu or art style is shown to yskills as ONE card of pictures (2 or 3 directions, references from current
   games of that kind, per `roles/designer.md`, Vote cards) before any build. A PR (title or body) that names a hub, start screen, title screen, main menu or art or visual style must

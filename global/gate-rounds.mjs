@@ -75,6 +75,25 @@ export const fromHuman = (r) => !selfScheduled(r) && (r?.type === 'user'
   : r?.type === 'attachment' && r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human' && r.attachment.commandMode === 'prompt' && r.attachment.isMeta !== true
     && (r.attachment.verifiedSlackHumanTurn === true || r.attachment.projectsUserTurn === true))
 export const STOP_WORD = /^\W*(stop+|stopp+|pause|halt)\W*$/i
+// yskills' typed yes to one extra round (`card --round`, gate.md Rounds 3): the message that started this session, still their newest here, alone in its wake
+// (what they type arrives escaped), whose whole text is "Runde <n> für <repo>#<pr>". Only the captured row counts (scripts/fixtures/typed-yes): turn 1, projectsUserTurn.
+const TYPED = /^\s*<wake\b[^>]*>\s*(?:<project\b[^>]*>\s*)?(?:<thread\b[^>]*>\s*)?<message\b(?=[^>]*\sfrom="human")(?=[^>]*\strust="principal")(?=[^>]*\sid="(cmsg_\w+)")[^>]*>([^<]*)<\/message>\s*(?:<\/thread>\s*)?(?:<\/project>\s*)?(?:<system-note>[^<]*<\/system-note>\s*)*<\/wake>\s*$/
+const YES = /^\s*(?:ja,?\s+)?runde\s+(\d+)\s+für\s+([\w.\/-]+#\d+)\s*[.!]?\s*$/i
+export function typedYes(transcript, ref, asset, round) {
+  const t = String(transcript)
+  for (let i = t.lastIndexOf('"human"'); i >= 0;) {
+    const a = t.lastIndexOf('\n', i) + 1, b = t.indexOf('\n', i)
+    let r = null
+    try { r = JSON.parse(t.slice(a, b < 0 ? t.length : b)) } catch { /* not a row */ }
+    if (r && fromHuman(r)) { // the newest one decides: whatever they wrote after the yes takes it back
+      const m = r.type === 'user' && r.projectsUserTurn === true && r.turnPosition?.turnIndex === 1 && r.isSidechain === false && typeof r.message?.content === 'string' ? r.message.content.match(TYPED) : null
+      const y = m && m[1] === ref ? m[2].normalize('NFC').match(YES) : null
+      return !!y && Number(y[1]) === round && `/${String(asset).toLowerCase()}`.endsWith(`/${y[2].toLowerCase()}`)
+    }
+    i = a > 0 ? t.lastIndexOf('"human"', a - 1) : -1
+  }
+  return false
+}
 
 // ---- grants (security review 2026-11-12, finding 1): the proofs for init, direct, card, picture and waive are read by the hook, and the
 // CLI refuses those verbs without the short grant the hook leaves after it checked them. A call that bypasses the hook (a copy of this
@@ -84,7 +103,8 @@ const BODIED = ['record', 'post', 'direct'] // the grant carries the digest of t
 const bodyOf = (verb, rest) => verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : rest[rest.indexOf('--body-file') + 1]
 // A named asset is plain word characters: no slash, space or #, so it cannot spell a PR ledger (owner/repo#n and "owner/repo n" share one file key).
 export const namedProblem = (asset) => /^[\w.-]+$/.test(String(asset)) && !/_\d+$/.test(String(asset)) ? null : 'record: only a plain named asset (letters, digits, - . _; not ending in _<number>, no owner/repo#n); a PR verdict goes through "post" or the comment tool (gate.md, Rounds)'
-const grantRef = (verb, rest, ref) => verb === 'init' ? rest[rest.indexOf('--round') + 1] : verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : BODIED.includes(verb) ? rest[rest.indexOf('--body-file') + 1] : ref
+const oneRound = (verb, rest) => verb === 'card' && rest.includes('--round') ? Number(rest[rest.indexOf('--round') + 1]) : null // card --round <n>: the typed yes, bound into the grant, so it never opens the 3 rounds of a card
+const grantRef = (verb, rest, ref) => oneRound(verb, rest) !== null ? `${ref}#${oneRound(verb, rest)}` : verb === 'init' ? rest[rest.indexOf('--round') + 1] : verb === 'direct' ? rest[rest.indexOf('--plan') + 1] : BODIED.includes(verb) ? rest[rest.indexOf('--body-file') + 1] : ref
 export const GRANT_SECONDS = 120
 const grantFile = (dir, verb, asset) => join(dir, 'grants', `${verb}.${basename(fileOf(dir, asset))}`)
 // The hook reads the command before the shell expands it, the CLI after: both sides key the grant on the same form (gate round 1 of the #450 re-land).
@@ -164,9 +184,12 @@ export function roundProblem(l, round) {
   if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
   if (round <= FREE_ROUNDS) return null
   if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
-  if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + CARD_ROUNDS)) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
+  if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + (l.card.rounds ?? CARD_ROUNDS))) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
+
+// card --round: only the next round, and only one that needs a card.
+const oneRoundProblem = (l, n) => n === lastRound(l) + 1 && n > DIRECTED_ROUNDS && roundProblem(l, n) ? null : `card --round: ${n} is not a round of ${l.asset} that waits for a card (the ledger stands at round ${lastRound(l)}; gate.md, Rounds).`
 
 export function recordRound(l, { round, score, important }, at = new Date().toISOString()) {
   const imp = l.important || !!important
@@ -477,7 +500,12 @@ function bashProblem(cmd, dir, ctx) {
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
       const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
       if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt named neither the plan file nor its first line.'}`
-      if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
+      const one = oneRound(verb, s.args)
+      if (one !== null) {
+        const why = oneRoundProblem(readLedger(dir, s.args[at + 2]), one)
+        if (why) return why
+        if (!ctx.typedYes?.(ref, s.args[at + 2], one)) return `gate ledger: "card --round ${one}" needs --ref <cmsg id> of the message by yskills that started this session, whose whole text is "Runde ${one} für <repo>#<pr>", with none of theirs after it. A relay, a note, a quote or another wording does not count (gate.md, Rounds).`
+      } else if (['card', 'picture', 'waive'].includes(verb) && !(ref && cardProof(ref, ctx.calls ?? []))) return `gate ledger: "${verb}" needs --ref <cmsg id> of a request_decision card this session posted (it was not found in this session).`
       if (verb === 'waive' && !(ctx.humanAfter?.(ref))) return 'gate ledger: waive needs yskills\' tap on the FIRST option of that card in this session (the card lists the option that frees the gate first); none arrived yet, or he tapped another option.'
       if (verb === 'record' && namedProblem(s.args[at + 2])) return namedProblem(s.args[at + 2])
       let body = null // the content this check read: a record grant carries its digest (finding 2)
@@ -650,6 +678,7 @@ const USAGE = `usage: gate-rounds.mjs <cmd> <asset> [...]   asset = owner/repo#p
   init --round <n>            import the rounds that ran before the ledger existed (once)
   direct --plan <file>        record the Fable director (the hook allows it only from a Fable session)
   card --ref <cmsg id>        record the card to yskills (the hook checks this session posted it)
+  card --ref <cmsg id> --round <n>   yskills' "Runde <n> für <repo>#<pr>" started this session: opens that one round
   picture --ref <cmsg id>     record the picture card for a new hub, start screen or style
   waive --ref <cmsg id>       yskills answered the card: a below-threshold version may merge
   merge [--squash|--merge|--rebase] [--auto] [--delete-branch]   merge owner/repo#n if its last round passed (runs gh)
@@ -669,7 +698,7 @@ export function cli(argv, env = process.env) {
   if (cmd === 'check') return roundProblem(l, Number(rest[0])) ? fail(roundProblem(l, Number(rest[0]))) : { code: 0, text: 'ok' }
   const bodyText = BODIED.includes(cmd) ? read(flag(rest, cmd === 'direct' ? '--plan' : '--body-file') ?? '') : null // read once: this text is hashed for the grant and then counted
   if (GRANTED.includes(cmd)) {
-    const key = cmd === 'init' ? flag(rest, '--round') : cmd === 'direct' ? flag(rest, '--plan') : BODIED.includes(cmd) ? flag(rest, '--body-file') : flag(rest, '--ref')
+    const key = cmd === 'init' ? flag(rest, '--round') : cmd === 'direct' ? flag(rest, '--plan') : BODIED.includes(cmd) ? flag(rest, '--body-file') : grantRef(cmd, rest, flag(rest, '--ref'))
     if (!takeGrant(dir, cmd, asset, key, Date.now(), bodyText)) return fail(`${cmd}: refused: the hook (global/rule-guard.mjs) checks the proof for this verb and leaves a short grant; none was found for this call (a record or post body that changed after the hook read it counts as none). Run it as "node ~/.claude/claude-setup/gate-rounds.mjs ${cmd} <asset> ..." in a session where the hook is on (gate.md, Rounds).`)
   }
   if (cmd === 'init') {
@@ -729,7 +758,9 @@ export function cli(argv, env = process.env) {
   if (!ref || !cmsg.test(ref)) return fail(`${cmd}: --ref <cmsg id> is required`)
   const at = new Date().toISOString()
   if ([l.card?.ref, l.picture?.ref].includes(ref) && cmd !== 'waive') return fail(`${cmd}: ${ref} is already recorded as another card of this asset; one card, one purpose`)
-  if (cmd === 'card') return save({ ...l, card: { ref, round: lastRound(l), at } })
+  const one = oneRound(cmd, rest)
+  if (one !== null && oneRoundProblem(l, one)) return fail(oneRoundProblem(l, one))
+  if (cmd === 'card') return save({ ...l, card: { ref, round: lastRound(l), ...(one === null ? {} : { rounds: 1 }), at } })
   if (cmd === 'picture') return save({ ...l, picture: { ref, at } })
   if (cmd === 'waive' && ref !== l.card?.ref) return fail('waive: --ref must be the card recorded with `card` for this asset (yskills answered that one)')
   if (cmd === 'waive') return save({ ...l, waived: { ref, at } })
