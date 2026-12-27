@@ -31,9 +31,10 @@ jobs:
         with:
           node-version: 24
       - run: node --test scripts/build-minutes.test.mjs
+      # Only a scheduled run: a pull request from a fork's own main lists under this file and branch too.
       - name: The ledger of the last green run this month
         run: |
-          id="$(gh run list --workflow build-minutes.yml --branch main --status success --created ">=$(date -u +%Y-%m-01)" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          id="$(gh run list --workflow build-minutes.yml --branch main --event schedule --status success --created ">=$(date -u +%Y-%m-01)" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           if [ -n "$id" ]; then gh run download "$id" --name ledger --dir ledger; fi
         env:
           GH_TOKEN: ${{ github.token }}

@@ -38,7 +38,7 @@ test('measure adds main and preview builds of this month over all pages, each bu
   }), ['game', 'yland'], NOW)
   const { ledger, ...sums } = found
   assert.equal(Object.keys(JSON.parse(ledger).builds).length, 65)
-  assert.doesNotMatch(ledger, /private/)
+  assert.doesNotMatch(ledger, /private|p1a/)
   assert.deepEqual(sums, {
     month: '2026-12', reached: false, used: 99, unread: 0,
     rows: [{ name: 'game', builds: 62, main: 60, previews: 30 }, { name: 'yland', builds: 2, main: 3, previews: 4 }, { name: 'other Workers', builds: 1, main: 2, previews: 0 }],
@@ -68,10 +68,10 @@ test('readLedger takes only plain entries and registered names: its text reaches
   for (const broken of ['', 'null', '[]', '{"month":"2026-12"}', JSON.stringify({ month: '2026-11', builds })]) assert.deepEqual(readLedger(broken, '2026-12', ['game']), {})
 })
 
-test('the job with the Cloudflare key restores no Actions cache: any other workflow on main can write one', () => {
+test('the job with the Cloudflare key takes the ledger only from its own scheduled runs, never from a cache or a fork', () => {
   const yml = readFileSync(new URL('../.github/workflows/build-minutes.yml', import.meta.url), 'utf8')
-  assert.doesNotMatch(yml, /uses: actions\/cache/)
-  assert.match(yml, /gh run list --workflow build-minutes\.yml --branch main --status success/)
+  assert.doesNotMatch(yml, /actions\/cache/)
+  assert.match(yml, /gh run list --workflow build-minutes\.yml --branch main --event schedule --status success/)
 })
 
 test('measure says which lists it could not read, and fails when most of them or the Workers are unreadable', async () => {
