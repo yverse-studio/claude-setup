@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// build-logs: lists the 10 newest Workers Builds (status, branch, commit) and prints the tail of the latest log, so a cloud thread (which
+// build-logs: says whether the account's free build minutes are used up, lists the 10 newest Workers Builds (status, branch, commit) and prints the tail of the latest log, so a cloud thread (which
 // cannot open the Cloudflare dashboard) can read why a build failed. Run by
 // .github/workflows/build-logs.yml (workflow_dispatch). Every line goes through new-project's
 // redact(): ids, uuids and token-like strings never reach the public Actions log.
@@ -44,6 +44,16 @@ export function recentLines(builds) {
 export const STUCK_MINUTES = 10
 export function openBuilds(builds, now = Date.now(), minutes = STUCK_MINUTES) {
   return (builds || []).filter((b) => b.status !== 'stopped' && now - Date.parse(b.created_on) > minutes * 60000)
+}
+
+// The free plan has 3,000 build minutes a month for all Workers of the account together. After 13:38 UTC on 2026-12-27 every build of two
+// projects ended as "skipped" with no reason in its log or on the PR check. An empty pot is the likely cause; this line proves or clears it.
+// Cloudflare says only whether the limit is reached and when it refreshes, no number; a paid plan has neither.
+export async function limitLine(cf) {
+  const answer = await cf('/builds/account/limits').then((r) => r.json?.result || {}, (e) => ({ refused: e.message }))
+  const reached = answer.has_reached_build_minutes_limit
+  const state = reached === true ? 'USED UP' : reached === false ? 'not used up' : `unknown, Cloudflare answered ${answer.refused || JSON.stringify(answer)}`
+  return scrub(`[build-logs] free build minutes: ${state}${answer.build_minutes_refresh_on ? `, they refresh on ${answer.build_minutes_refresh_on}` : ''}`)
 }
 
 // Branch names go into an API body, not a shell, but the Actions log is public: plain git ref characters only.
@@ -156,6 +166,7 @@ async function main() {
   const workers = (await cf('/workers/workers?per_page=100')).json?.result || []
   const worker = workers.find((w) => w.name === name)
   if (!worker) throw new Error(`no Worker named ${name} in this account`)
+  console.log(await limitLine(cf)) // before a build is started or listed: with no minutes left the rest is no surprise
   const listBuilds = async () => (await cf(`/builds/workers/${worker.id}/builds?per_page=50`)).json?.result || []
   const branch = process.env.BUILD_BRANCH || ''
   if (branch && !validBranch(branch)) throw new Error(`BUILD_BRANCH "${scrub(branch)}" is not a plain git branch name`)
