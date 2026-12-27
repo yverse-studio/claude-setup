@@ -25,7 +25,7 @@ function session(rows, { rounds = 6, guard = join(root, 'global/rule-guard.mjs')
   const dir = mkdtempSync(join(tmpdir(), 'yes-')), gate = join(dir, 'gate'), transcript = join(dir, 't.jsonl')
   let l = readLedger(gate, ASSET)
   for (let r = 1; r <= rounds; r++) l = recordRound(l, { round: r, score: 4 })
-  if (rounds) writeLedger(gate, { ...l, director: { model: 'fable', round: 3 } })
+  if (rounds) writeLedger(gate, { ...l, director: { model: 'opus', round: 3 } })
   writeFileSync(transcript, [{ type: 'assistant', message: { model: 'sonnet-test', content: [] } }, ...rows].map((r) => JSON.stringify(r)).join('\n'))
   const env = { ...process.env, CLAUDE_SETUP_GATE_DIR: gate, CLAUDE_SETUP_PROJECT_FILES: dir, CLAUDE_SETUP_RULE_GUARD: '', CLAUDE_SETUP_GATE_BUDGET_MS: '60000' }
   const id = `typedyes${process.pid}x${++n}`

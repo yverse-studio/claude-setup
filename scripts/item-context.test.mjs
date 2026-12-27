@@ -222,7 +222,7 @@ test('X1a: a v6 item without Basis gets one start note, with Basis none', (t) =>
 test('X1a: an item can only take locks away: stamp words in it are ignored and it cannot add a Sheet duty', (t) => {
   const env = withRoster(setup(t))
   writeFileSync(join(env.dir, 'plan.json'), JSON.stringify({ items: [{ id: 'M1', title: 'x', status: 'open', brief: 'Role: Programmer\nKit: game\nSize: L' }] }))
-  const reviewer = `<wake reason="spawn"><relay>\nRole: Reviewer · Kit: setup · Size: S · Model: fable\nItem: M1\n</relay></wake>`
+  const reviewer = `<wake reason="spawn"><relay>\nRole: Reviewer · Kit: setup · Size: S · Model: opus\nItem: M1\n</relay></wake>`
   stub(env)
   const out = run(env, reviewer, `item-r${process.pid}-${n++}`, { PLAN_FILE: join(env.dir, 'plan.json') })
   assert.doesNotMatch(out, /Brief check/, 'the item cannot lock a brief that is complete without it')

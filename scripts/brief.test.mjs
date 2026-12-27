@@ -11,7 +11,6 @@ import { briefCheck } from '../global/rule-guard.mjs'
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const teams = readFileSync(join(root, 'docs/TEAMS.md'), 'utf8')
 const SONNET = teams.match(/Sonnet \((claude-[\w.-]+)\)/)[1]
-const FABLE = teams.match(/Fable \((claude-[\w.-]+)\)/)[1]
 const OPUS = teams.match(/Opus \((claude-[\w.-]+)\)/)[1]
 const START = 'mcp__hearthbot__start_thread'
 const FULL = '\nGate: Reviewer thread before owner\nItem: M30\nPlan: #714\nAcceptance: node --test passes\nModel: claude-x-1\nThreads: list_threads checked, none open on this topic\nPrior art: none, because a test brief\nSkills: x\nDone when: node --test passes\nStop when: two rounds\nStart: read MEMORY.md first, then CLAUDE.md'
@@ -174,7 +173,7 @@ test('a builder, designer or animator brief at size L needs `Gate: <reviewer thr
   assert.ok(!gateGap('Programmer', 'setup', 'M'), 'size M: a missing Gate line is a fill, not an ask (#780)')
   assert.deepEqual(ask('Programmer', 'setup', 'L', '\nGate: Reviewer · x before owner'), {}, 'with the line it starts')
   assert.ok(gateGap('Programmer', 'setup', 'L', '\nGate: later'), 'the line says before owner')
-  assert.deepEqual(decide(START, { brief: `Role: Reviewer · Kit: setup · Size: M${FULL.replace(/\nGate:[^\n]*/, '')}`.replace('Prior art: none, because a test brief', 'Prior art: gate.md and the setup checks -> adapt, because they exist'), title: 'Reviewer · x', model: teams.match(/Fable \((claude-[\w.-]+)\)/)[1] }, [], [], teams), {}, 'a gate role is not asked for a Gate line')
+  assert.deepEqual(decide(START, { brief: `Role: Reviewer · Kit: setup · Size: M${FULL.replace(/\nGate:[^\n]*/, '')}`.replace('Prior art: none, because a test brief', 'Prior art: gate.md and the setup checks -> adapt, because they exist'), title: 'Reviewer · x', model: teams.match(/Opus \((claude-[\w.-]+)\)/)[1] }, [], [], teams), {}, 'a gate role is not asked for a Gate line')
 })
 
 test('the generator fills the Gate line for builder, designer and animator briefs at size M and L', () => {

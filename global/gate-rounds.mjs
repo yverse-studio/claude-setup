@@ -3,7 +3,7 @@
 // coordinator released rounds itself, a gate asked to merge at 4.2). The one home of the rule is operator/gate.md (Rounds).
 // The counter is a ledger file per asset (a PR or any named asset) in the project's shared folder, so a fresh thread goes on
 // from it. rule-guard calls gateStep (PreToolUse) and gateBrief (UserPromptSubmit); this file is also the CLI threads use.
-//   rounds 1-3: judged at 4.5 (4.8 when important)   rounds 4-6: only with a Fable director   round 7+: only with a card to yskills
+//   rounds 1-3: judged at 4.5 (4.8 when important)   rounds 4-6: only with an Opus director   round 7+: only with a card to yskills
 // CLI: gate-rounds.mjs status|check|init|direct|card|picture|waive <asset> ...   (usage text below)
 // Fail closed: a gate-shaped call whose check throws is refused. CLAUDE_SETUP_RULE_GUARD=off turns the hook (not the CLI) off.
 import { execFileSync } from 'node:child_process'
@@ -16,9 +16,10 @@ import * as rules from './rule-guard.mjs' // ownerRows, ownerRowProblems (#867);
 export const THRESHOLD = 4.5
 export const IMPORTANT_THRESHOLD = 4.8
 export const FREE_ROUNDS = 3 // rounds 1-3 need nothing
-export const DIRECTED_ROUNDS = 6 // rounds 4-6 need a Fable director; 7+ need a card
+export const DIRECTED_ROUNDS = 6 // rounds 4-6 need a director; 7+ need a card
 export const CARD_ROUNDS = 3 // a card to yskills opens three more rounds
-export const DIRECTOR = 'fable' // the tier; the id is in docs/TEAMS.md (Models line)
+export const DIRECTOR = 'opus' // the tier (was fable until yskills 2026-12-27); the id: docs/TEAMS.md
+const isDirector = (model) => String(model ?? '').toLowerCase().includes(DIRECTOR)
 
 const read = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 export const threshold = (important) => (important ? IMPORTANT_THRESHOLD : THRESHOLD)
@@ -142,14 +143,14 @@ export function reviewerProof(body, calls = []) {
   const lead = (t) => norm(leadLine(t))
   return !!line && calls.some((c) => /^(Agent|Task)$/.test(c.name) && REVIEWER.test(String(c.input?.subagent_type ?? '')) && (lead(c.result) === line || (c.report && lead(c.report) === line)) && !norm(c.input?.prompt ?? '').includes(line))
 }
-// Cloud director (model unknown): the whole plan came out of this session's Agent call on Fable, whose prompt held neither the plan's first
-// line, any plan line of 40+ characters, nor the --plan path or file name (a Fable told to echo the plan is no director). Limit (#1025): a
-// Fable told to echo a file under another name still passes.
+// Cloud director (model unknown): the whole plan came out of this session's Agent call on Opus, whose prompt held neither the plan's first
+// line, any plan line of 40+ characters, nor the --plan path or file name (one told to echo the plan is no director). Limit (#1025): one
+// told to echo a file under another name still passes.
 export function directorProof(plan, calls = [], file = '') {
   const text = norm(plan), names = [file, basename(String(file))].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2)
   const lines = [norm(leadLine(plan)), ...String(plan).split('\n').map(norm).filter((l) => l.length >= 40)].filter(Boolean)
   return text.length >= 200 && calls.some((c) => { const p = String(c.input?.prompt ?? ''); const ran = c.reportModel || c.resolvedModel || c.input?.model // the harness's model of the run first, the asked one only when it names none
-    return /^(Agent|Task)$/.test(c.name) && !c.error && /fable/i.test(String(ran ?? '')) && [c.result, c.report].some((t) => norm(t ?? '').includes(text)) && !lines.some((l) => norm(p).includes(l)) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
+    return /^(Agent|Task)$/.test(c.name) && !c.error && isDirector(ran) && [c.result, c.report].some((t) => norm(t ?? '').includes(text)) && !lines.some((l) => norm(p).includes(l)) && !names.some((n) => p.toLowerCase().replace(/\\/g, '/').includes(n.replace(/\\/g, '/'))) })
 }
 export function authorProblem(body, ctx = {}) {
   if (GATE_ROLE.test(ctx.role ?? '') || reviewerProof(body, ctx.calls ?? [])) return null
@@ -183,7 +184,7 @@ export function roundProblem(l, round) {
   if (round < last) return `round ${round} is behind the ledger (${l.asset} stands at round ${last}): the count belongs to the asset, never restarts (gate.md, Rounds).`
   if (lastPass(l) && round <= (firstPass(l) ?? 0) + POLISH_ROUNDS) return null
   if (round <= FREE_ROUNDS) return null
-  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs a Fable director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Fable thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only a Fable session can record it; in a cloud thread, a plan a Fable Agent wrote). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
+  if (round <= DIRECTED_ROUNDS && !l.director) return `round ${round} of ${l.asset} needs an Opus director: rounds 1 to ${FREE_ROUNDS} are done without a pass. Ask the asset's Director thread (or the coordinator for one Opus thread when none exists); it runs "node ~/.claude/claude-setup/gate-rounds.mjs direct ${l.asset} --plan <file>" (only an Opus session can record it, never the builder's). Rounds 4 to 6 follow its plan (gate.md, Rounds).`
   if (round > DIRECTED_ROUNDS && !(l.card && round <= l.card.round + (l.card.rounds ?? CARD_ROUNDS))) return `round ${round} of ${l.asset} needs a card to yskills: ${DIRECTED_ROUNDS} rounds ran without a pass. Post ONE request_decision (what it does, why it fails, 2-3 ideas, one recommended), then "node ~/.claude/claude-setup/gate-rounds.mjs card ${l.asset} --ref <the card's cmsg id>" (gate.md, Rounds).`
   return null
 }
@@ -230,8 +231,8 @@ export function gateBrief(brief, { model = null, dir = ledgerDir() } = {}) {
     else {
       const l = readLedger(dir, asset)
       const why = l.rounds.length ? roundProblem(l, round) : round > 1 ? `${asset} has no ledger: import its history first with "gate-rounds.mjs init ${asset} --round ${round - 1}"` : null
-      // The Fable Designer or Reviewer thread (the setup kit has no Designer) that becomes the director is the one start allowed to name a directed round before the director exists; a Fable Planner is not.
-      const directorStart = /fable/i.test(model ?? '') && /^[ \t>-]*Role:[ \t]*(Designer|Reviewer)\b/im.test(String(brief).replace(/[*_`]/g, '')) && round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && round === lastRound(l) + 1 && !l.director && !lastPass(l)
+      // The Opus Designer or Reviewer thread (the setup kit has no Designer) that becomes the director is the one start allowed to name a directed round before the director exists; a Planner is not.
+      const directorStart = isDirector(model) && /^[ \t>-]*Role:[ \t]*(Designer|Reviewer)\b/im.test(String(brief).replace(/[*_`]/g, '')) && round > FREE_ROUNDS && round <= DIRECTED_ROUNDS && round === lastRound(l) + 1 && !l.director && !lastPass(l)
       if (why && !directorStart) out.push(why)
     }
   }
@@ -499,7 +500,9 @@ function bashProblem(cmd, dir, ctx) {
       const ref = s.args[s.args.indexOf('--ref') + 1]
       if (verb === 'init' && !(Number(s.args[s.args.indexOf('--round') + 1]) >= 1)) return 'gate ledger: init imports the rounds that already ran: --round <n> with n of 1 or more (gate.md, Rounds).'
       const planFile = verb === 'direct' ? bodyOf(verb, s.args.slice(at + 1)) ?? '' : '', plan = verb === 'direct' ? read(grantKey(planFile)) : null // read once: checked and bound by the grant
-      if (verb === 'direct' && !/fable/i.test(ctx.model ?? '') && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only a Fable session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for a Fable thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "fable" whose prompt named neither the plan file nor its first line.'}`
+      // Builders run on Opus too, so a session known as another role is no director; a cloud thread often has no role stamp (#966) and passes on its model.
+      if (verb === 'direct' && isDirector(ctx.model) && ctx.role && !/^(designer|reviewer)$/i.test(ctx.role)) return `gate ledger: only the asset's Reviewer or Designer thread records the director, this one is the ${String(ctx.role).slice(0, 30)} (gate.md, Rounds).`
+      if (verb === 'direct' && !isDirector(ctx.model) && !(!ctx.model && directorProof(plan, ctx.calls ?? [], planFile))) return `gate ledger: only an Opus session records the director, this one runs on ${ctx.model ?? 'an unknown model'}. Ask the coordinator for an Opus thread (docs/TEAMS.md, Models line).${ctx.model ? '' : ' In a cloud thread (no transcript, model unknown) the plan file must be the whole output of a foreground Agent call with model "opus" whose prompt named neither the plan file nor its first line.'}`
       const one = oneRound(verb, s.args)
       if (one !== null) {
         const why = oneRoundProblem(readLedger(dir, s.args[at + 2]), one)
@@ -676,7 +679,7 @@ const USAGE = `usage: gate-rounds.mjs <cmd> <asset> [...]   asset = owner/repo#p
   status                      print the ledger
   check <round>               exit 2 with the reason if that round may not run
   init --round <n>            import the rounds that ran before the ledger existed (once)
-  direct --plan <file>        record the Fable director (the hook allows it only from a Fable session)
+  direct --plan <file>        record the director (the hook allows it only from an Opus session)
   card --ref <cmsg id>        record the card to yskills (the hook checks this session posted it)
   card --ref <cmsg id> --round <n>   yskills' "Runde <n> für <repo>#<pr>" started this session: opens that one round
   picture --ref <cmsg id>     record the picture card for a new hub, start screen or style
@@ -709,7 +712,7 @@ export function cli(argv, env = process.env) {
   if (cmd === 'direct') {
     const plan = flag(rest, '--plan')
     if (lastRound(l) < FREE_ROUNDS) return fail(`direct: a director comes after round ${FREE_ROUNDS}, the ledger stands at ${lastRound(l)}`)
-    if (!plan || read(plan).trim().length < 200) return fail('direct: --plan <file> with the Fable plan (goal, constraints, what changes, done-test) is required')
+    if (!plan || read(plan).trim().length < 200) return fail('direct: --plan <file> with the director plan (goal, constraints, what changes, done-test) is required')
     return save({ ...l, director: { model: DIRECTOR, plan, round: lastRound(l), at: new Date().toISOString() } })
   }
   if (cmd === 'record') {

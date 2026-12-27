@@ -14,7 +14,7 @@ test('the card builds, stays under CARD_MAX characters and has its parts', () =>
   const card = buildCard({ hash: 'abc1234', date: '2026-11-08' })
   assert.ok(card.length < CARD_MAX, String(card.length))
   assert.match(card, /^Coordinator card \(claude-setup abc1234, 2026-11-08\)/)
-  for (const s of ['Before every reply', 'Thread brief', 'Models', 'Roster', 'Kits', 'COORDINATOR-RULES-INDEX.md', '3 failed rounds on one asset', '4-6 Fable director']) assert.ok(card.includes(s), s)
+  for (const s of ['Before every reply', 'Thread brief', 'Models', 'Roster', 'Kits', 'COORDINATOR-RULES-INDEX.md', '3 failed rounds on one asset', '4-6 Opus director']) assert.ok(card.includes(s), s)
 })
 
 test('the pre-flight carries the masterplan duty (roles/project-manager.md, Masterplan)', () => {
@@ -485,7 +485,7 @@ test('#743: the card with the 7-day line is at most 7,400 characters (the who-bu
 
 test('#743: the kept lines stay (spawn, models, sizes, roster, brief copy) and the cut lines are gone', () => {
   const card = buildCard({ hash: 'x', date: 'd' })
-  for (const kept of ['Short form (the thread fills the rest', 'briefs/<role>.md of this folder', '## Models', 'A thread picks no Fable', 'the Programmer is the lead', 'merge gate', '## Sizes', '- S:', '- M:', '- L:', '## Roster', '- Programmer:', '- Reviewer:', '- Tester:', '- Planner:', 'Controls and World life', 'no post per review round']) assert.ok(card.includes(kept), kept)
+  for (const kept of ['Short form (the thread fills the rest', 'briefs/<role>.md of this folder', '## Models', 'No Fable.', 'the Programmer is the lead', 'merge gate', '## Sizes', '- S:', '- M:', '- L:', '## Roster', '- Programmer:', '- Reviewer:', '- Tester:', '- Planner:', 'Controls and World life', 'no post per review round']) assert.ok(card.includes(kept), kept)
   for (const gone of ['Downloads/assets', "A gate round's brief has the Round, Asset and Picture card lines"]) assert.ok(!card.includes(gone), gone)
 })
 
